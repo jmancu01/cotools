@@ -1,5 +1,4 @@
-/* The look is extension/kit.css and extension/panel.css. Only the parts this panel
-   has and Cotools's own does not are styled here. */
+/* Side panel layout and controls built on the shared Cotools styles. */
 #root,
 .i {
   display: contents;
@@ -22,7 +21,31 @@
 }
 #pickModel small {
   font-size: 12px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   opacity: 0.6;
+}
+#pickModel .model {
+  flex-shrink: 0;
+}
+/* Reserve the preview viewport, its 20px padding and the action bar before
+   the sandbox and its styles load. Code and Customize can still expand. */
+.tool-preview {
+  --preview-height: clamp(192px, 34vh, 320px);
+  min-height: 60px;
+  margin: 16px 0;
+}
+.tool-preview[data-frame="true"] {
+  min-height: calc(var(--preview-height) + 100px);
+}
+.tool-preview > [data-tool-block] {
+  margin: 0;
+}
+.tool-preview:empty {
+  border-radius: 12px;
+  background: var(--inset);
 }
 .foot .err,
 .empty .err {
@@ -131,4 +154,106 @@ summary {
 }
 .say + .trail {
   margin-top: 12px;
+}
+
+.phead:has(.modes) {
+  position: relative;
+}
+.modes {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  border-radius: 12px;
+  padding: 3px;
+  background: var(--inset);
+  gap: 2px;
+}
+.modes button {
+  white-space: nowrap;
+  font: 500 12px/26px var(--sans);
+  color: var(--ink-2);
+  padding: 0 12px;
+  border-radius: 9px;
+}
+.modes button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow:
+    var(--ring),
+    0 1px 2px #0001;
+}
+.modes button:disabled {
+  cursor: default;
+}
+.empty {
+  overflow-y: auto;
+  justify-content: safe center;
+}
+.empty .link {
+  align-self: center;
+  min-height: 36px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.empty .hint {
+  line-height: 1.45;
+}
+.empty .suggestion {
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#viewer #stage {
+  min-height: 0;
+}
+#stage iframe[hidden] {
+  display: none;
+}
+#models {
+  max-height: min(60vh, 420px);
+}
+#models h2 small,
+.scope span,
+.phead #title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#models h2 {
+  overflow-wrap: anywhere;
+}
+#pickModel {
+  flex-shrink: 1;
+}
+#context {
+  flex: 0 1 auto;
+}
+#context .more {
+  flex: none;
+}
+#context .ctx {
+  max-width: 32vw;
+}
+#api label {
+  justify-content: space-between;
+}
+#api label input {
+  flex: 0 1 65%;
+}
+#tools {
+  min-height: 0;
+}
+.sig.work {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.plain button:disabled {
+  opacity: 0.6;
+}
+#toasts .toast {
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow: auto;
 }

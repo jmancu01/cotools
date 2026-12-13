@@ -2,7 +2,7 @@
 globalThis.__toolsmith = (() => {
   // `ui` gives back the mounted design system, or makes one the first time a tool without a card needs it.
   function api(call, listen, ui, extra) {
-    const listeners = {};
+    const listeners = Object.create(null);
     const cleanups = [];
     const subscribe = (path, fn) => {
       (listeners[path] ||= []).push(fn);
@@ -65,6 +65,7 @@ globalThis.__toolsmith = (() => {
   // ---- page surface (user script world) ----
   function startPage(meta, run) {
     const send = async (method, params) => {
+      if (stopped) throw new Error('This tool is not running');
       const r = await chrome.runtime.sendMessage({ token: meta.token, method, params });
       if (!r?.ok) throw new Error(r?.error || 'Cotools did not answer');
       return r.result;
@@ -115,6 +116,7 @@ globalThis.__toolsmith = (() => {
         const done = el => { box.remove(); removeEventListener('mousemove', move, true); removeEventListener('click', click, true); removeEventListener('keydown', key, true); resolve(el); };
         const click = e => { if (inDock(e)) return; e.preventDefault(); e.stopImmediatePropagation(); done(e.target); };
         const key = e => { if (e.key === 'Escape') done(null); };
+        tk.onCleanup(() => done(null));
         addEventListener('mousemove', move, true); addEventListener('click', click, true); addEventListener('keydown', key, true);
       })
     });
@@ -125,7 +127,7 @@ globalThis.__toolsmith = (() => {
       const sr = shadow(card), box = document.createElement('div');
       box.innerHTML = `<style>
         .tool-card { width: 280px; background: var(--surface); border-radius: var(--r-l); box-shadow: var(--float); overflow: hidden; }
-        .tool-card > header { display: flex; align-items: center; padding: 8px 8px 8px 16px; } .tool-card > header > span { flex: 1; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tool-card > header > spanutton { color: var(--ink-2); }
+        .tool-card > header { display: flex; align-items: center; padding: 8px 8px 8px 16px; } .tool-card > header > span { flex: 1; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tool-card > header > button { color: var(--ink-2); }
         .tool-body { padding: 4px 16px 16px; max-height: 60vh; overflow: auto; overscroll-behavior: contain; }</style>
         <header><span></span><button data-ui="button" data-variant="ghost" data-size="small" data-icon="minus" data-a="min" aria-label="Minimise" aria-expanded="true"></button><button data-ui="button" data-variant="ghost" data-size="small" data-icon="x" data-a="close" aria-label="Stop tool"></button></header><div class="tool-body"></div>`;
       box.className = 'tool-card';
@@ -144,6 +146,7 @@ globalThis.__toolsmith = (() => {
     }
     document.addEventListener(stopEvent, () => { stopped = true; cleanup(); ui?.stop(); card?.remove(); bare?.remove(); port?.disconnect(); }, { once: true });
     run(tk, root, tk.chrome).catch(e => {
+      if (stopped) return;
       tk.log('error', e.message);
       if (root) root.append(failed(e));
     });

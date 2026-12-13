@@ -1,6 +1,6 @@
 {
   "name": "cotools",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,7 +14,10 @@
     "uninstall:host": "node scripts/install.mjs --uninstall",
     "typecheck": "wxt prepare && tsc --noEmit",
     "test": "npm run build:host && tsx --test tests/*.test.ts",
-    "test:browser": "npm run build && node tests/browser.mjs"
+    "test:browser": "npm run build && node tests/browser.mjs",
+    "test:tools": "npm run build && node test/e2e.mjs",
+    "test:ui": "npm run build && node test/ui.mjs && node test/shifts.mjs",
+    "test:all": "npm run typecheck && npm test && npm run test:browser && node test/e2e.mjs && node test/ui.mjs && node test/shifts.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",

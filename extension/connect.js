@@ -1,13 +1,11 @@
-// The "copy one prompt" card, shared by the welcome page and the side panel.
-import { sp, I, claudeMark, gptMark, esc } from './kit.js';
+import { sp } from './kit.js';
 import { bridgeUrl } from './ai.js';
 
 export const APP = { claude: 'Claude Code', codex: 'Codex' };
-const PROVIDER = { claude: 'claude-code', codex: 'codex' };
 export const getSettings = async () => (await chrome.storage.local.get('settings')).settings || {};
 export const saveSettings = settings => chrome.storage.local.set({ settings });
 
-// One code per browser session, so the welcome page and the side panel show the same one.
+// Keep the code stable if the panel re-renders while the user is in Terminal.
 async function pairingCode() {
   const { pairing } = await chrome.storage.session.get('pairing');
   if (pairing) return pairing;
@@ -15,12 +13,6 @@ async function pairingCode() {
   const code = [...crypto.getRandomValues(new Uint32Array(8))].map(n => letters[n % letters.length]).join('').replace(/^.{4}/, '$&-');
   await chrome.storage.session.set({ pairing: code });
   return code;
-}
-
-async function promptFor(agent) {
-  const { bridge } = await fetch('local.json').then(r => r.json()).catch(() => ({}));
-  const run = `${bridge ? `node "${bridge}"` : 'node bridge/cotools.mjs'} connect ${await pairingCode()} --agent ${agent}`;
-  return `Connect yourself to the Cotools extension in my Chrome. ${bridge ? 'Run' : 'In the Cotools folder, run'} \`${run}\` and tell me when it says Connected. It leaves a small local bridge running on this computer.`;
 }
 
 export async function copyText(button, text) {
@@ -31,39 +23,56 @@ export async function copyText(button, text) {
   return true;
 }
 
-export async function mountConnect(box, { onCopy = () => {} } = {}) {
-  let agent = (await getSettings()).provider === 'codex' ? 'codex' : 'claude';
-  let prompt = await promptFor(agent);
-  box.innerHTML = `<div class="panel-card">${sp.pills([['claude', APP.claude, claudeMark(15)], ['codex', APP.codex, gptMark(15)]], agent, 'data-agent')}
-    <div class="box-in"><ol class="steps"><li>Copy the prompt</li><li><span>Paste it into <span data-app>${APP[agent]}</span></span></li><li>Come back here, it connects by itself</li></ol>
-    ${sp.prompt(esc(prompt))}${sp.copyButton('Copy prompt')}
-    <p class="status" role="status">Uses the plan you already pay for. No API key.</p></div></div>`;
-  const $ = s => box.querySelector(s);
-  const waiting = () => { $('.status').innerHTML = '<span class="wait-dot"></span>Waiting for your agent…'; onCopy(); };
-  box.onclick = async e => {
-    const pill = e.target.closest('[data-agent]'), copy = e.target.closest('[data-copy]');
-    if (pill) {
-      agent = pill.dataset.agent;
-      prompt = await promptFor(agent);
-      box.querySelectorAll('[data-agent]').forEach(b => b.setAttribute('aria-pressed', b === pill));
-      $('[data-app]').textContent = APP[agent];
-      $('.prompt').textContent = prompt;
-    }
-    if (copy) await copyText(copy, prompt) ? waiting() : $('.status').textContent = 'Couldn’t copy. Select the prompt and copy it yourself.';
+// Only local HTML file sync needs a pairing code. Keep the agent and model intact.
+export function mountConnect(box, { onCopy = () => {} } = {}) {
+  box.innerHTML = `<div class="panel-card"><div class="box-in">
+    <ol class="steps"><li>Open Terminal in the Cotools folder.</li><li>Run this command with this panel open.</li></ol>
+    ${sp.prompt('')}${sp.copyButton('Copy command')}
+    <p class="status" role="status">Syncs HTML files from the tools folder on this computer.</p></div></div>`;
+  const card = box.firstElementChild;
+  const copy = card.querySelector('[data-copy]'), status = card.querySelector('.status');
+  copy.disabled = true;
+  let timer;
+  const controller = new AbortController();
+  const dispose = () => {
+    clearTimeout(timer);
+    controller.abort();
   };
-  box.oncopy = waiting; // copied by hand
+  const failed = () => { status.textContent = 'Couldn’t connect. Reopen folder sync and try again.'; };
+  async function start() {
+    const code = await pairingCode();
+    if (!card.isConnected || controller.signal.aborted) return;
+    const command = `node bridge/cotools.mjs connect ${code}`;
+    card.querySelector('.prompt').textContent = command;
+    copy.disabled = false;
+    const waiting = () => { status.innerHTML = '<span class="wait-dot"></span>Waiting for the folder…'; onCopy(); };
+    card.oncopy = waiting;
+    copy.onclick = async () => {
+      if (await copyText(copy, command)) waiting();
+      else status.textContent = 'Select the command above and copy it manually.';
+    };
 
-  const ask = async () => {
-    if (!box.isConnected) { clearInterval(timer); document.removeEventListener('visibilitychange', ask); return; }
-    const settings = await getSettings();
-    const r = await fetch(bridgeUrl(settings) + '/pair', { method: 'POST', body: JSON.stringify({ code: await pairingCode() }) })
-      .then(r => r.json()).catch(() => null);
-    if (!r?.token) return;
-    await chrome.storage.session.remove('pairing');
-    // Everything that shows this state listens for the settings change.
-    await saveSettings({ ...settings, bridgeToken: r.token, provider: PROVIDER[r.agent], account: r.agent, model: undefined, name: r.name, pairedAt: Date.now() });
-    chrome.runtime.sendMessage({ type: 'pair' }).catch(() => {});
-  };
-  const timer = setInterval(ask, 1000);
-  document.addEventListener('visibilitychange', ask);
+    const url = bridgeUrl(await getSettings());
+    async function ask() {
+      if (!card.isConnected || controller.signal.aborted) return;
+      const response = await fetch(url + '/pair', {
+        method: 'POST', body: JSON.stringify({ code }),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]),
+      }).then(r => r.ok && r.json()).catch(() => null);
+      if (!card.isConnected || controller.signal.aborted) return;
+      if (!response?.token) {
+        timer = setTimeout(() => ask().catch(failed), 1000);
+        return;
+      }
+      const settings = await getSettings();
+      if (!card.isConnected || controller.signal.aborted || bridgeUrl(settings) !== url) return;
+      await saveSettings({ ...settings, bridgeToken: response.token, name: settings.name || response.name, pairedAt: Date.now() });
+      await chrome.storage.session.remove('pairing');
+      status.textContent = 'Folder connected.';
+      chrome.runtime.sendMessage({ type: 'pair' }).catch(() => {});
+    }
+    await ask();
+  }
+  start().catch(failed);
+  return dispose;
 }

@@ -1,8 +1,8 @@
-import type { Event } from "../shared/protocol";
+import type { AssistantEvent, Event, Request } from "../shared/protocol";
 
 // Chrome on macOS uses a little-endian uint32 byte count before each JSON object.
 const limit = 1024 * 1024;
-export function encode(message: Event) {
+export function encode(message: Event | AssistantEvent | Request) {
   const body = Buffer.from(JSON.stringify(message));
   if (body.length >= limit) throw new Error("Response too large.");
   const header = Buffer.alloc(4);

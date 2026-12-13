@@ -25,7 +25,7 @@ export const userScriptsHelp =
 // Chrome documents a synchronous throw as the way to detect the user toggle.
 export function userScriptsAvailable() {
   try {
-    void browser.userScripts.getScripts();
+    void browser.userScripts.getScripts().catch(() => {});
     return true;
   } catch {
     return false;
@@ -118,28 +118,53 @@ const signature = (script: Script) =>
     script.world ?? "USER_SCRIPT",
   ]);
 
-// Change only what differs, so pages that load meanwhile keep their apps.
-export async function syncScripts(apps?: App[]) {
+// Apps have always used UUIDs with a CSS or JS suffix. Other registrations,
+// including HTML page tools, belong to their own runtimes.
+const appScriptId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-(?:css|js)$/i;
+
+// Read storage under the same lock as edits. A startup sync must never apply
+// an old snapshot after a save has completed in another extension context.
+export async function syncScripts() {
   if (!userScriptsAvailable()) return false;
-  apps ??= await listApps();
-  await configureWorlds();
-  const desired = scriptsFor(apps);
-  await navigator.locks.request("cotools-scripts", async () => {
-    const existing = new Map(
-      (await browser.userScripts.getScripts()).map((s) => [s.id, s]),
-    );
-    const ids = new Set(desired.map((s) => s.id));
-    const stale = [...existing.keys()].filter((id) => !ids.has(id));
-    const added = desired.filter((s) => !existing.has(s.id));
-    const changed = desired.filter((s) => {
-      const current = existing.get(s.id);
-      return current && signature(current) !== signature(s);
-    });
-    if (stale.length) await browser.userScripts.unregister({ ids: stale });
-    if (changed.length) await browser.userScripts.update(changed);
-    if (added.length) await browser.userScripts.register(added);
+  await navigator.locks.request("cotools-apps", async () => {
+    await reconcile(await listApps());
   });
   return true;
+}
+
+async function reconcile(apps: App[]) {
+  await configureWorlds();
+  const desired = scriptsFor(apps);
+  const existing = new Map(
+    (await browser.userScripts.getScripts()).map((s) => [s.id, s]),
+  );
+  const ids = new Set(desired.map((s) => s.id));
+  const stale = [...existing.keys()].filter(
+    (id) => appScriptId.test(id) && !ids.has(id),
+  );
+  const added = desired.filter((s) => !existing.has(s.id));
+  const changed = desired.filter((s) => {
+    const current = existing.get(s.id);
+    return current && signature(current) !== signature(s);
+  });
+  if (changed.length) await browser.userScripts.update(changed);
+  if (added.length) await browser.userScripts.register(added);
+  if (stale.length) await browser.userScripts.unregister({ ids: stale });
+}
+
+async function commitApps(before: App[], next: App[]) {
+  try {
+    await reconcile(next);
+    await browser.storage.local.set({ apps: next });
+  } catch (error) {
+    await reconcile(before).catch((rollbackError) =>
+      console.warn(
+        "Cotools could not restore app registrations.",
+        rollbackError,
+      ),
+    );
+    throw new Error("Chrome rejected the app: " + (error as Error).message);
+  }
 }
 
 // Update the stylesheet in open tabs right away. JavaScript changes apply on
@@ -165,7 +190,7 @@ export async function applyStyles(app: App, removed = false) {
 
 export async function saveApp(change: AppChange) {
   if (!userScriptsAvailable()) throw new Error(userScriptsHelp);
-  const app = await navigator.locks.request("cotools-apps", async () => {
+  return navigator.locks.request("cotools-apps", async () => {
     const apps = await listApps();
     const existing = change.id
       ? apps.find((a) => a.id === change.id)
@@ -184,36 +209,39 @@ export async function saveApp(change: AppChange) {
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
-    if (!app.matches.length)
+    if (
+      !Array.isArray(app.matches) ||
+      !app.matches.length ||
+      app.matches.some(
+        (pattern) => typeof pattern !== "string" || !pattern.trim(),
+      )
+    )
       throw new Error("Pass at least one URL match pattern in matches.");
     const next = existing
       ? apps.map((a) => (a.id === app.id ? app : a))
       : [...apps, app];
-    try {
-      await syncScripts(next);
-    } catch (error) {
-      await syncScripts(apps).catch(() => {});
-      throw new Error("Chrome rejected the app: " + (error as Error).message);
-    }
-    await browser.storage.local.set({ apps: next });
+    await commitApps(apps, next);
+    if (
+      existing &&
+      JSON.stringify(existing.matches) !== JSON.stringify(app.matches)
+    )
+      await applyStyles(existing, true);
+    await applyStyles(app);
     return app;
   });
-  await applyStyles(app);
-  return app;
 }
 
 export async function deleteApp(id: string) {
-  const app = await navigator.locks.request("cotools-apps", async () => {
+  if (!userScriptsAvailable()) throw new Error(userScriptsHelp);
+  return navigator.locks.request("cotools-apps", async () => {
     const apps = await listApps();
     const app = apps.find((a) => a.id === id);
     if (!app) throw new Error("No app has id " + id);
     const next = apps.filter((a) => a.id !== id);
-    await browser.storage.local.set({ apps: next });
-    await syncScripts(next);
+    await commitApps(apps, next);
+    await applyStyles(app, true);
     return app;
   });
-  await applyStyles(app, true);
-  return app;
 }
 
 // Chrome match patterns: scheme://host/path with * wildcards.

@@ -1,38 +1,42 @@
 import { CAPABILITIES, EVENTS } from './capabilities.js';
 import { parseTool } from './parse.js';
-import { complete, isConnected } from './ai.js';
+import { complete } from './ai.js';
 
-const local = chrome.storage.local, session = chrome.storage.session;
+let local, session;
 const get = async (key, fallback) => (await local.get(key))[key] ?? fallback;
 
-// Serialise read-modify-write so concurrent messages don't clobber each other.
-let queue = Promise.resolve();
-const update = (area, key, fn, fallback = {}) => (queue = queue.catch(() => {}).then(async () => {
+// Serialize lifecycle changes separately from storage writes. A failed save
+// must not block the next command, and tools may log while starting.
+function serialQueue() {
+  let tail = Promise.resolve();
+  return fn => {
+    const result = tail.then(fn);
+    tail = result.catch(() => {});
+    return result;
+  };
+}
+const lifecycle = serialQueue(), write = serialQueue();
+const update = (area, key, fn, fallback = {}) => write(async () => {
   const value = (await area.get(key))[key] ?? fallback;
   const next = fn(value) ?? value;
   await area.set({ [key]: next });
   return next;
-}));
+});
 
-// Really call it: after the switch is turned off, the API object can still be there.
 const userScriptsReady = async () => { try { await chrome.userScripts.getScripts(); return true; } catch { return false; } };
-
-async function configure() {
-  if (await userScriptsReady()) await chrome.userScripts.configureWorld({ messaging: true });
-  await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
-}
-configure().catch(console.warn);
+const notify = data => chrome.runtime.sendMessage({ to: 'panel', ...data }).catch(() => {});
 
 // ---------- offscreen ----------
 let creating;
+async function ensureOffscreen() {
+  if (await chrome.offscreen.hasDocument()) return;
+  await chrome.offscreen.createDocument({
+    url: 'offscreen.html', reasons: ['IFRAME_SCRIPTING'], justification: 'Runs background tools in a sandbox'
+  });
+}
 async function offscreen(message) {
-  if (!(await chrome.offscreen.hasDocument())) {
-    creating ||= chrome.offscreen.createDocument({
-      url: 'offscreen.html', reasons: ['IFRAME_SCRIPTING'], justification: 'Runs background tools in a sandbox'
-    }).finally(() => { creating = null; });
-    await creating;
-  }
-  if (!message) return;
+  creating ??= ensureOffscreen().finally(() => { creating = null; });
+  await creating;
   for (let i = 0; i < 20; i++) {
     const r = await chrome.runtime.sendMessage({ to: 'offscreen', ...message }).catch(() => undefined);
     if (r !== undefined) return r;
@@ -45,63 +49,100 @@ async function offscreen(message) {
 async function log(id, level, message) {
   const entry = { id, level, message, time: Date.now() };
   await update(session, 'logs', l => [...l, entry].slice(-200), []);
-  chrome.runtime.sendMessage({ to: 'panel', type: 'log', entry }).catch(() => {});
+  notify({ type: 'log', entry });
   bridge('/report', { entries: [entry] }).catch(() => {});
 }
 
 // ---------- tool lifecycle ----------
+function validateId(id) {
+  // IDs are also dictionary keys, menu/alarm prefixes and storage namespaces.
+  if (typeof id !== 'string' || !id.trim() || Object.hasOwn(Object.prototype, id) ||
+      id.includes('::') || id.endsWith(':') || /[\u0000-\u001f]/.test(id)) throw new Error('Invalid tool ID');
+}
 const getTool = async id => {
+  validateId(id);
   const tool = (await get('tools', {}))[id];
   if (!tool) throw new Error('No such tool');
   return { ...tool, ...parseTool(tool.html) };
 };
-const missingCaps = async t => {
-  const ok = (await get('approved', {}))[t.id] || [];
-  return t.capabilities.filter(c => !ok.includes(c));
-};
-const tokenFor = async id => (await update(local, 'tokens', t => { t[id] ||= crypto.randomUUID(); }))[id];
+const permissionsFor = cap => (chrome.runtime.getManifest().optional_permissions || [])
+  .filter(name => name.split('.')[0] === cap);
 
-let sources; // inlined: Chrome injects a shared file only once per page, even across worlds
-async function pageScripts(t) {
-  sources ||= Promise.all(['ui/ui.js', 'ui/ui.css', 'sdk.js'].map(async f => (await fetch(chrome.runtime.getURL(f))).text()));
+async function missingCaps(t) {
+  const ok = (await get('approved', {}))[t.id] || [];
+  const { permissions } = await chrome.permissions.getAll();
+  return t.capabilities.filter(c => !ok.includes(c) || permissionsFor(c).some(p => !permissions.includes(p)));
+}
+async function approve({ id, capabilities, updatedAt }) {
+  const t = await getTool(id);
+  if ((updatedAt != null && t.updatedAt !== updatedAt) || !Array.isArray(capabilities) ||
+      capabilities.some(c => !t.capabilities.includes(c))) throw new Error('Tool changed. Review its permissions again.');
+  const permissions = capabilities.flatMap(permissionsFor);
+  if (permissions.length && !await chrome.permissions.contains({ permissions }))
+    throw new Error('Chrome permissions were not granted.');
+  return update(local, 'approved', a => { a[id] = [...new Set([...(a[id] || []), ...capabilities])]; });
+}
+
+let sources; // Chrome injects a shared file only once per page, even across worlds.
+async function pageScripts(t, token) {
+  sources ??= Promise.all(['ui/ui.js', 'ui/ui.css', 'sdk.js'].map(async file => {
+    const response = await fetch(chrome.runtime.getURL(file));
+    if (!response.ok) throw new Error('Could not load ' + file);
+    return response.text();
+  })).catch(error => { sources = null; throw error; });
   const [uiSource, uiStyles, sdkSource] = await sources;
-  const hasUI = t.ui || /\b(toast|confirm|busy|copy)\b/.test(t.code); // a tool that shows nothing stays small
-  const meta = { id: t.id, token: await tokenFor(t.id), name: t.name, ui: t.ui, markup: t.markup, theme: t.theme, css: hasUI ? uiStyles : '' };
+  const hasUI = t.ui || /\b(toast|confirm|busy|copy)\b/.test(t.code);
+  const meta = { id: t.id, token, name: t.name, ui: t.ui, markup: t.markup, theme: t.theme, css: hasUI ? uiStyles : '' };
   return [{ code: `${hasUI ? uiSource : ''}\n${sdkSource}\n__toolsmith.startPage(${JSON.stringify(meta)}, async function (tk, root, chrome) {\n${t.code}\n});` }];
 }
-const worldId = id => 'ts-' + id.replace(/[^a-zA-Z0-9]/g, '-');
-const matchingTabs = matches => chrome.tabs.query({ url: matches });
+const scriptId = id => 'tool:' + id;
+const worldId = id => 'ts-tool-' + encodeURIComponent(id);
+// Retain the original keys for generated IDs (UUIDs, cli:file and
+// template:file). A custom ID must not be able to name a parent namespace.
+const dataPrefix = id => {
+  if (/^(cli|template):[^:]+$/.test(id) || (!id.includes(':') && !['cli', 'template'].includes(id)))
+    return 'data:' + id + ':';
+  return 'tool-data:' + encodeURIComponent(id) + ':';
+};
 
-async function start(t) {
-  if (t.surface === 'page') {
-    if (!await userScriptsReady()) throw new Error('Turn on "Allow User Scripts" for Cotools in chrome://extensions.');
-    // Each tool gets its own world (so tools can't read each other's tokens), and messaging is per world.
-    await chrome.userScripts.configureWorld({ worldId: worldId(t.id), messaging: true });
-    const js = await pageScripts(t);
-    await chrome.userScripts.unregister({ ids: [t.id] }).catch(() => {});
-    await chrome.userScripts.register([{ id: t.id, matches: t.matches, js, runAt: t.runAt, world: 'USER_SCRIPT', worldId: worldId(t.id) }]);
-    let count = 0;
-    for (const tab of await matchingTabs(t.matches)) {
-      const [r] = await chrome.userScripts.execute({ target: { tabId: tab.id }, js, world: 'USER_SCRIPT', worldId: worldId(t.id) }).catch(() => [{ skipped: true }]);
-      if (r?.error) await log(t.id, 'error', r.error);
-      else if (!r?.skipped) count++;
-    }
-    return { tabs: count };
-  }
-  if (t.surface === 'background') {
-    await offscreen({ op: 'open', id: t.id, token: await tokenFor(t.id), tool: { markup: t.markup, code: t.code, theme: t.theme } });
-  }
-  return {};
+async function registerPage(t, token) {
+  if (!await userScriptsReady()) throw new Error('Turn on "Allow User Scripts" for Cotools in chrome://extensions.');
+  const id = scriptId(t.id), world = 'USER_SCRIPT';
+  await chrome.userScripts.configureWorld({ worldId: worldId(t.id), messaging: true });
+  const js = await pageScripts(t, token);
+  const script = { id, matches: t.matches, js, runAt: t.runAt, world, worldId: worldId(t.id) };
+  const [prior] = await chrome.userScripts.getScripts({ ids: [id] });
+  if (prior) await chrome.userScripts.update([script]);
+  else await chrome.userScripts.register([script]);
+  return { script, prior };
 }
 
-async function cleanup(id) {
-  if (await userScriptsReady()) {
-    await chrome.userScripts.unregister({ ids: [id] }).catch(() => {});
-    for (const tab of await chrome.tabs.query({})) {
-      await chrome.userScripts.execute({ target: { tabId: tab.id }, js: [{ code: `document.dispatchEvent(new CustomEvent(${JSON.stringify('toolsmith-stop-' + id)}))` }] }).catch(() => {});
-    }
+async function injectPage(t, script) {
+  const tabs = await chrome.tabs.query({ url: t.matches });
+  let count = 0;
+  await Promise.all(tabs.map(async tab => {
+    const [r] = await chrome.userScripts.execute({
+      target: { tabId: tab.id }, js: script.js, world: script.world, worldId: script.worldId
+    }).catch(() => []);
+    if (r?.error) await log(t.id, 'error', r.error);
+    else if (r) count++;
+  }));
+  return count;
+}
+
+async function cleanup(id, surface, keepScript = false) {
+  if (surface === 'page' && await userScriptsReady()) {
+    const ids = [scriptId(id)];
+    if (!keepScript && (await chrome.userScripts.getScripts({ ids })).length)
+      await chrome.userScripts.unregister({ ids });
+    const code = `document.dispatchEvent(new CustomEvent(${JSON.stringify('toolsmith-stop-' + id)}))`;
+    const tabs = await chrome.tabs.query({});
+    await Promise.allSettled(tabs.map(tab => chrome.userScripts.execute({
+      target: { tabId: tab.id }, js: [{ code }], world: 'USER_SCRIPT', worldId: worldId(id)
+    })));
+    if (!keepScript) await chrome.userScripts.resetWorldConfiguration(worldId(id));
   }
-  if (await chrome.offscreen.hasDocument()) await offscreen({ op: 'close', id });
+  if (surface === 'background' && await chrome.offscreen.hasDocument()) await offscreen({ op: 'close', id });
   for (const a of await chrome.alarms.getAll()) if (a.name.startsWith(id + '::')) await chrome.alarms.clear(a.name);
   for (const menuId of (await get('menus', {}))[id] || []) await chrome.contextMenus.remove(menuId).catch(() => {});
   const ruleIds = (await get('rules', {}))[id] || [];
@@ -111,49 +152,118 @@ async function cleanup(id) {
   await update(session, 'subs', s => { for (const path in s) delete s[path][id]; });
 }
 
-async function run(id) {
-  const t = await getTool(id);
-  const missing = await missingCaps(t);
-  if (missing.length) return { needsApproval: missing };
+async function checkCode(t) {
   const { error } = await offscreen({ op: 'check', code: t.code });
-  if (error) { await log(id, 'error', 'Syntax error: ' + error); throw new Error('Syntax error: ' + error); }
-  await cleanup(id);
-  await update(local, 'running', r => { r[id] = true; });
-  try {
-    const info = await start(t);
-    return { ...info, surface: t.surface, token: await tokenFor(id), tool: { markup: t.markup, code: t.code, theme: t.theme } };
-  } catch (e) {
-    await update(local, 'running', r => { delete r[id]; });
-    throw e;
+  if (error) {
+    await log(t.id, 'error', 'Syntax error: ' + error);
+    throw new Error('Syntax error: ' + error);
   }
+}
+
+async function activate(t, changes = {}) {
+  const { id, surface, markup, code, theme } = t;
+  const tool = { markup, code, theme };
+  const token = crypto.randomUUID();
+  const { running = {}, tokens = {} } = await local.get(['running', 'tokens']);
+  // Let Chrome validate a replacement before disturbing the live copy.
+  const page = surface === 'page' && await registerPage(t, token);
+  try {
+    await local.set({ ...changes, running: { ...running, [id]: true }, tokens: { ...tokens, [id]: token } });
+  } catch (error) {
+    if (page?.prior) await chrome.userScripts.update([page.prior]);
+    else if (page) await chrome.userScripts.unregister({ ids: [scriptId(id)] });
+    throw error;
+  }
+  try {
+    if (running[id]) await cleanup(id, surface, !!page);
+    const tabs = page ? await injectPage(t, page.script) : undefined;
+    if (surface === 'background') {
+      const r = await offscreen({ op: 'open', id, token, tool });
+      if (r.error) throw new Error(r.error);
+    }
+    return { tabs, surface, token, tool };
+  } catch (error) {
+    await stop(id);
+    throw error;
+  }
+}
+
+async function run(id, updatedAt, documentId) {
+  const t = await getTool(id);
+  if (updatedAt != null && updatedAt !== t.updatedAt) throw new Error('Tool changed. Review its permissions again.');
+  const missing = await missingCaps(t);
+  if (missing.length) return { needsApproval: missing, name: t.name, updatedAt: t.updatedAt };
+  await checkCode(t);
+  const result = await activate(t);
+  if (t.surface === 'panel' && documentId) {
+    await update(session, 'panelOwners', owners => { owners[id] = documentId; });
+  }
+  return result;
 }
 
 async function stop(id) {
-  await update(local, 'running', r => { delete r[id]; });
-  await cleanup(id);
-  chrome.runtime.sendMessage({ to: 'panel', type: 'stopped', id }).catch(() => {});
+  validateId(id);
+  const { running = {}, tokens = {}, tools = {} } = await local.get(['running', 'tokens', 'tools']);
+  delete running[id];
+  delete tokens[id];
+  await local.set({ running, tokens });
+  if (tools[id]?.surface === 'panel') await update(session, 'panelOwners', owners => { delete owners[id]; });
+  await cleanup(id, tools[id]?.surface);
+  notify({ type: 'stopped', id });
 }
 
-async function save({ id, html, source }) {
+async function save({ id, html, source, updatedAt: expected }) {
+  id ??= crypto.randomUUID();
+  validateId(id);
   const parsed = parseTool(html);
-  id ||= crypto.randomUUID();
-  const before = (await get('tools', {}))[id];
-  await update(local, 'tools', tools => {
-    tools[id] = { id, html, source: source || before?.source || 'chat', name: parsed.name, description: parsed.description, surface: parsed.surface, capabilities: parsed.capabilities, updatedAt: Date.now() };
-  });
-  if (before && before.html !== html && (await get('running', {}))[id]) {
-    const r = await run(id).catch(e => ({ error: e.message }));
-    if (r.needsApproval || r.error) await stop(id);
-    chrome.runtime.sendMessage({ to: 'panel', type: 'reloaded', id }).catch(() => {});
+  const { tools = {}, approved = {}, running = {} } = await local.get(['tools', 'approved', 'running']);
+  const before = tools[id];
+  if (expected != null && before?.updatedAt !== expected)
+    throw new Error('Tool changed or was removed. Reopen the current version before saving.');
+  if (before?.html === html) return { id, updatedAt: before.updatedAt };
+  const { name, description, surface, capabilities } = parsed;
+  const updatedAt = Math.max(Date.now(), (before?.updatedAt || 0) + 1);
+  tools[id] = { id, html, source: source || before?.source || 'chat', name, description, surface, capabilities, updatedAt };
+  const previousGrants = approved[id] || [];
+  approved[id] = previousGrants.filter(c => capabilities.includes(c));
+
+  if (before && running[id]) {
+    const next = { ...tools[id], ...parsed };
+    await checkCode(next);
+    const previous = parseTool(before.html);
+    const expanded = surface !== previous.surface ||
+      (surface === 'page' && parsed.matches.some(pattern => !previous.matches.includes(pattern)));
+    if (expanded || (await missingCaps(next)).length) {
+      await stop(id);
+    } else {
+      try {
+        await activate(next, { tools, approved });
+      } catch (error) {
+        // A sandbox may fail after Chrome accepted the registration and the
+        // replacement was persisted. Restore the last working definition.
+        if ((await get('tools', {}))[id]?.updatedAt === updatedAt) {
+          tools[id] = before;
+          approved[id] = previousGrants;
+          await local.set({ tools, approved });
+          await activate({ ...before, ...previous }).catch(e => log(id, 'error', e.message));
+        }
+        throw error;
+      }
+      notify({ type: 'reloaded', id });
+      notify({ type: 'changed' });
+      return { id, updatedAt };
+    }
   }
-  chrome.runtime.sendMessage({ to: 'panel', type: 'changed' }).catch(() => {});
-  return { id };
+  await local.set({ tools, approved });
+  notify({ type: 'changed' });
+  return { id, updatedAt };
 }
 
 async function remove(id) {
   await stop(id);
-  for (const key of ['tools', 'approved', 'tokens']) await update(local, key, o => { delete o[id]; });
-  await local.remove(Object.keys(await local.get(null)).filter(k => k.startsWith(`data:${id}:`)));
+  for (const key of ['tools', 'approved']) await update(local, key, o => { delete o[id]; });
+  await storageShim(id, 'clear');
+  notify({ type: 'changed' });
 }
 
 // ---------- tool RPC ----------
@@ -166,7 +276,7 @@ async function callChrome(t, path, args) {
   if (ns === 'storage.local' || ns === 'storage.sync') return storageShim(t.id, method, args[0]);
   const cap = parts[0];
   if (!t.approved.includes(cap) || !Object.hasOwn(CAPABILITIES, cap)) throw new Error(`Add "${cap}" to the tool's capabilities to use chrome.${path}`);
-  if (BLOCKED.has(path) || !/^[a-zA-Z]+$/.test(method) || ['constructor', 'valueOf', 'toString'].includes(method)) throw new Error(`chrome.${path} is not allowed`);
+  if (!(ns === cap || /^system\.(cpu|memory|display)$/.test(ns)) || BLOCKED.has(path) || !/^[a-zA-Z]+$/.test(method) || ['constructor', 'valueOf', 'toString'].includes(method)) throw new Error(`chrome.${path} is not allowed`);
   const target = parts.reduce((o, k) => o?.[k], chrome);
   if (typeof target?.[method] !== 'function') throw new Error(`chrome.${path} does not exist`);
   const prefix = t.id + '::';
@@ -191,13 +301,18 @@ async function callChrome(t, path, args) {
   }
   if (path === 'contextMenus.create') {
     const props = { ...args[0], id: prefix + (args[0].id || crypto.randomUUID()) };
-    if (props.parentId) props.parentId = prefix + props.parentId;
+    if (props.parentId != null) props.parentId = prefix + props.parentId;
     await chrome.contextMenus.remove(props.id).catch(() => {});
     await new Promise((res, rej) => chrome.contextMenus.create(props, () => chrome.runtime.lastError ? rej(new Error(chrome.runtime.lastError.message)) : res()));
     await update(local, 'menus', m => { m[t.id] = [...new Set([...(m[t.id] || []), props.id])]; });
     return props.id.slice(prefix.length);
   }
-  if (path === 'contextMenus.update' || path === 'contextMenus.remove') return target[method](prefix + args[0], ...args.slice(1));
+  if (path === 'contextMenus.update') {
+    const changes = { ...args[1] };
+    if (changes.parentId != null) changes.parentId = prefix + changes.parentId;
+    return target.update(prefix + args[0], changes);
+  }
+  if (path === 'contextMenus.remove') return target.remove(prefix + args[0]);
   if (path === 'contextMenus.removeAll') {
     for (const id of (await get('menus', {}))[t.id] || []) await chrome.contextMenus.remove(id).catch(() => {});
     return;
@@ -207,43 +322,73 @@ async function callChrome(t, path, args) {
     const id = await chrome.notifications.create(prefix + name, { type: 'basic', title: t.name, message: '', ...options, iconUrl: chrome.runtime.getURL('assets/cotools-icon-128.png') });
     return id.slice(prefix.length);
   }
-  if (path === 'declarativeNetRequest.updateDynamicRules') {
+  if (path === 'notifications.clear' || path === 'notifications.update') return target[method](prefix + args[0], ...args.slice(1));
+  if (path === 'notifications.getAll') {
+    const all = await target[method]();
+    return Object.fromEntries(Object.entries(all).filter(([id]) => id.startsWith(prefix)).map(([id, v]) => [id.slice(prefix.length), v]));
+  }
+  if (cap === 'declarativeNetRequest') {
+    const rules = await get('rules', {});
+    const mine = rules[t.id] || [];
+    if (method === 'getDynamicRules') return (await target[method](...args)).filter(r => mine.includes(r.id));
+    if (method !== 'updateDynamicRules') throw new Error('Only dynamic rules are supported');
+    const { addRules = [], removeRuleIds = [] } = args[0];
+    const next = new Set(mine.filter(id => !removeRuleIds.includes(id)));
+    const other = new Set((await target.getDynamicRules()).map(r => r.id).filter(id => !mine.includes(id)));
+    for (const id of [...removeRuleIds, ...addRules.map(r => r.id)]) {
+      if (other.has(id)) throw new Error('This rule belongs to another tool');
+    }
+    for (const r of addRules) next.add(r.id);
     await target[method](args[0]);
-    await update(local, 'rules', m => { m[t.id] = [...new Set([...(m[t.id] || []), ...(args[0].addRules || []).map(r => r.id)])]; });
+    await update(local, 'rules', m => { m[t.id] = [...next]; });
     return;
   }
   return target[method](...args);
 }
 
 async function storageShim(id, method, arg) {
-  const prefix = `data:${id}:`;
+  const prefix = dataPrefix(id);
   if (method === 'set') return local.set(Object.fromEntries(Object.entries(arg).map(([k, v]) => [prefix + k, v])));
   if (method === 'remove') return local.remove([arg].flat().map(k => prefix + k));
+  const keys = async () => (await local.getKeys()).filter(k => k.startsWith(prefix));
   if (method === 'get') {
-    const all = await local.get(null);
-    const mine = Object.fromEntries(Object.entries(all).filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k.slice(prefix.length), v]));
-    if (arg == null) return mine;
-    const defaults = typeof arg === 'object' && !Array.isArray(arg) ? arg : Object.fromEntries([arg].flat().map(k => [k, undefined]));
-    return Object.fromEntries(Object.entries(defaults).map(([k, d]) => [k, mine[k] ?? d]));
+    const defaults = arg != null && typeof arg === 'object' && !Array.isArray(arg) ? arg : {};
+    const query = arg == null ? await keys() :
+      (defaults === arg ? Object.keys(arg) : [arg].flat()).map(k => prefix + k);
+    const values = await local.get(query);
+    const mine = Object.fromEntries(Object.entries(values).map(([k, v]) => [k.slice(prefix.length), v]));
+    return { ...defaults, ...mine };
   }
-  if (method === 'clear') return local.remove(Object.keys(await local.get(null)).filter(k => k.startsWith(prefix)));
+  if (method === 'clear') return local.remove(await keys());
   throw new Error('Unsupported storage method');
 }
 
-async function rpc(token, method, params = {}) {
-  const tokens = await get('tokens', {});
+function rpc(token, method, params) {
+  // Serialize writes that own Chrome resources with stop, remove and update.
+  // Streaming and network calls must never hold the lifecycle queue.
+  const call = () => authenticatedCall(token, method, params);
+  if (['stop', 'subscribe', 'store.set', 'store.remove'].includes(method) ||
+      (method === 'chrome' && /^(storage|contextMenus|alarms|declarativeNetRequest)\./.test(params?.path))) return lifecycle(call);
+  return call();
+}
+
+async function authenticatedCall(token, method, params = {}) {
+  if (!token || typeof token !== 'string') throw new Error('This tool is not running');
+  // Read one revision. An old instance must never inherit a replacement's grants.
+  const { tokens = {}, running, tools, approved } = await local.get(['tokens', 'running', 'tools', 'approved']);
   const id = Object.keys(tokens).find(k => tokens[k] === token);
-  if (!id || !(await get('running', {}))[id]) throw new Error('This tool is not running');
-  const t = await getTool(id);
-  t.approved = ((await get('approved', {}))[id] || []).filter(c => t.capabilities.includes(c));
+  const t = id && tools?.[id];
+  if (!t || !running?.[id]) throw new Error('This tool is not running');
+  t.approved = (approved?.[id] || []).filter(c => t.capabilities.includes(c));
   const need = cap => { if (!t.approved.includes(cap)) throw new Error(`This tool needs the "${cap}" capability`); };
-  const key = `data:${id}:${params.key}`;
+  const key = dataPrefix(id) + params.key;
 
   switch (method) {
     case 'chrome': return callChrome(t, params.path, params.args || []);
     case 'subscribe': {
       const cap = params.path.split('.')[0];
       need(cap);
+      if (!eventPaths.has(params.path)) throw new Error('Unsupported event');
       await update(session, 'subs', s => { (s[params.path] ||= {})[id] = true; });
       return;
     }
@@ -258,15 +403,16 @@ async function rpc(token, method, params = {}) {
       if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Only http and https URLs can be fetched');
       const { bridgePort = 7717 } = await get('settings', {});
       if (/^(127\.|0\.0\.0\.0$|\[::|(.+\.)?localhost\.?$)/.test(url.hostname) && ['7717', String(bridgePort)].includes(url.port)) throw new Error('Tools cannot call the CLI bridge');
-      const r = await fetch(url, { credentials: 'omit', ...params.options });
+      const r = await fetch(url, { ...params.options, credentials: 'omit' });
       return { ok: r.ok, status: r.status, body: await r.text(), headers: Object.fromEntries(r.headers) };
     }
     case 'ai': {
       need('ai');
-      const settings = await get('settings', {});
+      const { settings = {}, provider } = await local.get(['settings', 'provider']);
+      if (!settings.provider && provider) settings.provider = provider === 'claude' ? 'claude-code' : provider;
       const messages = [{ role: 'user', content: String(params.prompt) }];
       const system = params.system || 'Answer concisely.';
-      if (settings.provider === 'builtin' || !isConnected(settings)) { // Chrome's own model, while nothing else is connected
+      if (settings.provider === 'builtin') {
         const r = await offscreen({ op: 'ai', settings, system, messages });
         if (r.error) throw new Error(r.error);
         return r.text;
@@ -276,7 +422,7 @@ async function rpc(token, method, params = {}) {
     case 'page.run': {
       need('pages');
       const tabId = params.tabId ?? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id;
-      const world = params.world === 'MAIN' ? { world: 'MAIN' } : { world: 'USER_SCRIPT', worldId: 'ts-pagerun' };
+      const world = params.world === 'MAIN' ? { world: 'MAIN' } : { world: 'USER_SCRIPT', worldId: 'ts-run-' + encodeURIComponent(id) };
       const [r] = await chrome.userScripts.execute({ target: { tabId }, js: [{ code: params.code }], ...world });
       if (r.error) throw new Error(r.error);
       return r.result;
@@ -286,44 +432,68 @@ async function rpc(token, method, params = {}) {
 }
 
 // ---------- events ----------
-const ports = new Map(); // token -> Set<Port>
-chrome.runtime.onUserScriptConnect?.addListener(port => {
+const eventPaths = new Set([...EVENTS, 'alarms.onAlarm', 'contextMenus.onClicked',
+  'notifications.onClicked', 'commands.onCommand', 'omnibox.onInputEntered']);
+const ports = new Map();
+function connect(port) {
   if (!ports.has(port.name)) ports.set(port.name, new Set());
-  ports.get(port.name).add(port);
-  port.onDisconnect.addListener(() => ports.get(port.name)?.delete(port));
-});
+  const connections = ports.get(port.name);
+  connections.add(port);
+  port.onDisconnect.addListener(() => {
+    connections.delete(port);
+    if (!connections.size) ports.delete(port.name);
+  });
+}
 
 async function deliver(id, path, args) {
-  const token = (await get('tokens', {}))[id];
-  for (const p of ports.get(token) || []) p.postMessage({ path, args });
-  chrome.runtime.sendMessage({ to: 'frames', id, path, args }).catch(() => {});
+  const { tokens, approved, running } = await local.get(['tokens', 'approved', 'running']);
+  const token = tokens?.[id];
+  if (!token || !running?.[id] || !approved?.[id]?.includes(path.split('.')[0])) return;
+  for (const p of ports.get(token) || []) {
+    try { p.postMessage({ path, args }); } catch { /* Tab closed during delivery. */ }
+  }
+  chrome.runtime.sendMessage({ to: 'frames', id, token, path, args }).catch(() => {});
 }
 async function broadcast(path, args) {
   const subs = (await session.get('subs')).subs?.[path] || {};
   for (const id in subs) await deliver(id, path, args);
 }
-// Listeners are registered at top level so events wake the service worker.
-for (const path of EVENTS) {
-  const [ns, name] = path.split('.');
-  const event = chrome[ns]?.[name];
-  if (path === 'webRequest.onCompleted') event?.addListener((...a) => { if (a[0].tabId >= 0) broadcast(path, a); }, { urls: ['<all_urls>'] });
-  else event?.addListener((...a) => broadcast(path, a));
-}
 const owned = (path, full, args) => {
   const [id, ...rest] = String(full).split('::');
   return deliver(id, path, args(rest.join('::')));
 };
-chrome.alarms.onAlarm.addListener(a => owned('alarms.onAlarm', a.name, name => [{ ...a, name }]));
-chrome.contextMenus.onClicked.addListener((info, tab) => owned('contextMenus.onClicked', info.menuItemId, menuItemId => [{ ...info, menuItemId }, tab]));
-chrome.notifications.onClicked.addListener(full => owned('notifications.onClicked', full, name => [name]));
-chrome.commands.onCommand.addListener((name, tab) => broadcast('commands.onCommand', [name, tab]));
-chrome.omnibox.onInputEntered.addListener(text => broadcast('omnibox.onInputEntered', [text]));
+
+// Keep listener identities stable across optional permission changes.
+const listeners = new Map(EVENTS.map(path => [path, (...args) => {
+  if (path !== 'webRequest.onCompleted' || args[0].tabId >= 0) void broadcast(path, args);
+}]));
+function registerEvents() {
+  for (const [path, listener] of listeners) {
+    const [ns, name] = path.split('.');
+    const event = chrome[ns]?.[name];
+    if (!event || event.hasListener(listener)) continue;
+    if (path === 'webRequest.onCompleted') event.addListener(listener, { urls: ['<all_urls>'] });
+    else event.addListener(listener);
+  }
+}
+
+async function revoked({ permissions = [] }) {
+  const { tools = {}, running = {}, approved = {} } = await local.get(['tools', 'running', 'approved']);
+  const removed = new Set(permissions.map(p => p.split('.')[0]));
+  for (const id of Object.keys(approved)) approved[id] = approved[id].filter(c => !removed.has(c));
+  await local.set({ approved });
+  for (const id of Object.keys(running)) {
+    if (tools[id]?.capabilities.some(c => removed.has(c))) await stop(id);
+  }
+}
 
 // ---------- CLI bridge ----------
 async function bridge(path, body) {
   const { bridgeToken, bridgePort = 7717 } = await get('settings', {});
   if (!bridgeToken) return null;
+  if (!/^\d{1,5}$/.test(bridgePort)) throw new Error('Invalid folder sync port');
   const r = await fetch(`http://127.0.0.1:${bridgePort}${path}`, {
+    signal: AbortSignal.timeout(5000), redirect: 'error',
     method: body ? 'POST' : 'GET',
     headers: { 'content-type': 'application/json', 'x-toolsmith-token': bridgeToken },
     body: body && JSON.stringify(body)
@@ -337,61 +507,112 @@ async function sync() {
   if (syncing) return;
   syncing = true;
   try {
+    const { bridgeToken } = await get('settings', {});
+    if (!bridgeToken) return;
     const data = await bridge('/tools');
-    if (!data) return;
-    const tools = await get('tools', {});
-    const seen = new Set();
-    for (const { file, html } of data.tools) {
-      const id = 'cli:' + file;
-      seen.add(id);
-      if (tools[id]?.html === html) continue;
-      await save({ id, html, source: 'cli' }).catch(e => log(id, 'error', e.message));
-    }
-    for (const id in tools) if (tools[id].source === 'cli' && !seen.has(id)) await remove(id);
+    if (!Array.isArray(data?.tools) || data.tools.some(item => !item?.file || typeof item.html !== 'string'))
+      throw new Error('Invalid tool list from folder sync');
+    await lifecycle(async () => {
+      if ((await get('settings', {})).bridgeToken !== bridgeToken) return;
+      const tools = await get('tools', {});
+      const seen = new Set();
+      for (const { file, html } of data.tools) {
+        const id = 'cli:' + file;
+        seen.add(id);
+        if (tools[id]?.html === html) continue;
+        await save({ id, html, source: 'cli' }).catch(e => log(id, 'error', e.message));
+      }
+      for (const id in tools) if (tools[id].source === 'cli' && !seen.has(id)) await remove(id);
+    });
   } finally { syncing = false; }
 }
 
 // ---------- restore ----------
 async function restore() {
-  await configure();
-  for (const id in await get('running', {})) {
-    const t = await getTool(id).catch(() => null);
-    if (!t || t.surface === 'panel') await update(local, 'running', r => { delete r[id]; });
-    else await start(t).catch(e => log(id, 'error', e.message));
+  const { running = {}, tools = {}, settings = {} } = await local.get(['running', 'tools', 'settings']);
+  if (await userScriptsReady()) {
+    const scripts = await chrome.userScripts.getScripts();
+    // Migrate old HTML registrations and sweep orphaned ones without touching apps.
+    const ids = scripts.filter(s =>
+      (s.worldId?.startsWith('ts-') && Object.hasOwn(tools, s.id)) ||
+      (s.id.startsWith('tool:') && !running[s.id.slice(5)])
+    ).map(s => s.id);
+    if (ids.length) await chrome.userScripts.unregister({ ids });
   }
-  if ((await get('settings', {})).bridgeToken) await offscreen();
+  for (const id of Object.keys(running)) {
+    try {
+      const t = await getTool(id);
+      if (t.surface === 'panel' || (await missingCaps(t)).length) await stop(id);
+      else await activate(t);
+    } catch (error) {
+      await stop(id).catch(console.warn);
+      await log(id, 'error', error.message);
+    }
+  }
+  if (settings.bridgeToken) await offscreen({ op: 'poll', enabled: true });
 }
-chrome.runtime.onStartup.addListener(() => restore().catch(console.warn));
-chrome.runtime.onInstalled.addListener(({ reason }) => {
-  if (reason === 'install') chrome.tabs.create({ url: 'welcome.html' });
-  restore().catch(console.warn);
-});
 
 // ---------- messages ----------
 const answer = (promise, reply) => promise.then(result => reply({ ok: true, result }), e => reply({ ok: false, error: e.message }));
 
-// From page tools: only RPC, authenticated by the tool's private token.
-chrome.runtime.onUserScriptMessage?.addListener((m, sender, reply) => {
-  answer(rpc(m.token, m.method, m.params), reply);
-  return true;
-});
+// Chrome may discard a panel document before its final pagehide message
+// reaches the worker. Match document IDs so another window keeps its tools.
+async function status() {
+  const { panelOwners = {} } = await session.get('panelOwners');
+  if (Object.keys(panelOwners).length) {
+    const contexts = await chrome.runtime.getContexts({});
+    const live = new Set(contexts.map(c => c.documentId));
+    for (const [id, owner] of Object.entries(panelOwners)) if (!live.has(owner)) await stop(id);
+  }
+  const { running = {}, tools = {} } = await local.get(['running', 'tools']);
+  return { userScripts: await userScriptsReady(), running, tools };
+}
 
-// From our own extension pages.
-chrome.runtime.onMessage.addListener((m, sender, reply) => {
-  if (m.to || sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(''))) return;
+function onMessage(m, sender, reply) {
+  if (!m || m.to || sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(''))) return;
   const ops = {
     rpc: () => rpc(m.token, m.method, m.params),
     'bridge-tick': sync,
-    status: async () => ({ userScripts: await userScriptsReady(), running: await get('running', {}), tools: await get('tools', {}) }),
-    save: () => save(m),
-    run: () => run(m.id),
-    stop: () => stop(m.id),
-    remove: () => remove(m.id),
-    approve: () => update(local, 'approved', a => { a[m.id] = [...new Set([...(a[m.id] || []), ...m.capabilities])]; }),
-    pair: async () => { await offscreen(); await bridge('/tools'); await sync(); },
-    unpair: () => bridge('/quit', {})
+    status: () => lifecycle(status),
+    save: () => lifecycle(() => save(m)),
+    run: () => lifecycle(() => run(m.id, m.updatedAt, sender.documentId)),
+    stop: () => lifecycle(() => stop(m.id)),
+    remove: () => lifecycle(() => remove(m.id)),
+    approve: () => lifecycle(() => approve(m)),
+    pair: async () => {
+      if (!(await get('settings', {})).bridgeToken) throw new Error('Missing pairing code');
+      await offscreen({ op: 'poll', enabled: true });
+      await sync();
+    },
+    unpair: async () => {
+      if (await chrome.offscreen.hasDocument()) await offscreen({ op: 'poll', enabled: false });
+      return bridge('/quit', {});
+    }
   };
-  if (!ops[m.type]) return;
-  answer(Promise.resolve(ops[m.type]()), reply);
+  if (!Object.hasOwn(ops, m.type)) return;
+  answer(Promise.resolve().then(ops[m.type]), reply);
   return true;
-});
+}
+
+// Called synchronously by the WXT worker so events can wake it.
+export function registerToolRuntime() {
+  ({ local, session } = chrome.storage);
+  chrome.runtime.onUserScriptConnect?.addListener(connect);
+  chrome.runtime.onUserScriptMessage?.addListener((m, sender, reply) => {
+    answer(rpc(m?.token, m?.method, m?.params), reply);
+    return true;
+  });
+  chrome.runtime.onMessage.addListener(onMessage);
+  registerEvents();
+  chrome.permissions.onAdded.addListener(registerEvents);
+  chrome.permissions.onRemoved.addListener(changes => {
+    void lifecycle(() => revoked(changes)).catch(console.warn);
+  });
+  chrome.alarms.onAlarm.addListener(a => owned('alarms.onAlarm', a.name, name => [{ ...a, name }]));
+  chrome.contextMenus.onClicked.addListener((info, tab) => owned('contextMenus.onClicked', info.menuItemId, menuItemId => [{ ...info, menuItemId }, tab]));
+  chrome.notifications.onClicked.addListener(full => owned('notifications.onClicked', full, name => [name]));
+  chrome.commands.onCommand.addListener((name, tab) => broadcast('commands.onCommand', [name, tab]));
+  chrome.omnibox.onInputEntered.addListener(text => broadcast('omnibox.onInputEntered', [text]));
+  let restoring;
+  return () => restoring ??= lifecycle(restore).finally(() => { restoring = null; });
+}

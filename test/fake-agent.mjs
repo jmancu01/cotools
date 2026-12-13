@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 if (process.argv.includes('--version')) { console.log('0.0.0 (fake)'); process.exit(0); }
 const out = o => console.log(JSON.stringify(o));
+if (process.argv[2] === 'auth') { out({loggedIn:true}); process.exit(0); }
 let input = '';
 // With connectors the bridge talks the control protocol: list one connector, then ask before calling it.
 if (process.argv.includes('--input-format')) {

@@ -1,7 +1,8 @@
 // The block a chat reply ships: the component itself, ready to look at, restyle and run.
 //   log.append(toolBlock({ html, skin: 'claude', onRun, onStop, onTheme }))
 // Lives in a shadow root, so the chat around it and the block can't restyle each other. Needs ui.js loaded first.
-import { parseTool } from '../parse.js';
+import { parseTool, previewable } from '../parse.js';
+export { previewable };
 import { highlight } from './code.js';
 
 const sheets = await Promise.all(['ui.css', 'block.css'].map(async f => new CSSStyleSheet().replace(await (await fetch(new URL(f, import.meta.url))).text())));
@@ -17,16 +18,13 @@ export function withTheme(html, theme) {
 }
 export const themeOf = html => { try { return __ui.cleanTheme(JSON.parse(html.match(HEADER)[1]).theme); } catch { return {}; } };
 
-// Is there anything to look at before it runs?
-export const previewable = html => { try { const t = parseTool(html); return t.ui && t.surface !== 'background' && /<[a-z]/i.test(t.markup.replace(/<style[\s\S]*?<\/style>/gi, '')); } catch { return false; } };
-
 const SWATCHES = [['', 'Black'], ['#245fd6', 'Blue'], ['#0e7a43', 'Green'], ['#c2410c', 'Orange'], ['#b4235a', 'Pink'], ['#ffd23f', 'Yellow']];
 const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const choice = (key, label, options) => `<div data-ui="row" data-align="between"><span id="{id}-${key}">${label}</span><div data-ui="segmented" data-key="${key}" aria-labelledby="{id}-${key}">${options.map(([v, l]) => `<button value="${v}">${l}</button>`).join('')}</div></div>`;
 let count = 0;
 
 // `grow`: it takes the place of a writingBlock, so its preview eases from that size to its own.
-export function toolBlock({ html, skin = '', mode, grow = false, running = false, runLabel = 'Run', onRun = () => {}, onStop = () => {}, onTheme = () => {} }) {
+export function toolBlock({ html, skin = '', mode, previewHeight, grow = false, running = false, runLabel = 'Run', onRun = () => {}, onStop = () => {}, onTheme = () => {} }) {
   const tool = parseTool(html), id = `block-${++count}`;
   let theme = themeOf(html);
   const where = tool.surface === 'panel' ? 'Side panel' : tool.surface === 'background' ? 'Background' : tool.matches.includes('<all_urls>') ? 'Every website' : tool.matches.map(m => m.replace(/^[^/]*\/\/(\*\.)?|\/.*$/g, '')).join(', ');
@@ -86,6 +84,14 @@ export function toolBlock({ html, skin = '', mode, grow = false, running = false
       if (data.type === 'height') frame.style.height = Math.min(data.height, 420) + 'px';
   };
   if (frame) {
+    // A restored chat can reserve a stable stage while the sandbox measures
+    // the tool. Small tools stay centered, taller previews scroll inside it.
+    if (previewHeight) {
+      const stage = frame.parentElement;
+      stage.style.gridTemplateRows = previewHeight;
+      stage.style.alignItems = 'center';
+      frame.style.maxHeight = previewHeight;
+    }
     addEventListener('message', listen);
     frame.src = new URL('preview.html', import.meta.url);
   }
@@ -94,7 +100,7 @@ export function toolBlock({ html, skin = '', mode, grow = false, running = false
   return Object.assign(host, {
     html: () => html, // with the theme chosen so far
     setRunning(on) { running = on; label(); },
-    stop() { ui.stop(); removeEventListener('message', listen); host.remove(); }
+    stop() { clearTimeout(saving); ui.stop(); removeEventListener('message', listen); host.remove(); }
   });
 }
 

@@ -1,4 +1,4 @@
-// Design system test.  node test/ui.mjs
+// Design system test.  npm run build && node test/ui.mjs
 // Checks the registry, templates and stylesheet as text, then uses every gesture with a real pointer in Chrome.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -52,9 +52,60 @@ await check('the chat guide stays short', () => expect(uiGuide(icons).length < 9
 await check('known sites get their own first prompt, and onboarding starts with YouTube', () => {
   same([firstAsk('www.youtube.com'), firstAsk('notyoutube.com'), firstAsk(undefined)], ['Hide YouTube Shorts', 'Hide the ads and sponsored items on this page', 'Hide the ads and sponsored items on this page']);
   same([WELCOME[0].ask, WELCOME[0].url], ['Hide YouTube Shorts', 'https://www.youtube.com/']);
+  same(WELCOME.map(w => w.mode || 'agent'), ['agent', 'tool', 'tool']);
 });
 
-const chrome = await launch(path.join(root, 'extension'));
+const chrome = await launch(path.join(root, '.output/chrome-mv3'));
+console.log('Welcome');
+const welcome = await chrome.open(`chrome-extension://${chrome.extensionId}/welcome.html`);
+await check('a missing native host offers setup and model settings without a pairing code', async () => {
+  await welcome.until(`!!document.querySelector('[data-retry]')`);
+  same(await welcome.ev(`document.querySelector('.prompt').textContent`), 'npm run setup');
+  expect(await welcome.ev(`!!document.querySelector('[data-models]')`), 'missing model settings');
+  await welcome.shot(path.join(shots, 'setup.png'));
+});
+await check('switching agents ignores stale status and handles a signed-out CLI', async () => {
+  // Hold a status response until the other CLI has already answered.
+  await welcome.ev(`
+    window.replies = {};
+    chrome.runtime.connectNative = () => {
+      let reply;
+      return {
+        onMessage: { addListener(fn) { reply = fn; } }, onDisconnect: { addListener() {} }, disconnect() {},
+        postMessage({ type, provider }) {
+          if (type === 'status') replies[provider] = signedIn => reply({ type, provider, signedIn, version: 'test' });
+        }
+      };
+    };
+    document.querySelector('[data-retry]').click();
+    document.querySelector('[data-agent=codex]').click();
+    replies.codex(false);
+  `);
+  await welcome.until(`!!document.querySelector('[data-login]')`);
+  await welcome.ev('replies.claude(true)');
+  same(await welcome.ev(`document.querySelector('[data-login]')?.textContent`), 'Sign in to Codex');
+  await welcome.ev(`document.querySelector('[data-retry]').click(); replies.codex(true);`);
+  await welcome.until(`document.querySelector('[data-continue]')?.textContent.includes('Codex')`);
+});
+await check('a configured API opens the selected example in tool mode only after the panel opens', async () => {
+  await welcome.ev(`chrome.storage.local.set({ settings: { provider: 'anthropic', apiProvider: 'anthropic', apiKey: 'test' } })`);
+  await welcome.until(`!!document.querySelector('[data-try]')`);
+  // Keep the test offline and leave the handoff unconsumed for inspection.
+  await welcome.ev(`import(chrome.runtime.getURL('sites.js')).then(({ WELCOME }) => {
+    WELCOME[0].url = chrome.runtime.getURL('ui/index.html?handoff');
+    chrome.sidePanel.open = async () => { throw new Error('Panel unavailable'); };
+    document.querySelector('[data-try]').click();
+  })`);
+  await welcome.until(`document.querySelector('#error').textContent === 'Panel unavailable'`);
+  const pending = () => welcome.ev(`chrome.storage.session.get(['firstPrompt', 'firstMode'])`);
+  same(await pending(), {});
+  await welcome.ev(`chrome.sidePanel.open = async () => {}; document.querySelector('[data-try]').click()`);
+  await welcome.until(`location.search === '?handoff' && document.readyState === 'complete'`);
+  same(await pending(), { firstMode: 'tool', firstPrompt: WELCOME[0].ask });
+  await welcome.ev(`Promise.all([chrome.storage.local.remove('settings'), chrome.storage.session.remove(['firstPrompt', 'firstMode'])])`);
+});
+await chrome.cdp('Target.closeTarget', { targetId: welcome.targetId });
+
 const page = await chrome.open(`chrome-extension://${chrome.extensionId}/ui/index.html`);
 await page.until(`document.documentElement.dataset.ready === ''`);
 const { sessionId } = await chrome.cdp('Target.attachToTarget', { targetId: page.targetId, flatten: true });
@@ -172,9 +223,7 @@ console.log('Inside real tools');
 const site = http.createServer((_, res) => { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><title>Shop</title><style>button { background: red !important; font-size: 40px }</style><body style="height:3000px"><h1>Shop</h1><button>Buy</button>'); });
 await new Promise(r => site.listen(0, '127.0.0.1', r));
 const shop = await chrome.open(`http://127.0.0.1:${site.address().port}/`);
-const host = await chrome.open(`chrome-extension://${chrome.extensionId}/panel.html`);
-await host.until(`!!chrome.runtime?.sendMessage && location.pathname === '/panel.html'`);
-const send = m => host.ev(`chrome.runtime.sendMessage(${JSON.stringify(m)}).then(r => { if (!r.ok) throw new Error(r.error); return r.result; })`);
+const send = m => page.ev(`chrome.runtime.sendMessage(${JSON.stringify(m)}).then(r => { if (!r.ok) throw new Error(r.error); return r.result; })`);
 const install = async (id, meta, markup, code = '') => { await send({ type: 'save', id, html: `<!-- toolsmith ${JSON.stringify({ surface: 'page', ...meta })} -->\n${markup}\n<script>${code}</script>` }); return send({ type: 'run', id }); };
 const inCard = (id, expr) => `(() => { const c = document.getElementById('toolsmith-dock')?.shadowRoot.querySelector('[data-tool="${id}"]')?.shadowRoot; return c && (${expr}); })()`;
 await check('a tool on a web page gets the parts, its theme, and none of the page\'s styles', async () => {
@@ -194,12 +243,23 @@ await check('a tool with no card can still show a toast, and leaves nothing behi
 });
 await check('chat: a tool shows as a block, and restyling it saves into the tool', async () => {
   const html = read('extension/templates/color-picker.html'); await send({ type: 'save', id: 'u-chat', html });
-  await host.ev(`chrome.storage.local.set({ settings: { provider: 'anthropic', apiKey: 'test' } })`); await sleep(600); // connecting opens a first chat of its own
-  await host.ev(`chrome.storage.local.set({ currentChat: 'c1', chats: [{ id: 'c1', title: 'Colours', toolId: 'u-chat', messages: [{ role: 'user', text: 'Grab colours from this page' }, { role: 'assistant', text: 'Here is a colour picker.', toolId: 'u-chat', name: 'Color picker' }] }] }).then(() => { window.old = true; location.reload(); })`);
-  await host.until(`!window.old && !!document.querySelector('[data-tool-block]')`);
+  const chat = {
+    id: 'c1', title: 'Colours', mode: 'tool', provider: 'claude', toolId: 'u-chat', updatedAt: Date.now(),
+    messages: [{ role: 'user', text: 'Grab colours from this page' },
+      { role: 'assistant', parts: [{ kind: 'text', text: 'Here is a colour picker.' }], toolId: 'u-chat' }]
+  };
+  await page.ev(`chrome.storage.local.set({ chats: [${JSON.stringify(chat)}] })`);
+  const host = await chrome.open(`chrome-extension://${chrome.extensionId}/sidepanel.html`);
+  await host.until(`!!document.querySelector('[data-tool-block]')`);
   const b = `document.querySelector('[data-tool-block]').shadowRoot`; const id = (await chrome.cdp('Target.attachToTarget', { targetId: host.targetId, flatten: true })).sessionId; await chrome.cdp('Emulation.setDeviceMetricsOverride', { width: 400, height: 860, deviceScaleFactor: 2, mobile: false }, id); await chrome.cdp('Page.bringToFront', {}, id); await host.until(`${b}.querySelector('iframe').offsetHeight > 150`, 6000);
   await host.ev(`${b}.querySelector('[data-act=customize]').click(); ${b}.querySelector('[data-color="#c2410c"]').click(); true`);
   await host.until(`chrome.storage.local.get('tools').then(s => s.tools['u-chat'].html.includes('"theme":{"accent":"#c2410c"}'))`, 3000); await sleep(500); expect(await host.ev(`${b}.querySelector('[data-part=tune]').hasAttribute('data-open')`), 'Customize closed when it saved'); await host.ev(`document.querySelector('.log').scrollTop = 1e9`); await sleep(300); await host.shot(path.join(shots, 'chat.png'));
+  // A debounced color change cannot resurrect a tool deleted in another view.
+  await host.ev(`${b}.querySelector('[data-color="#b4235a"]').click()`);
+  await send({ type: 'remove', id: 'u-chat' });
+  await host.until(`!document.querySelector('[data-tool-block]')`);
+  await sleep(350);
+  expect(await host.ev(`chrome.storage.local.get('tools').then(s => !s.tools['u-chat'])`), 'a stale theme save restored a deleted tool');
 });
 site.close();
 

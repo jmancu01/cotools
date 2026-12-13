@@ -1,29 +1,22 @@
-import { execFile } from "node:child_process";
+import { agentEnv } from "./assistant.mjs";
+import { probe } from "./process";
 import { run, type Emit, type McpServer, type Turn } from "./run";
-import { promisify } from "node:util";
 import type { Event } from "../shared/protocol";
-
-const exec = promisify(execFile);
 
 export async function detect(
   binary: string,
   signal?: AbortSignal,
+  account?: string,
 ): Promise<Event> {
-  const options = { timeout: 12000, maxBuffer: 64000, signal };
-  const { stdout } = await exec(binary, ["--version"], options);
+  const env = account ? agentEnv(account) : undefined;
+  const version = await probe(binary, ["--version"], env, signal);
+  if (version.code !== 0) throw new Error("Could not check CLI version.");
   // auth status exits with 1 when signed out. Never forward its account metadata.
-  const result = await exec(
-    binary,
-    ["auth", "status", "--json"],
-    options,
-  ).catch((error) => {
-    if (error.code === 1 && error.stdout) return { stdout: error.stdout };
-    throw error;
-  });
+  const result = await probe(binary, ["auth", "status", "--json"], env, signal);
   return {
     type: "status",
     provider: "claude",
-    version: stdout.trim().slice(0, 100),
+    version: version.stdout.trim().slice(0, 100),
     signedIn: JSON.parse(result.stdout).loggedIn === true,
   };
 }
@@ -54,6 +47,7 @@ export async function chat(
     JSON.stringify(config),
   ];
   if (turn.system) args.push("--append-system-prompt", turn.system);
+  if (turn.model) args.push("--model", turn.model);
   if (turn.sessionId) args.push("--resume", turn.sessionId);
   return run(
     binary,

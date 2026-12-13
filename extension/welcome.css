@@ -11,4 +11,27 @@ canvas{position:fixed;inset:0;width:100%;height:100%}
 #card h2{font:600 18px/1.3 var(--display);letter-spacing:-.02em;padding:8px 8px 14px}
 .asks{display:flex;flex-direction:column;gap:8px}.asks button{display:flex;align-items:center;gap:12px;min-height:52px;padding:0 12px;border-radius:12px;box-shadow:var(--ring);background:var(--surface);text-align:left}.asks button>svg{color:var(--ink-2);width:18px;height:18px;margin-left:auto}.asks .mark{display:grid;place-items:center;width:24px;height:24px;flex:none}
 @media(hover:hover) and (pointer:fine){.asks button:hover{background:#222}}
-@media(max-width:860px){body{grid-template-columns:1fr}.hero{min-height:46vh}.side{padding-top:24px;justify-content:flex-start}.progress{top:-10px}}
+
+#still{width:min(32vw,37vh);align-self:center;filter:invert(1);opacity:.85}
+#card,.box-in,.command{min-width:0}
+.connect .link{color:var(--ink-2);font-size:13px;text-underline-offset:3px}
+.connect .link:hover,.connect .hint .link{color:var(--ink);text-decoration:underline}
+.ready,.selection,.command{display:flex;align-items:center;gap:8px}
+.ready{color:var(--ok);font-weight:500}
+.selection,.hint{font-size:13px;color:var(--ink-2)}
+.selection{justify-content:space-between}
+.command{position:relative}
+.command .prompt{flex:1;padding-right:44px}
+.command button{position:absolute;right:2px;width:40px;height:40px;display:grid;place-items:center;color:var(--ink-2)}
+.command button:hover{color:var(--ink)}
+.command button.copied{color:var(--ok)}
+#error:not(:empty){max-width:520px;margin:12px auto 0;color:#ffb3af}
+#card button:disabled{opacity:.65;cursor:wait}
+@media(max-width:860px){
+  body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+  canvas{position:absolute;height:320px;mask-image:linear-gradient(#000 60%,transparent)}
+  .hero{padding:24px 24px 36px;gap:160px}
+  #still{position:absolute;top:78px;width:112px}
+  .side{padding:24px 16px;justify-content:flex-start}
+  .progress{top:-10px}
+}

@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { launch } from "./process";
+import { agentEnv } from "./assistant.mjs";
 import { createInterface } from "node:readline";
 import { sessionPattern, type Event, type Request } from "../shared/protocol";
 
@@ -57,13 +58,12 @@ export async function run(
   diagnose?: (stderr: string) => string | undefined,
 ) {
   if (signal.aborted) return;
-  // A package-manager launcher can start another process for the CLI. On
-  // macOS, stop its isolated process group when the tab or panel disconnects.
-  const group = process.platform !== "win32";
-  const child = spawn(binary, args, {
-    detached: group,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+  const { child, stop } = launch(
+    binary,
+    args,
+    signal,
+    turn.account ? agentEnv(turn.account) : undefined,
+  );
   let stderr = "";
   let noticed = false;
   child.stderr.on("data", (chunk: Buffer) => {
@@ -78,25 +78,6 @@ export async function run(
     child.once("error", () => resolve(null));
     child.once("close", (code) => resolve(code));
   });
-  let timer: NodeJS.Timeout | undefined;
-  function terminate(name: NodeJS.Signals) {
-    if (group && child.pid) {
-      try {
-        process.kill(-child.pid, name);
-        return;
-      } catch {
-        /* The process group may already have exited. */
-      }
-    }
-    child.kill(name);
-  }
-  function stop() {
-    if (timer || child.exitCode !== null || child.signalCode !== null) return;
-    terminate("SIGTERM");
-    timer = setTimeout(() => terminate("SIGKILL"), 1500);
-    timer.unref();
-  }
-  signal.addEventListener("abort", stop, { once: true });
   child.stdin.on("error", () => stop());
   child.stdin.end(prompt);
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
@@ -146,10 +127,8 @@ export async function run(
       );
     }
   } finally {
-    signal.removeEventListener("abort", stop);
     if (child.exitCode === null && child.signalCode === null && !signal.aborted)
       stop();
     await finished;
-    clearTimeout(timer);
   }
 }

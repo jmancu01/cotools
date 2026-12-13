@@ -1,6 +1,34 @@
 export const hostName = "com.cotools.bridge";
 export const sessionPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export type Provider = "claude" | "codex";
+type Selection = { provider?: Provider; account?: string; model?: string };
+
+// Separate from "send": these calls never start the browser MCP agent.
+export type AssistantRequest =
+  | { type: "accounts" }
+  | { type: "connectors" | "signout"; account: string }
+  | { type: "signin"; provider: Provider; account?: string }
+  | {
+      type: "complete";
+      provider: Provider;
+      account: string;
+      model?: string;
+      system: string;
+      messages: { role: "user" | "assistant"; content: string }[];
+      connectors: string[];
+    };
+export type AssistantEvent =
+  | { type: "result"; value?: unknown }
+  | { type: "text"; text: string }
+  | { type: "thinking"; thought?: string }
+  | {
+      type: "approve";
+      id: string;
+      connector: string;
+      tool: string;
+      input: unknown;
+      readOnly: boolean;
+    };
 
 export type ToolContent =
   | { type: "text"; text: string }
@@ -8,14 +36,15 @@ export type ToolContent =
 export type ToolReply = { content: ToolContent[]; isError?: boolean };
 
 export type Request =
-  | { type: "status"; provider?: Provider }
-  | {
+  | AssistantRequest
+  | { type: "approve"; id: string; allow: boolean }
+  | ({ type: "status" } & Selection)
+  | ({
       type: "send";
-      provider?: Provider;
       prompt: string;
       system?: string;
       sessionId?: string;
-    }
+    } & Selection)
   | { type: "cancel" }
   | ({ type: "toolResult"; id: string } & ToolReply);
 
@@ -54,6 +83,13 @@ function content(input: unknown): ToolContent[] {
 export function parseRequest(input: unknown): Request {
   if (!object(input)) throw new Error("Invalid request.");
   if (input.type === "cancel") return { type: "cancel" };
+  if (input.type === "accounts") return { type: "accounts" };
+  if (
+    input.type === "approve" &&
+    typeof input.id === "string" &&
+    typeof input.allow === "boolean"
+  )
+    return { type: "approve", id: input.id, allow: input.allow };
   if (input.type === "toolResult" && typeof input.id === "string")
     return {
       type: "toolResult",
@@ -64,7 +100,64 @@ export function parseRequest(input: unknown): Request {
   const provider = input.provider;
   if (provider !== undefined && provider !== "claude" && provider !== "codex")
     throw new Error("Invalid provider.");
-  const selection: { provider?: Provider } = provider ? { provider } : {};
+  const { account, model } = input;
+  if (
+    account !== undefined &&
+    (typeof account !== "string" || !/^(claude|codex)(-\d+)?$/.test(account))
+  )
+    throw new Error("Invalid account.");
+  if (
+    model !== undefined &&
+    (typeof model !== "string" || !/^[\w][\w.\-[\]]{0,127}$/.test(model))
+  )
+    throw new Error("Invalid model.");
+  if (input.type === "signout" && account) return { type: "signout", account };
+  const selection: Selection = provider ? { provider } : {};
+  if (account) {
+    if (account.split("-")[0] !== (provider ?? "claude"))
+      throw new Error("Account does not match provider.");
+    selection.account = account;
+  }
+  if (model) selection.model = model;
+  if (input.type === "signin" && provider)
+    return { type: "signin", provider, account };
+  if (input.type === "connectors" && account && account.startsWith("claude"))
+    return { type: "connectors", account };
+  if (
+    input.type === "complete" &&
+    provider &&
+    account &&
+    typeof input.system === "string"
+  ) {
+    const connectors = input.connectors ?? [];
+    if (
+      !Array.isArray(connectors) ||
+      !connectors.every((n) => typeof n === "string") ||
+      !Array.isArray(input.messages) ||
+      !input.messages.length
+    )
+      throw new Error("Invalid completion.");
+    const messages = input.messages.map(
+      (m): { role: "user" | "assistant"; content: string } => {
+        if (
+          !object(m) ||
+          (m.role !== "user" && m.role !== "assistant") ||
+          typeof m.content !== "string"
+        )
+          throw new Error("Invalid message.");
+        return { role: m.role, content: m.content };
+      },
+    );
+    return {
+      type: "complete",
+      provider,
+      account,
+      model,
+      system: input.system,
+      messages,
+      connectors,
+    };
+  }
   if (input.type === "status") return { type: "status", ...selection };
   if (
     input.type === "send" &&

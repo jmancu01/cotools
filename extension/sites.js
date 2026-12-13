@@ -20,9 +20,8 @@ const siteFor = host => SITES.find(s => host === s.host || host?.endsWith('.' + 
 export const firstAsk = host => siteFor(host)?.ask || 'Hide the ads and sponsored items on this page';
 export const siteNotes = host => { const notes = siteFor(host)?.notes; return notes ? `\n\nAbout the site the user is on:\n${notes}` : ''; };
 
-// The first one is also where onboarding goes when nothing was picked.
 export const WELCOME = [
   { icon: youtube, ask: 'Hide YouTube Shorts', url: 'https://www.youtube.com/' },
-  { icon: shield, ask: 'Block ads on every website', url: 'https://www.speedtest.net/' },
-  { icon: clock, ask: 'Remind me to stretch every 30 minutes', url: 'https://www.google.com/' }
+  { icon: shield, mode: 'tool', ask: 'Block ads on every website', url: 'https://www.speedtest.net/' },
+  { icon: clock, mode: 'tool', ask: 'Remind me to stretch every 30 minutes', url: 'https://www.google.com/' }
 ];

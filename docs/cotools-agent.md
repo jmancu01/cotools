@@ -1,6 +1,6 @@
-# Cotools browser agent (Juan's build)
+# Cotools browser agent
 
-The WXT extension in `entrypoints/`, `host/`, `page/` and `shared/`. It wears the UI of [the README](../README.md).
+Choose **Browser** in the [Cotools side panel](../README.md) to use the full local agent.
 
 Chat with Claude Code or Codex from Chrome's side panel to look at, understand and change any site. The agent sees the active tab, inspects and runs JavaScript in it, checks its work with screenshots and observed changes and, when you want a change to stay, saves it as an app that Chrome runs on every visit.
 
@@ -8,7 +8,7 @@ Chat with Claude Code or Codex from Chrome's side panel to look at, understand a
 
 ## Install on macOS
 
-Use Google Chrome 135 or later, Node.js 22.12 or later, npm and at least one local CLI. Cotools was tested with Claude Code 2.1.346 and Codex CLI 0.177.4. Check the account in Terminal with `claude auth status` or `codex login status`. If needed, run `claude auth login` or `codex login`.
+Use Google Chrome 138 or later, Node.js 22.12 or later, npm and at least one local CLI. Cotools was tested with Claude Code 2.1.346 and Codex CLI 0.177.4. Check the account in Terminal with `claude auth status` or `codex login status`. If needed, run `claude auth login` or `codex login`.
 
 ```sh
 npm ci
@@ -26,7 +26,7 @@ After code changes, run `npm run setup` again and reload Cotools on the extensio
 
 ## Use it
 
-- **Chat.** Ask anything about the page or describe a change, for example “Quiero YouTube sin Shorts, que se mantenga siempre.” The agent takes a screenshot, inspects the page, applies the change and takes another screenshot to verify it. Changes stay temporary until you ask to keep them.
+- **Chat.** Ask anything about the page or describe a change, for example “Hide YouTube Shorts on every visit.” The agent takes a screenshot, inspects the page, applies the change and takes another screenshot to verify it. Changes stay temporary until you ask to keep them.
 - **Select.** Click **+** under the message box, then **Pick something on the page**, and point at something on the page. Hover shows the element, its size and how many similar elements exist; ↑ and ↓ pick the parent or child, Esc cancels, and the selecting click never reaches the page. Each selection becomes a chip. **+N** applies your message to every similar element, hovering a chip outlines the element again, and the agent receives the selectors with your message.
 - **Investigate a site.** Ask how something works or how to rebuild it. The agent clicks through it while recording exactly what changes, reports observed behavior, hypotheses and unknowns, and can check a rebuilt version against the original. See [Inspect and replicate a site's behavior](inspection.md).
 - **Keep a change.** Say “keep it”, “always” or similar. The agent saves an app with CSS and JavaScript for the site's URL patterns, reloads the page and checks the result again. The chat becomes one of the app's chats.
@@ -37,9 +37,9 @@ After code changes, run `npm run setup` again and reload Cotools on the extensio
 ## How it works
 
 - Setup installs a Node host in `~/Library/Application Support/Cotools` and registers it with Chrome through [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The host only accepts the Cotools extension origin.
-- For each message the host starts the selected CLI without permission prompts: Claude Code with `--dangerously-skip-permissions`, Codex with `--dangerously-bypass-approvals-and-sandbox`. Both keep their normal tools, configuration and MCP servers, and also get the `cotools` MCP server.
-- The `cotools` MCP server relays tool calls through a private Unix socket to the host and over Native Messaging to the side panel, which runs them in the active tab:
-  - `screenshot` captures the visible tab.
+- For each Browser message the host starts the selected CLI without permission prompts: Claude Code with `--dangerously-skip-permissions`, Codex with `--dangerously-bypass-approvals-and-sandbox`. Both keep their normal tools, configuration and MCP servers, and also get the `cotools` MCP server.
+- The `cotools` MCP server relays tool calls through a private Unix socket to the host and over Native Messaging to the side panel, which runs them in the tab selected at send time.
+  - `screenshot` captures the target only while it is visible.
   - `list_controls` lists visible buttons, links, tabs, disclosures and inputs with their state and selectors.
   - `inspect` describes one element: selector, box, visibility, attributes, state, styles, text, similar elements and subtree.
   - `observe` clicks or runs JavaScript, waits for the page to settle and reports what changed: visibility, attributes, added and removed elements, text, request counts and URL. `compare_to` checks that another implementation changes the same things.

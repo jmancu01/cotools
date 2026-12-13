@@ -1,11 +1,13 @@
-# Cotools (folder name: toolsmith)
-Chrome extension (`extension/`, no build step) that runs single-file HTML tools, plus a CLI bridge (`bridge/`).
+# Cotools
+
+Build the single WXT extension with `npm run build`. Load `.output/chrome-mv3`. The React panel and worker live in `entrypoints/`. Keep the browser agent's MCP session separate from restricted HTML generation. Both use the host in `host/`. The loopback service in `bridge/` only synchronizes HTML files and logs.
 
 ## Writing a tool
-Save one `.html` file in `tools/`. The format and the APIs a tool can use are defined in `extension/prompt.js`; follow it exactly.
-While `node bridge/cotools.mjs serve` is running, the file appears in the extension within seconds, and saving a running tool reloads it.
-A tool runs only after the user presses Run (and allows its capabilities).
-`node bridge/cotools.mjs status` shows whether the extension is connected and what tools have logged.
+
+Save one HTML file in `tools/`. Follow the tool format and SDK in `extension/prompt.js`. Pair the folder in Settings. While `node bridge/cotools.mjs serve` is running, a new file appears in the library. The user starts it with Run and approves any capabilities. Edits to running tools reload automatically within the approved scope.
+
+Use `node bridge/cotools.mjs status` to inspect the folder connection and logs.
 
 ## Testing
-`node test/e2e.mjs` uses a throwaway headless Chrome and a fake agent (`test/fake-agent.mjs`). `REAL=1` uses the real Claude Code for the chat instead (uses the subscription).
+
+Use `npm run test:all` with Playwright Chromium installed. The default suite uses temporary profiles and fake agents. See REVIEW.md for opt-in tests.

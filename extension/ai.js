@@ -1,8 +1,10 @@
+import { native, approve } from './native.js';
+
 export const DEFAULT_MODEL = 'claude-opus-5-5';
 
 export const AGENTS = { 'claude-code': 'claude', codex: 'codex' }; // provider -> name the bridge uses
 export const bridgeUrl = settings => `http://127.0.0.1:${settings.bridgePort || 7717}`;
-export const isConnected = s => AGENTS[s.provider || 'claude-code'] ? !!s.bridgeToken : s.provider === 'builtin' || !!s.apiKey;
+export const isConnected = s => AGENTS[s.provider || 'claude-code'] ? !!s.native : s.provider === 'builtin' || !!s.apiKey;
 // The account a bridge chat runs on. One from the other agent is ignored, so a Claude chat never goes to a ChatGPT sign-in.
 export const accountOf = s => {
   const agent = AGENTS[s.provider || 'claude-code'];
@@ -11,54 +13,32 @@ export const accountOf = s => {
 
 // Chrome's own model: what is used while nothing else is connected.
 export const builtinReady = async () => !!globalThis.LanguageModel && await LanguageModel.availability().catch(() => 'unavailable') !== 'unavailable';
-export const withDefault = async s => isConnected(s) || s.bridgeToken || !await builtinReady() ? s : { ...s, provider: 'builtin', model: undefined };
+export const withDefault = async s => isConnected(s) || !await builtinReady() ? s : { ...s, provider: 'builtin', model: undefined };
 
-// Streams one reply from the user's own Claude Code or Codex. onEvent gets {type: 'thinking' | 'text', text}.
-async function viaBridge(settings, agent, system, messages, { onEvent = () => {}, signal, connectors } = {}) {
-  const offline = message => Object.assign(new Error(message), { offline: true });
-  if (!settings.bridgeToken) throw offline('Connect your agent first.');
-  const r = await fetch(bridgeUrl(settings) + '/chat', {
-    method: 'POST', signal,
-    headers: { 'content-type': 'application/json', 'x-toolsmith-token': settings.bridgeToken },
-    body: JSON.stringify({ agent, account: accountOf(settings), system, messages, model: settings.model || undefined, connectors })
-  }).catch(e => { throw e.name === 'AbortError' ? e : offline('Your agent is not connected right now.'); });
-  if (r.status === 401) throw offline('This connection has expired.');
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Bridge error ${r.status}`);
-  let text = '', rest = '', done = false;
-  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
-  for (let part; !(part = await reader.read()).done;) {
-    const lines = (rest + part.value).split('\n');
-    rest = lines.pop();
-    for (const m of lines.filter(Boolean).map(l => JSON.parse(l))) {
-      if (m.type === 'error') throw new Error(m.error);
-      if (m.type === 'done') { done = true; continue; }
-      text += m.text || '';
-      onEvent(m);
-    }
-  }
-  if (!done) throw offline('The connection dropped before the answer finished.');
-  return text;
+export const nativeStatus = (provider, account, signal) => native({ type: 'status', provider, account }, { signal });
+export const listConnectors = (settings, account = 'claude', signal) => native({ type: 'connectors', account }, { signal });
+let discovering;
+export function listAccounts(settings, signal) {
+  // Independently cancellable lookups must never interrupt another consumer.
+  if (signal) return native({ type: 'accounts' }, { signal });
+  return discovering ??= native({ type: 'accounts' }).finally(() => { discovering = undefined; });
 }
-
-async function bridgeCall(settings, path, body, signal) {
-  const r = await fetch(bridgeUrl(settings) + path, {
-    method: body ? 'POST' : 'GET', signal, headers: { 'content-type': 'application/json', 'x-toolsmith-token': settings.bridgeToken }, body: body && JSON.stringify(body)
-  }).catch(e => { throw e.name === 'AbortError' ? e : new Error('Your agent is not connected right now.'); });
-  // An older bridge that is still running doesn't know these.
-  if (r.status === 404) throw Object.assign(new Error('Reconnect once to finish updating Cotools.'), { old: true });
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error || `Bridge error ${r.status}`);
-  return data;
-}
-export const listConnectors = async (settings, account) => (await bridgeCall(settings, '/connectors', { account })).connectors;
-export const listAccounts = async settings => (await bridgeCall(settings, '/accounts')).accounts;
-export const signIn = async (settings, agent, account, signal) => (await bridgeCall(settings, '/signin', { agent, account }, signal)).account;
-export const signOut = (settings, account) => bridgeCall(settings, '/signout', { account });
-export const decide = (settings, id, allow) => bridgeCall(settings, '/approve', { id, allow });
+export const signIn = (settings, provider, account, signal) => native({ type: 'signin', provider, account }, { signal });
+export const signOut = (settings, account) => native({ type: 'signout', account });
+export const decide = (settings, id, allow) => approve(id, allow);
 
 export async function complete(settings, system, messages, live = {}) {
+  // A tool may call tk.ai before an account has been picked, including on a Codex-only computer.
+  if (!settings.provider && !settings.native) {
+    const account = (await listAccounts(settings, live.signal)).find(a => a.signedIn);
+    if (!account) throw new Error('Connect Claude Code or Codex in Cotools first.');
+    settings = { ...settings, provider: account.agent === 'claude' ? 'claude-code' : 'codex', account: account.id };
+  }
   const provider = settings.provider || 'claude-code';
-  if (AGENTS[provider]) return viaBridge(settings, AGENTS[provider], system, messages, live);
+  if (AGENTS[provider]) return native({
+    type: 'complete', provider: AGENTS[provider], account: accountOf(settings), system, messages,
+    model: settings.model || undefined, connectors: live.connectors
+  }, live);
   const signal = live.signal;
   if (provider === 'anthropic') {
     if (!settings.apiKey) throw new Error('Add your Anthropic API key in Settings.');

@@ -1,7 +1,13 @@
 import { fileURLToPath } from "node:url";
-import { parseRequest, type Event, type Request } from "../shared/protocol";
+import {
+  parseRequest,
+  type AssistantEvent,
+  type Event,
+  type Request,
+} from "../shared/protocol";
 import { decode, encode } from "./framing";
-import { createBridge } from "./bridge";
+import { createBridge, type Bridge } from "./bridge";
+import { approve, assist } from "./assistant.mjs";
 import * as claude from "./claude";
 import * as codex from "./codex";
 
@@ -13,34 +19,37 @@ const providers = {
   codex: { ...codex, binary: codexPath, name: "Codex" },
 };
 let turn: AbortController | undefined;
+let bridge: Bridge | undefined;
 let connected = true;
+const lifetime = new AbortController();
 
-function send(event: Event) {
+function send(event: Event | AssistantEvent) {
   if (!connected) return;
   try {
     process.stdout.write(encode(event));
   } catch {
     // Chrome accepts at most 1 MB per message from a native host.
     if (event.type === "tool")
-      bridge.resolve(event.id, {
+      bridge?.resolve(event.id, {
         content: [{ type: "text", text: "The tool input exceeds 1 MB." }],
         isError: true,
       });
+    else {
+      turn?.abort();
+      process.stdout.write(
+        encode({ type: "error", message: "The response exceeds 1 MB." }),
+      );
+    }
   }
 }
 
-const bridge = await createBridge((call) => send({ type: "tool", ...call }));
-const mcp = {
-  command: process.execPath,
-  args: [fileURLToPath(new URL("./mcp.mjs", import.meta.url))],
-  env: { COTOOLS_SOCKET: bridge.path },
-};
-
 function shutdown() {
+  if (!connected) return;
   connected = false;
+  lifetime.abort();
   turn?.abort();
-  bridge.failAll("The Cotools side panel closed.");
-  bridge.close();
+  bridge?.failAll("The Cotools side panel closed.");
+  bridge?.close();
 }
 process.stdout.on("error", shutdown);
 process.on("SIGTERM", () => {
@@ -54,17 +63,27 @@ async function handle(request: Request) {
     return;
   }
   if (request.type === "toolResult") {
-    bridge.resolve(request.id, {
+    bridge?.resolve(request.id, {
       content: request.content,
       isError: request.isError,
     });
     return;
   }
-  const provider = providers[request.provider ?? "claude"];
+  if (request.type === "approve") {
+    approve(request.id, request.allow);
+    return;
+  }
   if (request.type === "status") {
+    const provider = providers[request.provider ?? "claude"];
     try {
       if (!provider.binary) throw new Error("Missing CLI.");
-      send(await provider.detect(provider.binary));
+      send(
+        await provider.detect(
+          provider.binary,
+          lifetime.signal,
+          request.account,
+        ),
+      );
     } catch {
       send({
         type: "error",
@@ -82,9 +101,38 @@ async function handle(request: Request) {
   }
   const controller = new AbortController();
   turn = controller;
+  let prefix = "";
   try {
+    if (request.type !== "send") {
+      const value = await assist(
+        request,
+        { claude: claudePath, codex: codexPath },
+        send,
+        controller.signal,
+      );
+      send(
+        controller.signal.aborted
+          ? { type: "cancelled" }
+          : { type: "result", value },
+      );
+      return;
+    }
+    const provider = providers[request.provider ?? "claude"];
+    prefix = provider.name + " failed: ";
     if (!provider.binary)
       throw new Error(provider.name + " is not installed. Run npm run setup.");
+    // Only the full agent gets an MCP socket. Account queries and text
+    // generation never expose the browser tools, even on a fresh port.
+    bridge ??= await createBridge((call) => send({ type: "tool", ...call }));
+    if (!connected) {
+      bridge.close();
+      return;
+    }
+    const mcp = {
+      command: process.execPath,
+      args: [fileURLToPath(new URL("./mcp.mjs", import.meta.url))],
+      env: { COTOOLS_SOCKET: bridge.path },
+    };
     await provider.chat(provider.binary, request, send, controller.signal, mcp);
     send({ type: controller.signal.aborted ? "cancelled" : "done" });
   } catch (error) {
@@ -92,10 +140,10 @@ async function handle(request: Request) {
     else
       send({
         type: "error",
-        message: provider.name + " failed: " + (error as Error).message,
+        message: prefix + (error as Error).message,
       });
   } finally {
-    bridge.failAll("The turn ended before the browser answered.");
+    bridge?.failAll("The turn ended before the browser answered.");
     turn = undefined;
   }
 }

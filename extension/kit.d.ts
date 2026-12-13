@@ -1,5 +1,26 @@
 export const I: Record<
-  "check" | "chip" | "clock" | "code" | "copy" | "down" | "edit" | "left" | "page" | "plus" | "right" | "side" | "spark" | "stop" | "text" | "tool" | "up" | "x",
+  | "gear"
+  | "more"
+  | "retry"
+  | "plug"
+  | "check"
+  | "chip"
+  | "clock"
+  | "code"
+  | "copy"
+  | "down"
+  | "edit"
+  | "left"
+  | "page"
+  | "plus"
+  | "right"
+  | "side"
+  | "spark"
+  | "stop"
+  | "text"
+  | "tool"
+  | "up"
+  | "x",
   string
 >;
 export const claudeMark: (size: number) => string;

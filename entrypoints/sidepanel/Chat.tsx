@@ -1,7 +1,25 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import Markdown from "react-markdown";
 import { I, claudeMark } from "../../extension/kit.js";
-import type { Provider } from "../../shared/protocol";
+import {
+  ModelMenu,
+  Connectors,
+  shortName,
+  label,
+  type Settings,
+  type Sources,
+} from "./settings";
+import { useLibrary, ToolPreview, Writing } from "./library";
+import type { Approval } from "./builder";
+import { copyText } from "../../extension/connect.js";
+import { firstAsk } from "../../extension/sites.js";
+import type { Selection, Mode } from "./state";
 import type { App } from "../../shared/apps";
 import type { Picked } from "../../shared/inspection";
 import type { Chat, Part, State } from "./state";
@@ -55,7 +73,9 @@ function Trail({ parts, live }: { parts: ToolPart[]; live: boolean }) {
   const labels = [...new Set(parts.map((p) => stepOf(toolName(p)).label))];
   const label = live
     ? stepOf(toolName(parts.at(-1)!)).label
-    : labels.map((l, i) => (i ? l[0]!.toLowerCase() + l.slice(1) : l)).join(", ");
+    : labels
+        .map((l, i) => (i ? l[0]!.toLowerCase() + l.slice(1) : l))
+        .join(", ");
   return (
     <div className="trail" data-open={open || undefined}>
       <button
@@ -193,6 +213,7 @@ function Picks({
 
 export function ChatView({
   windowId,
+  options,
   state,
   app,
   scripts,
@@ -212,10 +233,26 @@ export function ChatView({
   app?: App;
   scripts: boolean;
   storageError: boolean;
-  send: (text: string, picks: Picked[]) => Promise<boolean>;
+  send: (text: string, picks: Picked[], retry?: boolean) => Promise<boolean>;
   stop: () => void;
   reconnect: () => void;
-  setProvider: (provider: Provider) => void;
+  setProvider: (choice: Selection) => void;
+  options: {
+    settings: Settings;
+    sources: Sources;
+    prefill: string;
+    writing: string;
+    page: { tabId: number; host: string; url: string } | null;
+    attachment: boolean;
+    setAttachment: (b: boolean) => void;
+    connectors: string[];
+    setConnectors: (names: string[]) => void;
+    approval?: Approval;
+    answer: (call: Approval, answer: "chat" | "once" | "deny") => void;
+    mode: (mode: Mode) => void;
+    tools: () => void;
+    settingsView: () => void;
+  };
   openApps: () => void;
   openApp: (id: string) => void;
   openHistory: () => void;
@@ -225,14 +262,34 @@ export function ChatView({
   const { provider, status, error, running } = state;
   const chat = state.chats.find((c) => c.id === state.active);
   const busy = !!running;
-  const [draft, setDraft] = useState("");
+  const library = useLibrary();
+  const tool = library.tools[chat?.toolId ?? state.draftTool ?? ""];
+  const building = state.mode === "tool";
+  const [draft, setDraft] = useState(options.prefill);
+  const [showConnectors, setShowConnectors] = useState(false);
+  const { approval, page } = options;
+  const activeModel = options.sources.accounts
+    .find((a) => a.id === (state.account ?? provider))
+    ?.models.find((m) => m.id === state.model);
+  useEffect(() => {
+    if (options.prefill) setDraft(options.prefill);
+  }, [options.prefill]);
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (follow.current && log.current)
       log.current.scrollTop = log.current.scrollHeight;
-  }, [chat]);
+  }, [chat, options.writing, approval]);
+  useEffect(() => {
+    const el = log.current;
+    if (!el || !el.firstElementChild) return;
+    const observer = new ResizeObserver(() => {
+      if (follow.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, [state.active]);
   useEffect(() => {
     follow.current = true;
     if (!busy) input.current?.focus();
@@ -240,6 +297,10 @@ export function ChatView({
   const [picks, setPicks] = useState<Picked[]>([]);
   const [picking, setPicking] = useState<PickSession | null>(null);
   const [pickError, setPickError] = useState("");
+  useEffect(() => {
+    setPicks([]);
+    setPickError("");
+  }, [page?.tabId, page?.url]);
   async function togglePick() {
     if (picking) return picking.cancel();
     setPickError("");
@@ -280,6 +341,10 @@ export function ChatView({
       picking.cancel();
     };
   }, [picking]);
+  function retry() {
+    const last = chat?.messages.findLast((m) => m.role === "user");
+    if (last?.role === "user") void send(last.text, last.picks ?? [], true);
+  }
   async function submit() {
     const text = draft.trim();
     if (!text || busy || status !== "ready") return;
@@ -334,6 +399,12 @@ export function ChatView({
         void submit();
       }}
     >
+      {building && tool && (
+        <button type="button" className="scope" onClick={options.tools}>
+          <Icon html={I.tool} />
+          <span>{tool.name}</span>
+        </button>
+      )}
       {app && (
         <button type="button" className="scope" onClick={() => openApp(app.id)}>
           <Icon html={I.tool} />
@@ -358,21 +429,26 @@ export function ChatView({
       <textarea
         rows={1}
         ref={input}
+        id="msg"
         aria-label="Message"
         placeholder={
-          picks.length
-            ? picks.length > 1 || picks[0]?.all
-              ? "What should happen to these?"
-              : "What should change here?"
-            : app
-              ? "What should change in this app?"
-              : filled
-                ? claude
-                  ? "Reply…"
-                  : "Ask anything"
-                : claude
-                  ? "How can I help you today?"
-                  : "Ask anything"
+          building && !picks.length
+            ? tool
+              ? "What should change?"
+              : "Describe a tool…"
+            : picks.length
+              ? picks.length > 1 || picks[0]?.all
+                ? "What should happen to these?"
+                : "What should change here?"
+              : app
+                ? "What should change in this app?"
+                : filled
+                  ? claude
+                    ? "Reply…"
+                    : "Ask anything"
+                  : claude
+                    ? "How can I help you today?"
+                    : "Ask anything"
         }
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
@@ -394,10 +470,38 @@ export function ChatView({
             aria-pressed={!!picking}
           >
             <Icon html={I.plus} />
+            {building && !!options.connectors.length && (
+              <em>{options.connectors.length}</em>
+            )}
           </button>
+          {building && scripts && page && (
+            <button
+              type="button"
+              className="ctx"
+              aria-pressed={options.attachment}
+              data-use-page=""
+              title={
+                options.attachment
+                  ? "Include this page’s text and layout"
+                  : "Page context is off"
+              }
+              onClick={() => {
+                options.setAttachment(!options.attachment);
+                setPicks([]);
+              }}
+            >
+              <Icon html={I.page} />
+              <span>{page.host}</span>
+            </button>
+          )}
         </span>
         <span className="grow" />
-        <span id="pickModel" className={status} title={state.version} role="status">
+        <span
+          id="pickModel"
+          className={status}
+          title={state.version}
+          role="status"
+        >
           {status !== "ready" && (
             <small>{status === "connecting" ? "Connecting…" : "Offline"}</small>
           )}
@@ -408,7 +512,7 @@ export function ChatView({
             aria-label="AI provider"
             disabled={busy}
           >
-            <span>{providerName[provider]}</span>
+            <span>{activeModel?.name || state.model || label(state)}</span>
             <Icon html={I.down} />
           </button>
         </span>
@@ -449,12 +553,28 @@ export function ChatView({
             popoverTarget="recents"
             aria-label="Menu"
             title="Menu"
+            disabled={busy}
           >
             <Icon html={I.side} />
           </button>
         }
       >
-        {(filled || app) && (
+        <div className="modes" role="group" aria-label="Chat mode">
+          {(["agent", "tool"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={mode === state.mode}
+              disabled={busy}
+              onClick={() => {
+                if (mode !== state.mode) options.mode(mode);
+              }}
+            >
+              {mode === "agent" ? "Browser" : "Build tool"}
+            </button>
+          ))}
+        </div>
+        {(filled || app || tool) && (
           <button
             type="button"
             className="ib"
@@ -472,6 +592,14 @@ export function ChatView({
           <button type="button" title="Apps" onClick={openApps}>
             <Icon html={I.tool} />
             Apps
+          </button>
+          <button type="button" title="Tools" onClick={options.tools}>
+            <Icon html={I.code} />
+            Tools
+          </button>
+          <button type="button" title="Settings" onClick={options.settingsView}>
+            <Icon html={I.gear} />
+            Settings
           </button>
           <button type="button" title="Chat history" onClick={openHistory}>
             <Icon html={I.clock} />
@@ -534,6 +662,53 @@ export function ChatView({
                     return (
                       <div key={i} className="turn assistant">
                         <Parts parts={m.parts} live={live} />
+                        {live && options.writing && (
+                          <Writing text={options.writing} skin={skin} />
+                        )}
+                        {m.toolId &&
+                          (chat.messages
+                            .slice(i + 1)
+                            .some(
+                              (n) =>
+                                n.role === "assistant" && n.toolId === m.toolId,
+                            ) ? (
+                            <p className="note">Earlier version</p>
+                          ) : (
+                            <ToolPreview id={m.toolId} skin={skin} />
+                          ))}
+                        {live && approval && (
+                          <div className="ask">
+                            <p>
+                              <b>{shortName(approval.connector)}</b> ·{" "}
+                              {approval.tool.replaceAll("_", " ")}
+                            </p>
+                            <pre>{JSON.stringify(approval.input, null, 2)}</pre>
+                            <div>
+                              <button
+                                className="btn small press"
+                                onClick={() => options.answer(approval, "once")}
+                              >
+                                Allow
+                              </button>
+                              {approval.readOnly && (
+                                <button
+                                  className="btn small quiet press"
+                                  onClick={() =>
+                                    options.answer(approval, "chat")
+                                  }
+                                >
+                                  Allow for this chat
+                                </button>
+                              )}
+                              <button
+                                className="btn small quiet press"
+                                onClick={() => options.answer(approval, "deny")}
+                              >
+                                Don’t allow
+                              </button>
+                            </div>
+                          </div>
+                        )}
                         {live ? (
                           claude ? (
                             <div className="sig work">
@@ -548,7 +723,32 @@ export function ChatView({
                         ) : m.failed ? (
                           <div className="err" role="alert">
                             <p>{m.failed}</p>
+                            {m.fix ? (
+                              <button
+                                className="btn small"
+                                disabled={busy}
+                                onClick={() =>
+                                  void send("Fix this tool error: " + m.fix, [])
+                                }
+                              >
+                                Fix it
+                              </button>
+                            ) : (
+                              building &&
+                              i === chat.messages.length - 1 && (
+                                <button
+                                  type="button"
+                                  className="btn small"
+                                  disabled={busy}
+                                  onClick={() => retry()}
+                                >
+                                  Try again
+                                </button>
+                              )
+                            )}
                           </div>
+                        ) : m.stopped ? (
+                          <p className="step">You stopped this reply</p>
                         ) : !m.parts.length ? (
                           <p className="step">Response interrupted</p>
                         ) : (
@@ -559,12 +759,35 @@ export function ChatView({
                                 className="ib"
                                 aria-label="Copy"
                                 title="Copy"
-                                onClick={() =>
-                                  void navigator.clipboard.writeText(said)
+                                onClick={(e) =>
+                                  void copyText(e.currentTarget, said).then(
+                                    (ok) => {
+                                      if (!ok)
+                                        library.report(
+                                          "Could not copy this response.",
+                                        );
+                                    },
+                                  )
                                 }
                               >
-                                <Icon html={I.copy} />
+                                <span className="swap">
+                                  <span>
+                                    <Icon html={I.copy} />
+                                  </span>
+                                  <span>
+                                    <Icon html={I.check} />
+                                  </span>
+                                </span>
                               </button>
+                              {i === chat.messages.length - 1 && building && (
+                                <button
+                                  className="ib"
+                                  title="Try again"
+                                  onClick={retry}
+                                >
+                                  <Icon html={I.retry} />
+                                </button>
+                              )}
                             </div>
                           )
                         )}
@@ -577,9 +800,11 @@ export function ChatView({
                 {alerts}
                 {composer}
                 <p className="fine">
-                  {claude
-                    ? "Claude is AI and can make mistakes. Please double-check responses."
-                    : "Codex can make mistakes. Check important info."}
+                  {building
+                    ? "Review tools before you run them."
+                    : claude
+                      ? "Claude is AI and can make mistakes. Please double-check responses."
+                      : "Codex can make mistakes. Check important info."}
                 </p>
               </div>
             </>
@@ -588,25 +813,52 @@ export function ChatView({
               <h1 className="greet">
                 {claude && <Icon html={claudeMark(28)} />}
                 <span>
-                  {app
-                    ? "Change " + app.name
-                    : claude
-                      ? hello()
-                      : "What are you working on?"}
+                  {building
+                    ? tool
+                      ? "Edit " + tool.name
+                      : "What should we build?"
+                    : app
+                      ? "Change " + app.name
+                      : claude
+                        ? hello()
+                        : "What are you working on?"}
                 </span>
               </h1>
               {alerts}
               {composer}
               <p className="hint">
-                {app
-                  ? "The agent updates this app, reloads the page and checks the result."
-                  : "Ask about this page or describe a change. Say “keep it” to run it on every visit."}
+                {building
+                  ? "Create a tool for a page, the side panel or the background. Preview it before running."
+                  : app
+                    ? "The agent updates this app, reloads the page and checks the result."
+                    : "Ask about this page or describe a change. Say “keep it” to run it on every visit."}
               </p>
+              {building && !tool && (
+                <button type="button" className="link" onClick={options.tools}>
+                  Browse templates
+                </button>
+              )}
+              {!building && !app && page && !draft && (
+                <button
+                  type="button"
+                  className="link suggestion"
+                  onClick={() => {
+                    setDraft(firstAsk(page.host));
+                    input.current?.focus();
+                  }}
+                >
+                  {firstAsk(page.host)}
+                </button>
+              )}
             </div>
           )}
         </div>
       </main>
-      <div id="more" popover="auto">
+      <div
+        id="more"
+        popover="auto"
+        onBeforeToggle={(e) => setShowConnectors(e.newState === "open")}
+      >
         <ul>
           <li>
             <button
@@ -619,6 +871,7 @@ export function ChatView({
               disabled={!scripts}
               onClick={() => {
                 close("more");
+                if (building) options.setAttachment(true);
                 void togglePick();
               }}
             >
@@ -629,27 +882,21 @@ export function ChatView({
             </button>
           </li>
         </ul>
+        {building && provider === "claude" && !state.api && showConnectors && (
+          <Connectors
+            account={state.account ?? "claude"}
+            enabled={options.connectors}
+            change={options.setConnectors}
+          />
+        )}
       </div>
-      <div id="models" popover="auto">
-        <h2>Answer with</h2>
-        <ul>
-          {(["claude", "codex"] as const).map((p) => (
-            <li key={p}>
-              <button
-                type="button"
-                aria-pressed={p === provider}
-                onClick={() => {
-                  close("models");
-                  if (p !== provider) setProvider(p);
-                }}
-              >
-                <span>{providerName[p]}</span>
-                {p === provider && <Icon html={I.check} />}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <ModelMenu
+        settings={options.settings}
+        sources={options.sources}
+        value={state}
+        choose={setProvider}
+        openSettings={options.settingsView}
+      />
     </>
   );
 }
@@ -666,9 +913,7 @@ function hello() {
 export function ScriptsBanner() {
   return (
     <div id="warn" role="note">
-      <span>
-        Cotools can’t change pages yet. Turn on “Allow User Scripts”.
-      </span>
+      <span>Cotools can’t change pages yet. Turn on “Allow User Scripts”.</span>
       <button
         className="btn small press"
         onClick={() =>
@@ -689,13 +934,16 @@ export function HistoryView({
   back,
   open,
   remove,
+  clear,
 }: {
   chats: Chat[];
   apps: App[];
   back: () => void;
   open: (id: string) => void;
   remove: (id: string) => void;
+  clear: () => void;
 }) {
+  const [confirming, confirmClear] = useState(false);
   return (
     <>
       <Head
@@ -704,7 +952,9 @@ export function HistoryView({
       />
       <main id="view">
         <div className="plain">
-          {!chats.length && <p className="note">Your chats will appear here.</p>}
+          {!chats.length && (
+            <p className="note">Your chats will appear here.</p>
+          )}
           {chats.length > 0 && (
             <div className="panel-card group">
               {chats.map((c) => (
@@ -718,6 +968,24 @@ export function HistoryView({
               ))}
             </div>
           )}
+          {chats.length > 0 &&
+            (confirming ? (
+              <div className="two-btn">
+                <button
+                  className="btn quiet"
+                  onClick={() => confirmClear(false)}
+                >
+                  Cancel
+                </button>
+                <button className="btn danger" onClick={clear}>
+                  Delete all chats
+                </button>
+              </div>
+            ) : (
+              <button className="link" onClick={() => confirmClear(true)}>
+                Clear chat history
+              </button>
+            ))}
         </div>
       </main>
     </>
@@ -741,7 +1009,8 @@ export function ChatRow({
         <b>{chat.title}</b>
         <small>
           {app ? app.name + " · " : ""}
-          {providerName[chat.provider]}
+          {label(chat)}
+          {chat.mode === "tool" ? " · Tool" : ""}
           {chat.updatedAt
             ? " · " + new Date(chat.updatedAt).toLocaleDateString()
             : ""}

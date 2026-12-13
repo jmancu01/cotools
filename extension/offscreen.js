@@ -1,37 +1,71 @@
-// Hidden page that hosts background tools, checks syntax, and polls the CLI bridge.
+// Hidden page for background tools, syntax checks and optional folder sync.
 import { openFrame, closeFrame, hasFrame } from './frames.js';
 import { complete } from './ai.js';
 
-const checker = document.createElement('iframe');
-const ready = new Promise(resolve => addEventListener('message', ({ source, data }) => {
-  if (source === checker.contentWindow && data.type === 'ready') resolve();
-}));
-checker.src = 'sandbox.html';
-document.body.append(checker);
+let checker, ready, seq = 0, poll;
+const pending = new Map();
 
-let seq = 0;
-async function check(code) {
-  await ready;
+addEventListener('message', ({ source, data }) => {
+  if (!checker || source !== checker.contentWindow || !data) return;
+  if (data.type === 'ready') {
+    ready = true;
+    for (const request of pending.values()) request.send();
+  }
+  if (data.type === 'checked') pending.get(data.seq)?.finish(data.error);
+});
+
+function check(code) {
+  if (!checker) {
+    checker = document.createElement('iframe');
+    checker.src = 'sandbox.html';
+    document.body.append(checker);
+  }
   const id = ++seq;
   return new Promise(resolve => {
-    const on = ({ source, data }) => {
-      if (source !== checker.contentWindow || data.type !== 'checked' || data.seq !== id) return;
-      removeEventListener('message', on);
-      resolve(data.error);
+    const send = () => checker.contentWindow.postMessage({ type: 'check', seq: id, code }, '*');
+    const finish = error => {
+      clearTimeout(timeout);
+      pending.delete(id);
+      resolve({ error });
     };
-    addEventListener('message', on);
-    checker.contentWindow.postMessage({ type: 'check', seq: id, code }, '*');
+    const timeout = setTimeout(() => {
+      checker.remove();
+      checker = null;
+      ready = false;
+      for (const request of pending.values()) request.finish('The sandbox did not answer.');
+    }, 5000);
+    pending.set(id, { send, finish });
+    if (ready) send();
   });
 }
 
-chrome.runtime.onMessage.addListener((m, _, reply) => {
-  if (m.to !== 'offscreen') return;
-  if (m.op === 'check') { check(m.code).then(error => reply({ error })); return true; }
-  if (m.op === 'ai') { complete(m.settings, m.system, m.messages).then(text => reply({ text }), e => reply({ error: e.message })); return true; }
-  if (m.op === 'open') openFrame(document.getElementById('frames'), m.id, m.token, m.tool);
-  if (m.op === 'close') closeFrame(m.id);
-  if (m.op === 'has') return reply(hasFrame(m.id));
-  reply(true);
-});
+async function handle(m) {
+  switch (m.op) {
+    case 'check': return check(m.code);
+    case 'ai': return { text: await complete(m.settings, m.system, m.messages) };
+    case 'open': return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        closeFrame(m.id);
+        reject(new Error('The background tool did not load.'));
+      }, 5000);
+      openFrame(document.getElementById('frames'), m.id, m.token, m.tool, () => {
+        clearTimeout(timeout);
+        resolve(true);
+      });
+    });
+    case 'close': closeFrame(m.id); break;
+    case 'has': return hasFrame(m.id);
+    case 'poll':
+      clearInterval(poll);
+      if (m.enabled) poll = setInterval(() => chrome.runtime.sendMessage({ type: 'bridge-tick' }).catch(() => {}), 2000);
+      break;
+    default: throw new Error('Unknown offscreen operation');
+  }
+  return true;
+}
 
-setInterval(() => chrome.runtime.sendMessage({ type: 'bridge-tick' }).catch(() => {}), 2000);
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m?.to !== 'offscreen' || sender.id !== chrome.runtime.id) return;
+  handle(m).then(reply, e => reply({ error: e.message }));
+  return true;
+});

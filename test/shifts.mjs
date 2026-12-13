@@ -1,19 +1,20 @@
-// Layout shift check.  node test/shifts.mjs
-// Loads every screen with storage, messaging and fetch slowed down (that is what "slow" means for an extension),
+// Layout shift check.  npm run build && node test/shifts.mjs
+// Loads representative screens with storage, messaging and fetch slowed down (that is what "slow" means for an extension),
 // at narrow and wide widths, and reports everything that moved after it was first on screen.
 //   EXT=dir     check another copy of the extension
 //   VIDEO=dir   also record one mp4 per scenario, moved things outlined in red (needs ffmpeg)
 //   ONLY=text   run the scenarios whose name contains it
 import http from 'node:http';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseTool } from '../extension/parse.js';
 import { launch, sleep } from './chrome.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const extension = path.resolve(process.env.EXT || path.join(root, 'extension'));
+const extension = path.resolve(process.env.EXT || path.join(root, '.output/chrome-mv3'));
 const video = process.env.VIDEO && path.resolve(process.env.VIDEO);
 const only = process.env.ONLY || '';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-shift-'));
@@ -25,16 +26,11 @@ const site = http.createServer((req, res) => {
 });
 await new Promise(r => site.listen(0, '127.0.0.1', r));
 const SITE = `http://127.0.0.1:${site.address().port}/`;
-const PORT = await new Promise(r => { const s = http.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(String(port))); }); });
-const env = { ...process.env, TOOLSMITH_PORT: PORT, TOOLSMITH_TOKEN_FILE: path.join(work, 'token') };
-fs.mkdirSync(path.join(work, 'bin'));
-fs.symlinkSync(path.join(root, 'test/fake-agent.mjs'), path.join(work, 'bin/claude'));
-env.PATH = `${path.join(work, 'bin')}:${env.PATH}`;
-const bridgeFile = path.join(root, 'bridge/cotools.mjs');
-const bridge = spawn(process.execPath, [bridgeFile, 'serve', path.join(work, 'tools')], { env, stdio: 'ignore' });
-const cli = (...args) => new Promise(resolve => spawn(process.execPath, [bridgeFile, ...args], { env, stdio: 'ignore' }).on('close', resolve));
-await sleep(700);
-const chrome = await launch(extension);
+const chrome = await launch(extension, {
+  claude: path.join(root, 'test/fake-agent.mjs'),
+  codex: path.join(root, 'tests/fake-codex.mjs'),
+  env: { ...process.env, TOOLSMITH_ACCOUNTS: path.join(work, 'accounts') }
+});
 const base = `chrome-extension://${chrome.extensionId}`;
 
 // Runs in the page before its own scripts: slows the async APIs and writes down whatever moves.
@@ -105,7 +101,7 @@ async function tabAt(url, [width, height], { mobile = false } = {}) {
   await chrome.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile }, s);
   await chrome.cdp('Emulation.setCPUThrottlingRate', { rate: 4 }, s);
   await chrome.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__outline = ${!!video}; (${watch})(${DELAY})` }, s);
-  tab.go = async to => { await chrome.cdp('Page.navigate', { url: to }, s); await tab.until('document.readyState === "complete"'); };
+  tab.go = async to => { await chrome.cdp('Page.navigate', { url: to }, s); await tab.until(`location.href === ${JSON.stringify(to)} && document.readyState === "complete" && !!window.__moves`); };
   tab.url = url;
   tab.close = () => chrome.cdp('Target.closeTarget', { targetId });
   return tab;
@@ -132,13 +128,13 @@ async function scenario(label, url, size, steps = async () => {}, options = {}) 
     for (const m of moves) found.push({ phase, ...m });
   };
   // A step the user takes. Movement in the first 300ms is the interface answering; after that it is a shift.
-  const step = async (phase, expression, settle = 1500, expected = false) => {
+  const step = async (phase, expression, settle = 1500) => {
     await collect('before ' + phase);
     const at = await tab.ev('performance.now()');
     await tab.ev(expression);
     await sleep(settle);
     const moves = await tab.ev('window.__moves.splice(0)');
-    if (!expected) for (const m of moves) if (m.t - at > 300) found.push({ phase, ...m, t: Math.round(m.t - at) });
+    for (const m of moves) if (m.t - at > 300) found.push({ phase, ...m, t: Math.round(m.t - at) });
   };
   try {
     await tab.go(url);
@@ -169,109 +165,98 @@ async function scenario(label, url, size, steps = async () => {}, options = {}) 
 
 const NARROW = [320, 640], PANEL = [420, 800];
 const click = sel => `document.querySelector(${JSON.stringify(sel)}).click()`;
-const type = text => `(() => { const t = document.querySelector('#msg'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); t.form.requestSubmit(); })()`;
-const idle = `!document.querySelector('[data-stop]') && !!document.querySelector('.acts, .err')`;
+const panelURL = `${base}/sidepanel.html`;
+const welcomeURL = `${base}/welcome.html`;
+const panels = [['320', NARROW], ['420', PANEL]];
+const screens = [['390', [390, 844], true], ['1440', [1440, 900], false]];
+try {
+  const settings = await chrome.open('chrome://extensions');
+  const userScripts = on => settings.ev(`chrome.developerPrivate.updateExtensionConfiguration({ extensionId: '${chrome.extensionId}', userScriptsAccess: ${on} })`);
+  const ext = await chrome.open(`${base}/ui/index.html`);
+  const send = msg => ext.ev(`chrome.runtime.sendMessage(${JSON.stringify(msg)}).then(r => { if (!r.ok) throw new Error(r.error); return r.result; })`);
+  const store = values => ext.ev(`chrome.storage.local.set(${JSON.stringify(values)})`);
+  const visible = selector => tab => tab.until(`!!document.querySelector(${JSON.stringify(selector)})?.offsetHeight`);
+  const menu = title => `${click('[aria-label="Menu"]')}; ${click('#recents [title="' + title + '"]')}`;
 
-const page = await chrome.open(SITE);
-const helper = await chrome.open(`${base}/welcome.html`);
-const siteTab = await helper.ev(`chrome.tabs.query({}).then(t => t.find(t => t.url === ${JSON.stringify(SITE)}).id)`);
-await helper.ev(`chrome.storage.local.set({ settings: { bridgePort: '${PORT}' } })`);
-const panelURL = `${base}/panel.html?tab=${siteTab}`;
-const park = () => chrome.cdp('Page.navigate', { url: 'about:blank' }, helper.sessionId); // the welcome page leaves by itself once connected
-const settings = await chrome.open('chrome://extensions');
-await settings.until('!!chrome.developerPrivate');
-const userScripts = on => settings.ev(`chrome.developerPrivate.updateExtensionConfiguration({ extensionId: '${chrome.extensionId}', userScriptsAccess: ${on} })`);
+  console.log('Onboarding');
+  for (const [w, size, mobile] of screens)
+    await scenario(`welcome connect ${w}`, welcomeURL, size, async (tab, step) => {
+      await visible('[data-continue]')(tab);
+      await step('pick Codex', click('[data-agent=codex]'));
+      await visible('[data-agent=codex][aria-pressed=true]')(tab);
+      await visible('[data-continue]')(tab);
+    }, { mobile });
+  await store({ settings: { native: true, provider: 'claude-code', account: 'claude' } });
+  await userScripts(false);
+  for (const [w, size, mobile] of screens)
+    await scenario(`welcome allow ${w}`, welcomeURL, size, visible('[data-settings]'), { mobile });
+  await scenario('panel with the switch off 320', panelURL, NARROW, visible('[role=note]'));
+  await userScripts(true);
+  for (const [w, size, mobile] of screens)
+    await scenario(`welcome done ${w}`, welcomeURL, size, visible('[data-try]'), { mobile });
 
-console.log('Before connecting');
-await park();
-for (const [w, size, mobile] of [['390', [390, 844], true], ['1440', [1440, 900], false]])
-  await scenario(`welcome connect ${w}`, `${base}/welcome.html`, size, async (tab, step) => {
-    await step('pick Codex', click('[data-agent=codex]'));
-    await step('copy', click('[data-copy]'), 2500);
-  }, { mobile });
-for (const [w, size] of [['320', NARROW], ['420', PANEL]])
-  await scenario(`panel join ${w}`, panelURL, size, async (tab, step) => {
-    await step('pick Codex', click('[data-agent=codex]'));
-    await step('copy', click('[data-copy]'), 2500);
+  console.log('Panel');
+  for (const [w, size] of panels) {
+    await scenario(`new chat ${w}`, panelURL, size, visible('[aria-label="Message"]'));
+    await scenario(`settings ${w}`, panelURL, size, async (tab, step) => {
+      await step('open Settings', menu('Settings'));
+      await visible('[title="Back to chat"]')(tab);
+      await step('unfold OpenAI', `[...document.querySelectorAll('button')].find(b => b.textContent.includes('OpenAI API')).click()`);
+      await visible('#api input[name=baseUrl]')(tab);
+    });
+    await scenario(`templates ${w}`, panelURL, size, async (tab, step) => {
+      await step('open Tools', menu('Tools'));
+      await visible('#library [data-template]')(tab);
+    });
+  }
+
+  const template = file => fs.readFileSync(path.join(extension, 'templates', file), 'utf8');
+  const toolId = 'custom-colors';
+  await send({ type: 'save', id: toolId, html: template('color-picker.html') });
+  await store({ chats: [{
+    id: 'c1', mode: 'tool', provider: 'claude', title: 'Pick colors', updatedAt: Date.now(), toolId,
+    messages: [{ role: 'user', text: 'Pick a color from the page.' },
+      { role: 'assistant', parts: [{ kind: 'text', text: 'Here is a color picker.' }], toolId }]
+  }] });
+  for (const [w, size] of panels)
+    await scenario(`reopen a chat with a tool ${w}`, panelURL, size, visible('[data-tool-block]'));
+  await store({ chats: [] });
+  await send({ type: 'remove', id: toolId });
+
+  // Long names, a full library and the confirmation step before deleting a tool.
+  const long = 'Convert every price on this page into euros and keep the last five colours too';
+  const tool = (name, surface) => `<!-- toolsmith ${JSON.stringify({ name, description: long + '. ' + long, surface, matches: ['https://a-very-long-subdomain.example-shopping-site.co.uk/*'] })} -->\n<b>x</b>\n<script></script>`;
+  for (let i = 0; i < 25; i++) await send({ type: 'save', id: `many-${i}`, html: tool(i % 3 ? `${long} ${i}` : `Tool ${i}`, i % 4 === 1 ? 'panel' : 'page') });
+  for (const [w, size] of panels) {
+    await scenario(`tools many ${w}`, panelURL, size, async (tab, step) => {
+      await step('open Tools', menu('Tools'));
+      await step('open a row menu', click('#library .ib[data-menu]'));
+      await step('delete once', click('#toolMenu [data-delete]'));
+      await visible('#toolMenu [data-sure]')(tab);
+    });
+  }
+  for (let i = 0; i < 25; i++) await send({ type: 'remove', id: `many-${i}` });
+
+  console.log('Tools on a page');
+  const cards = [];
+  for (const file of JSON.parse(template('index.json'))) {
+    const id = 'template:' + file;
+    const html = template(file), meta = parseTool(html);
+    if (meta.surface !== 'page') continue;
+    if (meta.ui && meta.matches.includes('<all_urls>')) cards.push(id);
+    await send({ type: 'save', id, html, source: 'template' });
+    const r = await send({ type: 'run', id });
+    if (r.needsApproval) { await send({ type: 'approve', id, capabilities: r.needsApproval, updatedAt: r.updatedAt }); await send({ type: 'run', id }); }
+  }
+  await scenario('page with all page templates running', SITE, [1200, 800], async (tab) => {
+    for (const id of cards) await tab.until(`!!document.querySelector('#toolsmith-dock')?.shadowRoot.querySelector('[data-tool="${id}"]')`);
   });
 
-// Connect.
-await chrome.cdp('Page.navigate', { url: `${base}/welcome.html` }, helper.sessionId);
-const code = (await helper.until(`document.querySelector('.prompt')?.textContent`)).match(/connect ([A-Z0-9]{4}-[A-Z0-9]{4})/)[1];
-await cli('connect', code, '--agent', 'claude');
-await helper.until(`chrome.storage.local.get('settings').then(s => !!s.settings.bridgeToken)`);
-await park();
-const ext = await chrome.open(`${base}/ui/index.html`); // a quiet extension page to set up state from
-const send = msg => ext.ev(`chrome.runtime.sendMessage(${JSON.stringify(msg)}).then(r => { if (!r.ok) throw new Error(r.error); return r.result; })`);
-const store = values => ext.ev(`chrome.storage.local.set(${JSON.stringify(values)})`);
-
-console.log('Onboarding');
-await userScripts(false);
-for (const [w, size, mobile] of [['390', [390, 844], true], ['1440', [1440, 900], false]])
-  await scenario(`welcome allow ${w}`, `${base}/welcome.html`, size, async () => {}, { mobile });
-await scenario('panel with the switch off 320', panelURL, NARROW);
-await userScripts(true);
-for (const [w, size, mobile] of [['390', [390, 844], true], ['1440', [1440, 900], false]])
-  await scenario(`welcome done ${w}`, `${base}/welcome.html`, size, async () => {}, { mobile });
-
-console.log('Panel');
-for (const [w, size] of [['320', NARROW], ['420', PANEL]]) {
-  await ext.ev(`chrome.storage.local.remove(['onboarded', 'chats', 'currentChat'])`);
-  await scenario(`first run ${w}`, panelURL, size);
-  await ext.ev(`chrome.storage.local.remove(['chats', 'currentChat'])`);
-  await scenario(`new chat ${w}`, panelURL, size);
-  await scenario(`reply with a tool ${w}`, panelURL, size, async (tab, step, collect) => {
-    await tab.ev(type('Hide the ad'));
-    await sleep(1200);
-    await collect('sending'); // your message goes in and the composer moves down: asked for
-    await tab.until(idle, 20000);
-    await sleep(1500);
-    const moves = await tab.ev('window.__moves.splice(0)');
-    console.log(`        (while the reply came in: ${moves.length} frames moved)`);
-    await tab.ev(`window.__moves.push(...${JSON.stringify(moves)})`);
-  });
-  await scenario(`reopen a chat with a tool ${w}`, panelURL, size);
+  console.log(`\n${failures ? failures + ' scenarios moved' : 'Nothing moved'}.${video ? ' Videos in ' + video : ''}`);
+  if (process.env.REPORT) fs.writeFileSync(process.env.REPORT, JSON.stringify(results, null, 1));
+} finally {
+  await chrome.close();
+  site.close();
+  fs.rmSync(work, { recursive: true, force: true });
 }
-// Something long: a name that doesn't fit, a long history, many tools.
-const long = 'Convert every price on this page into euros and keep the last five colours too';
-const tool = (name, surface = 'page') => `<!-- toolsmith ${JSON.stringify({ name, description: long + '. ' + long, surface, matches: ['https://a-very-long-subdomain.example-shopping-site.co.uk/*'] })} -->\n<b>x</b>\n<script></script>`;
-for (const [w, size] of [['320', NARROW], ['420', PANEL]]) {
-  await scenario(`tools empty ${w}`, panelURL, size, async (tab, step) => {
-    await step('open Tools', click('[data-view=tools]'), 1500);
-  });
-}
-for (let i = 0; i < 25; i++) await send({ type: 'save', id: `many-${i}`, html: tool(i % 3 ? `${long} ${i}` : `Tool ${i}`, i % 4 === 1 ? 'panel' : 'page') });
-for (const [w, size] of [['320', NARROW], ['420', PANEL]]) {
-  await scenario(`tools many ${w}`, panelURL, size, async (tab, step) => {
-    await step('open Tools', click('[data-view=tools]'));
-    await step('open a row menu', click('#library .ib[data-menu]'));
-    await step('delete once', click('#toolMenu [data-delete]'));
-    await step('Settings', click('[data-view=settings]'));
-    await step('unfold OpenAI', click('[data-api=openai]'));
-    await step('Create', click('[data-view=create]'));
-    await step('connectors', click('.more'), 3000);
-  });
-}
-for (let i = 0; i < 25; i++) await send({ type: 'remove', id: `many-${i}` });
-
-console.log('Tools on a page');
-const template = file => fs.readFileSync(path.join(extension, 'templates', file), 'utf8');
-for (const file of JSON.parse(template('index.json'))) {
-  const id = 'template:' + file;
-  await send({ type: 'save', id, html: template(file), source: 'template' });
-  const r = await send({ type: 'run', id });
-  if (r.needsApproval) { await send({ type: 'approve', id, capabilities: r.needsApproval }); await send({ type: 'run', id }); }
-}
-await scenario('page with every template running', SITE, [1200, 800], async (tab) => {
-  await tab.ev('location.reload()');
-  await sleep(4000);
-});
-
-console.log(`\n${failures ? failures + ' scenarios moved' : 'Nothing moved'}.${video ? ' Videos in ' + video : ''}`);
-if (process.env.REPORT) fs.writeFileSync(process.env.REPORT, JSON.stringify(results, null, 1));
-await cli('stop');
-await chrome.close();
-bridge.kill();
-site.close();
-fs.rmSync(work, { recursive: true, force: true });
 process.exit(failures ? 1 : 0);

@@ -315,6 +315,21 @@ try {
   assert.equal(await chip.count(), 0);
   console.log("Recent chats open without the previous draft or selections.");
 
+  // Reconciliation in either runtime must preserve the other's registrations.
+  const htmlTool = async (page, type) => {
+    const reply = await page.evaluate(async (type) => {
+      const html =
+        '<!-- toolsmith {"name":"Mark videos","ui":false,"matches":["http://127.0.0.1/*"]} -->' +
+        '<script>document.body.dataset.videos = "marked"; tk.onCleanup(() => delete document.body.dataset.videos);</script>';
+      return chrome.runtime.sendMessage({ type, id: "mark-videos", html });
+    }, type);
+    assert.equal(reply.ok, true, reply.error);
+  };
+  const marked = (page) =>
+    page.waitForFunction(() => document.body.dataset.videos === "marked");
+  await htmlTool(panel, "save");
+  await htmlTool(panel, "run");
+  await marked(site);
   await fromMenu(panel, "Apps");
   await panel.getByText("1 chat").waitFor();
   const toggle = panel.getByRole("switch", { name: "No Shorts" });
@@ -322,6 +337,7 @@ try {
   await shortsHidden(false);
   await site.reload();
   await shortsHidden(false);
+  await marked(site);
   await toggle.click();
   await shortsHidden(true);
   await panel.getByRole("button", { name: /No Shorts/ }).click();
@@ -353,8 +369,14 @@ try {
   }
   const restarted = await context.newPage();
   await restarted.goto("chrome-extension://" + id + "/sidepanel.html");
-  await restarted.waitForFunction(async () =>
-    (await chrome.userScripts.getScripts()).some((s) => s.id.endsWith("-css")),
+  await restarted.waitForFunction(
+    async () =>
+      (await chrome.userScripts.getScripts()).some((s) =>
+        s.id.endsWith("-css"),
+      ) &&
+      (await chrome.userScripts.getScripts()).some(
+        (s) => s.id === "tool:mark-videos",
+      ),
   );
   const offline = await context.newPage();
   offline.setDefaultTimeout(8000);
@@ -364,6 +386,16 @@ try {
       (e) => getComputedStyle(e).display === "none",
     ),
   );
+  await marked(offline);
+  await htmlTool(restarted, "stop");
+  await offline.waitForFunction(() => !document.body.dataset.videos);
+  await offline.reload();
+  await offline.waitForFunction(
+    () => getComputedStyle(document.querySelector(".short")).display === "none",
+  );
+  await htmlTool(restarted, "run");
+  await marked(offline);
+  console.log("Apps and HTML tools coexist across edits, stop and restart.");
   await restarted.getByRole("button", { name: "Reconnect" }).waitFor();
   install(config);
   await restarted.getByRole("button", { name: "Reconnect" }).click();
@@ -394,6 +426,9 @@ try {
       (e) => getComputedStyle(e).display !== "none",
     ),
   );
+  await marked(offline);
+  await htmlTool(restarted, "remove");
+  await offline.waitForFunction(() => !document.body.dataset.videos);
   await restarted.getByTitle("Back to chat").click();
   await fromMenu(restarted, "Chat history");
   await restarted.getByRole("button", { name: /Hide shorts/ }).waitFor();

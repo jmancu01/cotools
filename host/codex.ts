@@ -1,28 +1,22 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { agentEnv } from "./assistant.mjs";
+import { probe } from "./process";
 import type { Event } from "../shared/protocol";
 import { run, type Emit, type McpServer, type Turn } from "./run";
 
-const exec = promisify(execFile);
 export async function detect(
   binary: string,
   signal?: AbortSignal,
+  account?: string,
 ): Promise<Event> {
-  const opts = { timeout: 12000, maxBuffer: 64000, signal };
-  const { stdout } = await exec(binary, ["--version"], opts);
-  // The login command prints account information to stderr. Only inspect its exit code.
-  const signedIn = await exec(binary, ["login", "status"], opts).then(
-    () => true,
-    (error) => {
-      if (error.code === 1) return false;
-      throw error;
-    },
-  );
+  const env = account ? agentEnv(account) : undefined;
+  const version = await probe(binary, ["--version"], env, signal);
+  if (version.code !== 0) throw new Error("Could not check CLI version.");
+  const result = await probe(binary, ["login", "status"], env, signal);
   return {
     type: "status",
     provider: "codex",
-    signedIn,
-    version: stdout.trim().slice(0, 100),
+    signedIn: result.code === 0,
+    version: version.stdout.trim().slice(0, 100),
   };
 }
 
@@ -56,6 +50,7 @@ export async function chat(
     "-c",
     server + "tool_timeout_sec=330",
   ];
+  if (turn.model) args.push("--model", turn.model);
   if (turn.sessionId) args.push("resume", turn.sessionId);
   args.push("-");
   // codex exec has no system prompt flag. The first message carries it and

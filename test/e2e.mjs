@@ -18,7 +18,19 @@ const check = async (name, fn) => {
 };
 const expect = (value, message) => { if (!value) throw new Error(message); };
 
+let apiRequest;
 const site = http.createServer((req, res) => {
+  if(req.url==='/v1/chat/completions'){
+    let body='';
+    req.on('data', chunk=>{body+=chunk});
+    req.on('end',()=>{
+      apiRequest=JSON.parse(body);
+      res.setHeader('content-type','application/json');
+      res.end(JSON.stringify({choices:[{message:{content:'From the local API'}}]}));
+    });
+    return;
+  }
+  if(req.url==='/rates'){res.setHeader('content-type','application/json');return res.end(JSON.stringify({rates:{USD:1,EUR:0.93}}))}
   res.setHeader('content-type', 'text/html');
   res.end(`<!doctype html><title>Test shop</title><body style="font:16px system-ui;padding:30px">
     <h1>Test shop</h1><p id="price">Price: 250 dollars</p><div id="ad" style="background:#fc0;padding:20px">BUY NOW ad</div>
@@ -46,11 +58,23 @@ const startBridge = () => spawn(process.execPath, [path.join(root, 'bridge/cotoo
 let bridge = startBridge();
 await sleep(700);
 
-const chrome = await launch(path.join(root, 'extension'));
+// Headless Chrome cannot interact with its permission sheet. Pregrant the
+// optional namespaces only in this disposable copy for the API matrix.
+const extension=path.join(work,'extension');
+fs.cpSync(path.join(root,'.output/chrome-mv3'),extension,{recursive:true});
+const manifestPath=path.join(extension,'manifest.json');
+const manifest=JSON.parse(fs.readFileSync(manifestPath,'utf8'));
+manifest.permissions.push(...manifest.optional_permissions);
+delete manifest.optional_permissions;
+fs.writeFileSync(manifestPath,JSON.stringify(manifest));
+let chrome;
+try {
+const claude=process.env.REAL?process.env.COTOOLS_TEST_CLI:path.join(root,'test/fake-agent.mjs');
+if(!claude)throw new Error("Set COTOOLS_TEST_CLI to the Claude binary for REAL=1.");
+chrome=await launch(extension,{claude,env});
 const page = await chrome.open(SITE);
 const welcome = await chrome.open(`chrome-extension://${chrome.extensionId}/welcome.html`);
-const siteTab = await welcome.ev(`chrome.tabs.query({}).then(t => t.find(t => t.url === ${JSON.stringify(SITE)}).id)`);
-const panel = await chrome.open(`chrome-extension://${chrome.extensionId}/panel.html?tab=${siteTab}`);
+const panel = await chrome.open(`chrome-extension://${chrome.extensionId}/sidepanel.html`);
 
 const send = msg => panel.ev(`chrome.runtime.sendMessage(${JSON.stringify(msg)}).then(r => { if (!r.ok) throw new Error(r.error); return r.result; })`);
 const logs = id => panel.ev(`chrome.storage.session.get('logs').then(s => (s.logs || []).filter(l => l.id === ${JSON.stringify(id)}).map(l => l.level + ': ' + l.message))`);
@@ -89,161 +113,130 @@ console.log('Setup');
 await check('extension loads, user scripts available', async () => expect((await send({ type: 'status' })).userScripts, 'userScripts off'));
 
 console.log('Connecting');
-await welcome.ev(`chrome.storage.local.set({ settings: { bridgePort: '${PORT}' } })`);
-const code = async tab => (await tab.ev(`document.querySelector('[data-reconnect]')?.click()`), await tab.until(`document.querySelector('.prompt')?.textContent`)).match(/connect ([A-Z0-9]{4}-[A-Z0-9]{4})/)[1];
-await check('welcome page and side panel show the same one-time code', async () => expect(await code(welcome) === await code(panel), 'codes differ'));
-await check('a wrong code does not pair', async () => {
-  const r = await panel.ev(`fetch('http://127.0.0.1:${PORT}/pair', { method: 'POST', body: JSON.stringify({ code: 'AAAA-AAAA' }) }).then(r => r.json())`);
-  expect(!r.token, 'got a token');
-});
-await check('the command from the prompt connects both', async () => {
-  const r = await cli('connect', await code(panel), '--agent', 'claude');
-  expect(r.code === 0 && r.out.includes('Connected'), r.out);
-  await panel.until(`document.querySelector('#ask') && document.body.dataset.skin === 'claude'`);
-});
-await check('with the panel open, onboarding ends on YouTube', async () => {
-  await chrome.cdp('Target.activateTarget', { targetId: welcome.targetId });
-  await welcome.until(`location.host.endsWith('youtube.com')`);
-  await chrome.cdp('Target.activateTarget', { targetId: panel.targetId });
-});
-await check('the first run has a prompt ready to send', async () => {
-  await panel.until(`document.querySelector('#msg').value.startsWith('Hide the ads') && !document.querySelector('#send').disabled && !!document.querySelector('.hint')`);
-});
-await check('turning "Allow User Scripts" off is noticed, and turning it back on too', async () => {
-  const settings = await chrome.open('chrome://extensions');
-  const allow = on => settings.ev(`chrome.developerPrivate.updateExtensionConfiguration({ extensionId: '${chrome.extensionId}', userScriptsAccess: ${on} })`);
-  await allow(false);
-  await chrome.cdp('Page.navigate', { url: `chrome-extension://${chrome.extensionId}/welcome.html` }, welcome.sessionId);
-  await welcome.until(`document.body.dataset.step === 'allow'`);
-  await panel.ev('location.reload()');
-  await panel.until(`document.querySelector('#warn')?.hidden === false`);
-  await allow(true);
-  await chrome.cdp('Target.activateTarget', { targetId: welcome.targetId });
-  await welcome.until(`location.host.endsWith('youtube.com')`);
-  await panel.until(`document.querySelector('#warn').hidden && document.querySelector('[data-use-page]')`);
-  await chrome.cdp('Target.closeTarget', { targetId: settings.targetId });
-  await chrome.cdp('Target.closeTarget', { targetId: welcome.targetId });
-});
-
-const type = text => panel.ev(`(() => { const t = document.querySelector('#msg'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); t.form.requestSubmit(); })()`);
-const idle = (ms = 8000) => panel.until(`!document.querySelector('[data-stop]') && !!document.querySelector('.acts, .err')`, ms);
-const inBlock = expr => `(() => { const all = document.querySelectorAll('#messages [data-tool-block]'), b = all[all.length - 1]?.shadowRoot; return b && (${expr}); })()`;
-const runButton = `b.querySelector('[data-act=run]')`;
 const clickIn = selector => panel.ev(`document.querySelector(${JSON.stringify(selector)}).click()`);
-if (!process.env.REAL) {
+const button = text => panel.ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}).click()`);
+const type = async text => {
+  await panel.until('document.querySelector("#msg") && !!document.querySelector(".ready")');
+  await panel.ev(`(() => {
+    const el=document.querySelector('#msg');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,${JSON.stringify(text)});
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`);
+  await panel.until('!!document.querySelector("button[type=submit]:enabled")');
+  await clickIn('button[type=submit]');
+  await panel.until(`[...document.querySelectorAll('.user .me')].at(-1)?.textContent===${JSON.stringify(text)}`);
+};
+const idle = (ms=12000)=>panel.until(`document.querySelector('[title="Send message"]') && !!document.querySelector(".assistant .acts,.assistant .err,.assistant .step")`,ms);
+const inBlock = expr => `(() => { const all = document.querySelectorAll('#messages [data-tool-block]'), b = all[all.length - 1]?.shadowRoot; return b && (${expr}); })()`;
+const runButton = "b.querySelector('[data-act=run]')";
+await panel.until('!!document.querySelector(".ready")');
+await check('welcome connects through native messaging and opens the suggested builder draft',async()=>{
+  await welcome.until('!!document.querySelector("[data-continue]:enabled")');
+  await welcome.ev('document.querySelector("[data-continue]").click()');
+  await welcome.until('!!document.querySelector("[data-try]")');
+  await welcome.ev(`chrome.storage.session.set({firstPrompt:'Test a new tool',firstMode:'tool'})`);
+  await panel.until(`document.querySelector('#msg')?.value==='Test a new tool' && document.querySelector('.modes [aria-pressed=true]').textContent==='Build tool'`);
+});
+await check('the folder pairs independently and a wrong code does not pair',async()=>{
+  await panel.ev(`chrome.storage.local.get("settings").then(({settings})=>chrome.storage.local.set({settings:{...settings,bridgePort:"${PORT}"}}))`);
+  const r=await panel.ev(`fetch('http://127.0.0.1:${PORT}/pair',{method:'POST',body:JSON.stringify({code:'AAAA-AAAA'})}).then(r=>r.json())`);
+  expect(!r.token,'got a token');
+  await clickIn('[title=Settings]');
+  await panel.until('!!document.querySelector("#view .plain")');
+  await button('Connect folder');
+  const code=(await panel.until(`document.querySelector('.prompt')?.textContent`)).match(/connect ([A-Z0-9]{4}-[A-Z0-9]{4})/)[1];
+  const result=await cli('connect',code);
+  expect(result.code===0,result.out);
+  await panel.until('chrome.storage.local.get("settings").then(({settings})=>settings.bridgeToken && settings.provider==="claude-code")');
+  await clickIn('[title="Back to chat"]');
+});
+await panel.until('!!document.querySelector("#msg")');
+await chrome.cdp('Target.activateTarget', { targetId: page.targetId });
+await panel.until('!!document.querySelector("[data-use-page]")');
+if(!process.env.REAL){
   console.log('Chat');
-  await check('a question gets an answer, safely rendered', async () => {
+  await check('a question gets a safely rendered answer with current page context',async()=>{
     await type('What is this page?');
     await idle();
-    expect(await panel.ev(`document.querySelector('.say strong').textContent === 'Test shop' && !document.querySelector('.say img')`), 'bad markdown');
+    expect(await panel.ev(`document.querySelector('.say strong')?.textContent === 'Test shop' && !document.querySelector('.say img')`),'bad markdown');
+    const sent=fs.readFileSync(seen,'utf8');
+    expect(sent.includes('div#ad')&&sent.includes('Price: 250 dollars')&&sent.includes('What is this page?'),'missing page context');
   });
-  await check('the agent was shown the page', async () => {
-    const sent = fs.readFileSync(seen, 'utf8');
-    expect(sent.includes('div#ad') && sent.includes('Price: 250 dollars') && sent.includes('What is this page?'), sent.slice(0, 300));
-  });
-  await check('Stop ends a reply and keeps what was written', async () => {
+  await check('Stop ends a reply and keeps what was written', async()=>{
     await type('Answer slowly');
-    await panel.until(`document.querySelector('#live .say')?.textContent.includes('three')`);
-    await clickIn('[data-stop]');
-    await idle();
-    expect((await panel.ev(`document.querySelector('.log').textContent`)).includes('You stopped this reply'), 'not stopped');
+    await panel.until(`document.querySelector('.assistant:last-child .say')?.textContent.includes('three')`);
+    await clickIn('[title="Stop response"]');
+    await panel.until(`document.querySelector('.log').textContent.includes('You stopped this reply')`);
   });
-  await check('asking for a change makes a tool, and Run applies it', async () => {
-    await clickIn('[data-new]');
+  await check('changing the page requires Run, editing the same tool updates it, Stop restores it',async()=>{
+    await clickIn('[title="New chat"]');
     await type('Hide the ad');
     await idle();
-    expect(await page.ev(`getComputedStyle(ad).display !== 'none'`), 'applied before Run');
-    await panel.ev(inBlock(`(${runButton}.click(), true)`));
-    await page.until(`getComputedStyle(ad).display === 'none'`);
-    await panel.until(inBlock(`${runButton}.textContent === 'Stop'`));
-  });
-  await panel.shot(path.join(shots, 'chat-claude.png'));
-  await check('a follow-up updates the same tool on the open page', async () => {
+    await panel.until(inBlock(`!!${runButton}`));
+    const shown=`getComputedStyle(document.querySelector('#ad')).display!=='none'`;
+    expect(await page.ev(shown),'ran before Run');
+    await panel.ev(inBlock(`(${runButton}.click(),true)`));
+    await page.until(`!(${shown})`);
     await type('Also hide the price');
     await idle();
-    await page.until(`getComputedStyle(price).display === 'none'`);
-    expect(await panel.ev(`document.querySelectorAll('#messages [data-tool-block]').length`) === 1, 'made a second tool');
-    expect(fs.readFileSync(seen, 'utf8').includes('<current_tool>'), 'code was not sent');
+    await page.until(`getComputedStyle(document.querySelector('#price')).display==='none'`);
+    await panel.until(inBlock(`${runButton}.textContent==='Stop'`));
+    expect(Object.keys((await send({type:'status'})).tools).length===1,'duplicate tool');
+    await panel.ev(inBlock(`(${runButton}.click(),true)`));
+    await page.until(shown);
   });
-  await check('Stop on the card undoes it', async () => {
-    await panel.ev(inBlock(`(${runButton}.click(), true)`));
-    await page.until(`getComputedStyle(price).display !== 'none' && getComputedStyle(ad).display !== 'none'`);
-  });
-  await check('the composer is not rebuilt while a reply comes in', async () => {
-    await panel.ev(`document.querySelector('#msg').mark = true; document.querySelector('.chat').mark = true`);
-    await type('What is this page?');
-    await idle();
-    expect(await panel.ev(`document.querySelector('#msg').mark && document.querySelector('.chat').mark && document.querySelector('#msg').value === ''`), 'rebuilt');
-  });
-  await check('the panel keeps the chat after it is closed', async () => {
-    await panel.ev('window.old = true; location.reload()');
-    await panel.until(`!window.old && document.querySelectorAll('.me').length === 3 && document.querySelector('.more')`);
-  });
-  await check('picking an element on the page attaches it', async () => {
-    await clickIn('.more');
-    await panel.until(`!document.querySelector('[data-pick]').disabled`);
-    await clickIn('[data-pick]');
-    expect(await panel.ev(`!document.querySelector('#more').matches(':popover-open')`), 'menu stayed open');
-    await sleep(500);
-    await page.ev(`document.getElementById('price').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }))`);
-    await panel.until(`document.querySelector('.picked')?.textContent.includes('Price: 250 dollars')`);
-    await type('What is this?');
-    await idle();
-    expect(fs.readFileSync(seen, 'utf8').includes('<picked selector="#price">'), 'selector missing');
-  });
-  await check('a stopped bridge offers to reconnect, and reconnecting works', async () => {
-    bridge.kill(); await sleep(400);
-    await type('Hello?');
-    await panel.until(`document.querySelector('[data-reconnect]')`);
-    await clickIn('[data-reconnect]');
-    bridge = startBridge(); await sleep(700);
-    const r = await cli('connect', await code(panel), '--agent', 'claude');
-    expect(r.code === 0, r.out);
-    await panel.until(`document.querySelector('#ask')`);
-  });
-  await check('Settings shows which account is signed in, and the model menu lists all its models', async () => {
-    await clickIn('[data-view=settings]');
-    await panel.until(`document.querySelector('[data-use-account=claude]')?.textContent.includes('test@example.com')`);
-    expect(await panel.ev(`document.querySelector('[data-use-account=claude]').textContent.includes('Claude Pro')`), 'plan missing');
-    await panel.shot(path.join(shots, 'accounts.png'));
-    await clickIn('[data-view=create]');
+  await check('profile models are selectable and survive a new chat',async()=>{
     await clickIn('.model');
-    await panel.until(`document.querySelector('#models').matches(':popover-open') && document.querySelector('#models').textContent.includes('Fable 5.2')`);
-    expect(await panel.ev(`document.querySelector('#models').textContent.includes('test@example.com') && !document.querySelector('#models').textContent.includes('Default (recommended)')`), 'menu content');
-    await panel.shot(path.join(shots, 'models.png'));
-    await clickIn('#models [data-choose]:not([aria-pressed=true])');
-    await panel.until(`!document.querySelector('#models').matches(':popover-open') && document.querySelector('.model').textContent === 'Opus 5.5'`);
-    expect(await panel.ev(`chrome.storage.local.get('settings').then(s => s.settings.model === 'claude-opus-5-5' && s.settings.account === 'claude')`), 'not saved');
+    await panel.until(`document.querySelector('#models').textContent.includes('Fable 5.2')`);
+    await button('Opus 5.5');
+    await panel.until(`chrome.storage.local.get('settings').then(({settings})=>settings.model==='claude-opus-5-5')`);
+    await clickIn('[title="New chat"]');
+    await panel.until(`document.querySelector('.model span').textContent==='Opus 5.5'`);
   });
-  await check('with Codex chosen, the chat looks like ChatGPT', async () => {
-    await panel.ev(`chrome.storage.local.get('settings').then(s => chrome.storage.local.set({ settings: { ...s.settings, provider: 'codex', account: 'codex' } }))`);
-    await panel.until(`document.querySelector('.chat.gpt .fine, .chat.gpt .greet').textContent.match(/ChatGPT|What are you working on/)`);
-    await panel.ev(`chrome.storage.local.get('settings').then(s => chrome.storage.local.set({ settings: { ...s.settings, provider: 'claude-code' } }))`);
-    await panel.until(`document.querySelector('.chat.claude')`);
+  await check('page sharing can be disabled and unshared content stays out of the next request',async()=>{
+    await clickIn('[data-use-page]');
+    await type('What can you see?');
+    await idle();
+    expect(!fs.readFileSync(seen,'utf8').includes('div#ad'),'sent page with sharing off');
   });
-  for (const id of Object.keys((await send({ type: 'status' })).tools)) await send({ type: 'remove', id });
-  await check('a connector is off until picked, and each call waits for an answer', async () => {
-    await clickIn('[data-new]');
+  await check('a connector is opt-in and requires an explicit response for each call',async()=>{
+    await clickIn('[title="New chat"]');
     await clickIn('.more');
-    await panel.until(`document.querySelector('#more input') && document.querySelector('#more').textContent.includes('Needs sign-in')`);
-    expect(await panel.ev(`document.querySelectorAll('#more input:checked').length === 0`), 'on by default');
+    await panel.until(`document.querySelector('#more input')&&document.querySelector('#more').textContent.includes('Needs sign-in')`);
+    expect(await panel.ev(`!document.querySelector('#more input:checked')`),'enabled by default');
     await clickIn('#more input');
-    await panel.until(`document.querySelector('.more em')?.textContent === '1'`);
     await panel.ev(`document.querySelector('#more').hidePopover()`);
-    for (const [button, reply] of [['no', 'I did not look.'], ['once', 'Your note says milk.']]) {
+    for(const [answer,reply] of [['Don’t allow','I did not look.'],['Allow','Your note says milk.']]){
       await type('Check my notes');
       await panel.until(`document.querySelector('.ask pre')?.textContent.includes('groceries')`);
-      await panel.shot(path.join(shots, 'connector-ask.png'));
-      await clickIn(`[data-allow="${button}"]`);
-      await panel.until(`!document.querySelector('[data-stop]') && [...document.querySelectorAll('.say')].at(-1).textContent === ${JSON.stringify(reply)}`);
+      await button(answer);
+      await panel.until(`document.querySelector('.assistant:last-child .say')?.textContent.includes('${reply}')`);
+      await idle();
     }
-    await clickIn('.more');
-    await panel.until(`document.querySelector('#more input:checked')`);
-    await panel.shot(path.join(shots, 'connector-menu.png'));
-    await clickIn('#more input');
-    await panel.until(`!document.querySelector('.more em')`);
-    await panel.ev(`document.querySelector('#more').hidePopover()`);
   });
+  await check('an API chat uses the builder, then Browser restores the CLI and its model',async()=>{
+    await clickIn('[title=Settings]');
+    await panel.until('!!document.querySelector("#view .plain")');
+    await panel.ev(`[...document.querySelectorAll('.item b')].find(b=>b.textContent==='OpenAI API').click()`);
+    await panel.until('!!document.querySelector("#api")');
+    await panel.ev(`(() => {
+      const form=document.querySelector('#api');
+      form.elements.apiKey.value='test-only';
+      form.elements.model.value='local-model';
+      form.elements.baseUrl.value='${SITE}v1';
+      form.requestSubmit();
+    })()`);
+    await panel.until(`chrome.storage.local.get("settings").then(({settings})=>settings.provider==="openai")`);
+    await clickIn('[title="Back to chat"]');
+    await type('Local question');
+    await idle();
+    expect(await panel.ev(`document.querySelector('.say')?.textContent.includes('From the local API')`),'API response missing');
+    expect(apiRequest?.model==='local-model'&&apiRequest.messages.length===2,'another conversation was shared');
+    await button('Browser');
+    await panel.until(`document.querySelector('.ready .model span')?.textContent==='Opus 5.5'`);
+    await button('Build tool');
+  });
+  for(const id of Object.keys((await send({type:'status'})).tools))await send({type:'remove',id});
 }
 
 console.log('Templates');
@@ -255,13 +248,17 @@ await check('your HTML changes state on the page', async () => {
   await page.ev(card('t-color', `(c.querySelector('#manual').value = '#ff0000', c.querySelector('#manual').dispatchEvent(new Event('input')), true)`));
   await page.until(card('t-color', `c.querySelector('#rgb').textContent === 'rgb(255, 0, 0)'`));
 });
-await check('currency converter with live rates', async () => {
-  await install('t-fx', await template('currency.html'));
-  await page.until(card('t-fx', `/^[0-9.]+ EUR$/.test(c.querySelector('#out').textContent)`), 15000);
+await check('currency converter fetches rates and recomputes the amount', async () => {
+  const html = (await template('currency.html')).replace('https://open.er-api.com/v6/latest/USD', SITE + 'rates');
+  await install('t-fx', html);
+  await page.until(card('t-fx', `c.querySelector('#out').textContent === '93.00 EUR'`));
+  await page.ev(card('t-fx', `(c.querySelector('#amount').value = '50', c.querySelector('#amount').dispatchEvent(new Event('input', { bubbles: true })), true)`));
+  await page.until(card('t-fx', `c.querySelector('#out').textContent === '46.50 EUR'`));
 });
 await check('element hider hides what you click', async () => {
   await install('t-hide', await template('element-hider.html'));
-  await page.until(card('t-hide', `(c.querySelector('#pick').click(), true)`));
+  await page.until(card('t-hide', `c.querySelector('#reset').disabled`));
+  await page.ev(card('t-hide', `c.querySelector('#pick').click()`));
   await sleep(200);
   await page.ev(`document.getElementById('ad').dispatchEvent(new MouseEvent('click', {bubbles: true, composed: true, cancelable: true}))`);
   await page.until(`getComputedStyle(document.getElementById('ad')).display === 'none'`);
@@ -277,22 +274,28 @@ await check('stopping removes the card and undoes the change', async () => {
   await send({ type: 'stop', id: 't-hide' });
   await page.until(`getComputedStyle(document.getElementById('ad')).display !== 'none' && !(${card('t-hide', 'true')})`);
 });
+async function openTools() {
+  await panel.until(`!!document.querySelector('#library, #recents button[title="Tools"]')`);
+  await panel.ev(`if (!document.querySelector('#library')) document.querySelector('#recents button[title="Tools"]').click()`);
+  await panel.until(`!!document.querySelector('#library')`);
+}
 await check('calculator runs in a sandboxed panel frame', async () => {
-  await panel.ev(`document.querySelector('[data-view=tools]').click()`);
+  await openTools();
   await panel.until(`[...document.querySelectorAll('#library li')].some(li => li.textContent.includes('Calculator'))`);
   await panel.ev(`[...document.querySelectorAll('#library li')].find(li => li.textContent.includes('Calculator')).querySelector('button').click()`);
   const frame = await frameTarget('#keys button');
   for (const k of ['7', '*', '6', '=']) await frame.ev(`[...document.querySelectorAll('#keys button')].find(b => b.textContent === '${k}').click()`);
   await frame.until(`document.querySelector('#screen').value === '42'`);
-  await panel.ev(`document.querySelector('#back').click()`);
-  await panel.until(`document.querySelector('#viewer').hidden && !!document.querySelector('#library [data-run]')`);
+  await panel.ev(`document.querySelector('[title="Close viewer"]').click()`);
+  await panel.until(`document.querySelector('#viewer').hidden && !!document.querySelector('#library [data-run="template:calculator.html"]')`);
   await frame.until(`document.querySelector('#screen').value === '42'`); // still running after Back
-  await panel.ev(`document.querySelector('#library [data-run]').click()`);
+  await panel.ev(`document.querySelector('#library [data-run="template:calculator.html"]').click()`);
   await panel.until(`!document.querySelector('#viewer').hidden`);
   await frame.until(`document.querySelector('#screen').value === '42'`);
-  await panel.ev(`document.querySelector('#back').click()`);
-  await panel.ev(`document.querySelector('#library .ib[data-menu]').click()`);
-  await panel.ev(`document.querySelector('[data-end]').click()`);
+  await panel.ev(`document.querySelector('[title="Close viewer"]').click()`);
+  await panel.ev(`document.querySelector('#library .ib[data-menu="template:calculator.html"]').click()`);
+  await panel.until(`!!document.querySelector('[data-end="template:calculator.html"]')`);
+  await panel.ev(`document.querySelector('[data-end="template:calculator.html"]').click()`);
   await panel.until(`!document.querySelector('#stage iframe')`);
 });
 
@@ -305,10 +308,10 @@ await check('sensitive tool does not run before approval', async () => {
 });
 await check('approval dialog in the panel works', async () => {
   await send({ type: 'save', id: 't-ui', html: tool({ name: 'ui-approve', surface: 'background', capabilities: ['tabs'] }, `tk.log('info', 'tabs ' + (await chrome.tabs.query({})).length)`) });
-  await panel.ev(`document.querySelector('[data-view=tools]').click()`);
+  await openTools();
   await panel.until(`[...document.querySelectorAll('#library li')].some(li => li.textContent.includes('ui-approve'))`);
   await panel.ev(`[...document.querySelectorAll('#library li')].find(li => li.textContent.includes('ui-approve')).querySelector('[data-run]').click()`);
-  await panel.until(`document.querySelector('#approve').open`);
+  await panel.until(`document.querySelector('#approve')?.open`);
   await panel.ev(`document.querySelector('#approve button[value=yes]').click()`);
   await waitLog('t-ui', 'tabs ');
 });
@@ -316,7 +319,7 @@ await check('cancelling the approval runs nothing', async () => {
   await send({ type: 'save', id: 't-no', html: tool({ name: 'ui-cancel', surface: 'background', capabilities: ['history'] }, `tk.log('info', 'ran')`) });
   await panel.until(`[...document.querySelectorAll('#library li')].some(li => li.textContent.includes('ui-cancel'))`);
   await panel.ev(`[...document.querySelectorAll('#library li')].find(li => li.textContent.includes('ui-cancel')).querySelector('[data-run]').click()`);
-  await panel.until(`document.querySelector('#approve').open`);
+  await panel.until(`document.querySelector('#approve')?.open`);
   await panel.ev(`document.querySelector('#approve button[value=no]').click()`);
   await sleep(400);
   expect(!(await send({ type: 'status' })).running['t-no'], 'it ran');
@@ -394,6 +397,23 @@ await check('content-script style tool with no card', async () => {
   await install('t-cs', tool({ name: 'cs', surface: 'page', ui: false }, `document.documentElement.dataset.cs = 'yes'; tk.onCleanup(() => delete document.documentElement.dataset.cs);`));
   await page.until(`document.documentElement.dataset.cs === 'yes'`);
 });
+await check('a rejected edit leaves the previous registration and running code intact', async () => {
+  const id = 't-cs';
+  const before = (await send({ type: 'status' })).tools[id];
+  await send({ type: 'save', id, html: tool({ name: 'broken' }, 'const = ;') })
+    .then(() => { throw new Error('saved invalid code'); }, e => expect(e.message.includes('Syntax'), e.message));
+  const after = await send({ type: 'status' });
+  expect(after.running[id] && after.tools[id].html === before.html, 'lost working tool');
+  await page.ev('location.reload()');
+  await page.until(`document.documentElement.dataset.cs === 'yes' && document.readyState === 'complete'`);
+});
+await check('a broader capability requires a fresh approval and stops the previous tool', async () => {
+  const id = 't-cs';
+  await send({ type: 'save', id, html: tool({ name: 'cs', ui: false, capabilities: ['tabs'] }, 'tk.log("ran")') });
+  await page.until(`!document.documentElement.dataset.cs`);
+  expect(!(await send({ type: 'status' })).running[id], 'tool restarted automatically');
+  expect((await send({ type: 'run', id })).needsApproval?.includes('tabs'), 'no new approval requested');
+});
 await check('syntax errors are reported, not silent', async () => {
   await send({ type: 'save', id: 't-bad', html: tool({ name: 'bad' }, `const = ;`) });
   await send({ type: 'run', id: 't-bad' }).then(() => { throw new Error('ran'); }, e => expect(e.message.includes('Syntax'), e.message));
@@ -417,6 +437,17 @@ await check('status command sees the extension and tool logs', async () => {
   const { out } = await cli('status');
   expect(out.includes('hello from page') && out.includes('extensionLastSeen'), out.slice(0, 200));
 });
+if (!process.env.REAL) await check('editing a synced tool in chat keeps the file and saves an independent copy', async () => {
+  const before = fs.readFileSync(file, 'utf8');
+  await clickIn('#library .ib[data-menu="cli:hello.html"]');
+  await clickIn('[data-edit="cli:hello.html"]');
+  await type('Hide the ad');
+  await idle();
+  await panel.until(inBlock(`!!${runButton}`));
+  const { tools } = await send({type:'status'});
+  expect(tools['cli:hello.html'].html === before && fs.readFileSync(file,'utf8') === before,'overwrote the synced tool');
+  expect(Object.values(tools).some(t=>t.source==='chat' && t.name==='Hide the ad'),'missing copy');
+});
 await check('deleting the file removes the tool', async () => {
   fs.rmSync(file);
   await page.until(`!(${card('cli:hello.html', 'true')})`);
@@ -426,8 +457,11 @@ if (process.env.REAL) {
   console.log('Chat → Claude Code → running tool (real model)');
   for (const id of Object.keys((await send({ type: 'status' })).running)) await send({ type: 'stop', id });
   const ask = async (prompt, fresh = true) => {
-    await clickIn('[data-view=create]');
-    if (fresh) await clickIn('[data-new]');
+    await panel.ev(`document.querySelector('[title="Back to chat"]')?.click()`);
+    await panel.until('!!document.querySelector("#msg")');
+    await button('Build tool');
+    if (fresh) await panel.ev(`document.querySelector('[title="New chat"]')?.click()`);
+    await chrome.cdp('Target.activateTarget', { targetId: page.targetId });
     await type(prompt);
     await sleep(500);
     await idle(240000);
@@ -438,7 +472,7 @@ if (process.env.REAL) {
     await chrome.cdp('Target.activateTarget', { targetId: panel.targetId }); // a real side panel is always visible
     await panel.ev(inBlock(`(${runButton}.click(), true)`));
     await sleep(400);
-    if (await panel.ev(`document.querySelector('#approve').open`)) await clickIn('#approve button[value=yes]');
+    if (await panel.ev(`document.querySelector('#approve')?.open`)) await clickIn('#approve button[value=yes]');
   };
   let made;
   await check('prompt: a page tool that changes the page', async () => {
@@ -466,10 +500,12 @@ if (process.env.REAL) {
   await panel.shot(path.join(shots, 'chat.png'));
 }
 
+} finally {
 await cli('stop');
-await chrome.close();
+await chrome?.close();
 bridge.kill();
 site.close();
 fs.rmSync(work, { recursive: true, force: true });
+}
 console.log(`\n${failed ? failed + ' FAILED' : 'All passed'}. Screenshots in ${shots}`);
 process.exit(failed ? 1 : 0);

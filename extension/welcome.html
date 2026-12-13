@@ -9,6 +9,14 @@
 <link rel="stylesheet" href="welcome.css">
 <body class="dark">
 <canvas aria-hidden="true"></canvas>
-<section class="hero"><span id="word"></span><h1 class="two"></h1></section>
-<main class="side connect"><div class="progress" role="progressbar" aria-label="Setup" aria-valuemin="0" aria-valuemax="3" aria-valuenow="1"><i></i></div><div id="card"></div></main>
+<section class="hero">
+  <span id="word"></span>
+  <img id="still" src="assets/cotools-mark.svg" alt="">
+  <h1 class="two"></h1>
+</section>
+<main class="side connect">
+  <div class="progress" role="progressbar" aria-label="Setup" aria-valuemin="0" aria-valuemax="3" aria-valuenow="1"><i></i></div>
+  <div id="card" aria-live="polite"></div>
+  <p id="error" role="alert"></p>
+</main>
 <script type="module" src="welcome.js"></script>
