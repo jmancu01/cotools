@@ -1,0 +1,38 @@
+<!-- toolsmith {"name":"Currency converter","description":"Convert any price you select, with live rates","icon":"money","surface":"page","capabilities":["network"]} -->
+<div data-ui="stack" data-gap="large">
+  <div data-ui="stat"><b id="out">86.40 EUR</b><small id="note">Select a price on the page to convert it</small></div>
+  <div data-ui="field"><label>Amount</label><input id="amount" type="number" value="100" min="0" step="any"></div>
+  <div data-ui="row">
+    <select data-ui="combobox" data-grow id="from" aria-label="From" data-placeholder="Search currencies"><option>USD</option></select>
+    <button data-ui="button" data-variant="ghost" data-icon="swap" data-tip="Swap" id="swap"></button>
+    <select data-ui="combobox" data-grow id="to" aria-label="To" data-placeholder="Search currencies"><option>EUR</option></select>
+  </div>
+</div>
+<script>
+const $ = s => root.querySelector(s);
+try {
+  const { rates, time_last_update_utc } = await (await tk.fetch('https://open.er-api.com/v6/latest/USD')).json();
+  for (const id of ['from', 'to']) $('#' + id).replaceChildren(...Object.keys(rates).map(code => new Option(code, code)));
+  $('#from').value = await tk.store.get('from', 'USD');
+  $('#to').value = await tk.store.get('to', 'EUR');
+  const convert = () => {
+    const [from, to] = [$('#from').value, $('#to').value];
+    $('#out').textContent = (Number($('#amount').value) / rates[from] * rates[to]).toFixed(2) + ' ' + to;
+    tk.store.set('from', from); tk.store.set('to', to);
+  };
+  root.addEventListener('input', convert);
+  $('#swap').addEventListener('click', () => { const from = $('#from').value; $('#from').value = $('#to').value; $('#to').value = from; convert(); });
+  const onSelect = () => {
+    const m = String(getSelection()).match(/\d[\d,]*(\.\d+)?/);
+    if (m) { $('#amount').value = m[0].replace(/,/g, ''); convert(); }
+  };
+  document.addEventListener('mouseup', onSelect);
+  tk.onCleanup(() => document.removeEventListener('mouseup', onSelect));
+  $('#note').textContent = 'open.er-api.com, ' + (time_last_update_utc || '').slice(0, 16);
+  convert();
+} catch (e) {
+  $('#out').textContent = 'No rates';
+  $('#note').textContent = 'Could not load them. Check your connection, then run the tool again.';
+  tk.log('error', e.message);
+}
+</script>

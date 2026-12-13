@@ -1,0 +1,107 @@
+# Design system
+Plain HTML, CSS and JavaScript. No framework, no build step, no dependencies.
+
+A tool writes normal elements and names the part: `<input type="checkbox" data-ui="switch">`. The stylesheet makes it
+look right and the script adds keyboard, focus, labels, gestures and motion. `data-ui` belongs to the system; classes
+belong to the tool, and any CSS a tool writes wins over the system without `!important`.
+
+## Files (`extension/ui/`)
+| File | Job |
+|---|---|
+| `ui.css` | Tokens, then every part. The only place a colour or size is defined. |
+| `ui.js` | Behaviour. `__ui.mount(root, { theme })` wakes up everything inside, including parts added later. |
+| `registry.js` | Every part: how to write it, its options, what it is not for, an example. Feeds the docs, the chat and the tests. |
+| `code.js` | Colours the code in a block. |
+| `check.js` | `checkUI(html, icons)` lists mistakes in a tool and how to fix each one. |
+| `block.js`, `block.css` | The component block in a chat reply: preview, Customize, Code, Run. Claude and ChatGPT skins. `writingBlock` is the same block while the tool is being written: the code streams into a window the height of the preview that replaces it. |
+| `preview.html`, `preview.js` | Locked-down frame the block previews in. Gets markup, never the tool's script. |
+| `index.html` | All of it on one page. |
+
+Every tool gets `ui.js` and `ui.css`: `background.js` puts them in page tools, `sandbox.html` loads them for panel tools. A page tool that shows nothing is sent without them.
+
+Open `chrome-extension://<id>/ui/index.html`, or run `python3 -m http.server` in `extension/` and open `/ui/`.
+
+## Add or change a part
+1. Style it in `ui.css` under `@layer ui.parts`, with tokens only.
+2. If it needs behaviour, add a function with the same name to `PARTS` in `ui.js`.
+3. Add it to `registry.js`. The docs page and the chat pick it up from there.
+4. Run `node test/ui.mjs`.
+
+Why not custom elements: page tools run in Chrome's isolated world, where `customElements` is null.
+
+## Theme
+The only knobs. They live in the tool's header, so a look survives edits, exports and the CLI folder:
+`"theme": {"accent":"#0e7a43","radius":"square|soft|round","density":"compact|regular|roomy","mode":"light|dark|auto"}`
+
+Any accent works: `ui.js` moves it until text on it reaches 4.5:1 and the shape reaches 3:1 against the surface.
+
+## Colour
+Named by job. `light-dark()` holds both modes, so no part mentions dark mode.
+- `--bg`: The page behind everything.
+- `--surface`: Cards, lists, fields, anything that holds content.
+- `--inset`: A quiet area inside a surface, like code or an icon's tile.
+- `--fill`: Hover, badges, tracks. Transparent, so it works on any surface.
+- `--ink`: Text and icons.
+- `--ink-2`: Secondary text. Readable on every surface, so it is fine for a full sentence.
+- `--line`: Dividers and the edge of a card.
+- `--edge`: The edge of something you can use, like a field or a button.
+- `--mark`: An empty checkbox, a switch that is off. 3:1 on surfaces.
+- `--solid`: The primary button. Black until a tool sets an accent.
+- `--on-solid`: Text on `--solid`.
+- `--accent`: Something is on or chosen: switch, checkbox, slider, progress.
+- `--on-accent`: Text and ticks on `--accent`.
+- `--ok`: It worked. Always with words.
+- `--warn`: It needs attention. Always with words.
+- `--danger`: It failed, or it deletes something. Always with words.
+
+## Shape
+Inside a rounded part, the inner radius is the outer one minus the gap.
+- `--r-s`: Swatches, icon tiles, tooltips.
+- `--r-m`: Menus, notes, text areas, code.
+- `--r-l`: Cards, lists, dialogs.
+- `--r-control`: Buttons, single-line fields, segments. Pills by default.
+- `--ring`: The edge of a flat card.
+- `--raised`: One thing that sits above the page, like the ask bar.
+- `--float`: Anything that opens over content.
+
+## Size
+- `--h`: Height of every control, so a button and a field line up.
+- `--h-s`: Small controls. Their press area stays larger than they look.
+- `--s1`: 4px, inside a part.
+- `--s2`: 8px, between related things.
+- `--s3`: 12px, inside a list row.
+- `--s4`: 16px, between groups and inside cards.
+- `--s5`: 24px, between sections.
+- `--t-s`: Hints, labels, badges.
+- `--t-m`: Everything else.
+- `--t-l`: Titles.
+- `--t-xl`: One number or result per tool.
+- `--sans`: The system font, so tools feel native and nothing loads.
+- `--mono`: Text to copy exactly.
+
+## Motion
+Nothing a pointer can touch uses keyframes, so everything can be caught and reversed midway.
+- `--out`: Things that arrive or settle.
+- `--glide`: The sheet.
+- `--fast`: 140ms. Press, hover, menus.
+- `--mid`: 220ms. Switches, segments, accordion.
+- `--slow`: 420ms. The sheet only.
+
+| While | What happens |
+|---|---|
+| The pointer is down | The part is the pointer: no easing, no delay. |
+| It passes its limit | It gives a little and slows down. It never hits a wall. |
+| It is let go | A spring takes over at the speed it was moving. Far enough or fast enough counts; pulled back or held still means no. |
+| Escape is pressed | The drag is called off and everything returns. |
+| The keyboard did it | No animation. |
+| Reduced motion is on | Fades only. |
+
+Timings: tooltip 500ms, then instant for 300ms. Stepper repeats after 400ms, every 60ms. Hold to confirm 900ms. Toast 4s,
+or 6s with an action, paused while hovered, focused or in a hidden tab. Loading shows after 150ms and stays at least 300ms.
+
+## Rules
+- One primary button per view.
+- Everything that can be dragged can also be done with the keyboard or a button.
+- Undo in a toast beats asking first. Ask only when it can't be undone.
+- Errors go next to the field and say how to fix it.
+- Sentence case, short labels, no emoji.

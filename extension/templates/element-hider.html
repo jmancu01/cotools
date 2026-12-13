@@ -1,0 +1,42 @@
+<!-- toolsmith {"name":"Element hider","description":"Click anything on a page to hide it for good","icon":"eye-off","surface":"page"} -->
+<div data-ui="stack" data-gap="large">
+  <p class="muted" id="count">Nothing hidden on this site yet</p>
+  <div data-ui="row">
+    <button data-ui="button" data-variant="primary" data-icon="eye-off" data-grow id="pick">Hide something</button>
+    <button data-ui="button" id="reset">Show all</button>
+  </div>
+</div>
+<script>
+const key = 'hidden:' + location.hostname;
+let selectors = await tk.store.get(key, []);
+const style = document.createElement('style');
+document.documentElement.append(style);
+tk.onCleanup(() => style.remove());
+const apply = () => {
+  style.textContent = selectors.map(s => s + '{display:none!important}').join('\n');
+  root.querySelector('#count').textContent = selectors.length ? `${selectors.length} hidden on this site` : 'Nothing hidden on this site yet';
+  root.querySelector('#reset').disabled = !selectors.length;
+};
+const selectorFor = el => {
+  const parts = [];
+  for (; el && el !== document.body; el = el.parentElement) {
+    if (el.id) { parts.unshift('#' + CSS.escape(el.id)); return parts.join(' > '); }
+    parts.unshift(el.localName + ':nth-child(' + ([...el.parentElement.children].indexOf(el) + 1) + ')');
+  }
+  return 'body > ' + parts.join(' > ');
+};
+const save = async next => { selectors = next; await tk.store.set(key, selectors); apply(); };
+root.querySelector('#pick').addEventListener('click', async () => {
+  const el = await tk.pickElement();
+  if (!el) return;
+  const before = selectors;
+  await save([...selectors, selectorFor(el)]);
+  tk.toast('Hidden', { action: 'Undo', onAction: () => save(before) });
+});
+root.querySelector('#reset').addEventListener('click', () => {
+  const before = selectors;
+  save([]);
+  tk.toast('Everything is back', { action: 'Undo', onAction: () => save(before) });
+});
+apply();
+</script>

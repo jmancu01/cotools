@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design system</title>
+<link rel="icon" href="../assets/cotools-icon-32.png">
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="block.css">
+<link rel="stylesheet" href="docs.css">
+<body class="ui">
+<header class="top"><strong>Design system</strong>
+  <nav aria-label="Sections"></nav>
+  <div data-ui="popover" data-align="end"><button data-ui="button" data-size="small" data-icon="settings">Theme</button>
+    <div data-part="content" data-ui="stack" data-gap="large" id="theme">
+      <div data-ui="row" data-align="between"><label for="accent">Accent</label><div data-ui="row"><button data-ui="button" data-size="small" data-variant="ghost" id="no-accent">Reset</button><input type="color" id="accent" value="#245fd6"></div></div>
+      <div data-ui="segmented" data-wide data-key="radius" data-value="round" aria-label="Corners"><button value="square">Square</button><button value="soft">Soft</button><button value="round">Round</button></div>
+      <div data-ui="segmented" data-wide data-key="density" data-value="regular" aria-label="Spacing"><button value="compact">Tight</button><button value="regular">Regular</button><button value="roomy">Roomy</button></div>
+      <div data-ui="segmented" data-wide data-key="mode" data-value="light" aria-label="Theme"><button value="light">Light</button><button value="dark">Dark</button><button value="auto">Auto</button></div>
+    </div></div>
+</header>
+<main></main>
+<script src="ui.js"></script>
+<script type="module" src="docs.js"></script>

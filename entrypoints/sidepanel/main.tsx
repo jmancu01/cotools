@@ -18,7 +18,8 @@ import { runTool } from "./tools";
 import { contextBlock, systemPrompt } from "./prompt";
 import { ChatView, HistoryView } from "./Chat";
 import { AppView, AppsView } from "./Apps";
-import "@fontsource-variable/dm-sans/index.css";
+import "../../extension/kit.css";
+import "../../extension/panel.css";
 import "./style.css";
 
 type View =
@@ -88,6 +89,11 @@ function Root({ saved, windowId }: { saved: State; windowId: number }) {
   }, []);
   useEffect(() => {
     if (port.current) post({ type: "status", provider: state.provider });
+  }, [state.provider]);
+
+  // The whole panel takes the look of the agent that answers.
+  useEffect(() => {
+    document.body.dataset.skin = state.provider === "codex" ? "gpt" : "claude";
   }, [state.provider]);
 
   // Batch saves while a reply streams. Save at once when it ends.
@@ -231,6 +237,7 @@ function Root({ saved, windowId }: { saved: State; windowId: number }) {
           openApps={() => setView({ screen: "apps" })}
           openApp={(id) => setView({ screen: "app", id })}
           openHistory={() => setView({ screen: "history" })}
+          openChat={openChat}
           newChat={() => openChat()}
         />
       );
