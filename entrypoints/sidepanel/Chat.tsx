@@ -160,6 +160,7 @@ function Picks({
           {p.similar &&
             (toggleAll ? (
               <button
+                type="button"
                 className="all"
                 aria-pressed={!!p.all}
                 title={
@@ -176,6 +177,7 @@ function Picks({
             ))}
           {remove && (
             <button
+              type="button"
               className="unpick"
               title="Remove selection"
               onClick={() => remove(i)}

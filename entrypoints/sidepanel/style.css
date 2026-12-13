@@ -10,6 +10,11 @@
 #view > .chat {
   flex: 1;
 }
+.composer textarea {
+  field-sizing: content;
+  min-height: 24px;
+  max-height: 28vh;
+}
 #pickModel {
   align-items: center;
   gap: 6px;
