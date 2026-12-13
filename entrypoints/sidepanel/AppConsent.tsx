@@ -6,10 +6,12 @@ type Request = { name: string } | { sites: string[]; main: boolean };
 export function useAppConsent() {
   const [request, setRequest] = useState<Request>();
   const pending = useRef<((allow: boolean) => void) | undefined>(undefined);
-  function ask(next: Request) {
+  const owner = useRef("");
+  function ask(next: Request, chat: string) {
     if (pending.current) return Promise.resolve(false);
     return new Promise<boolean>((resolve) => {
       pending.current = resolve;
+      owner.current = chat;
       setRequest(next);
     });
   }
@@ -19,9 +21,15 @@ export function useAppConsent() {
     setRequest(undefined);
   }
   return {
-    confirmScope: (sites: string[], main: boolean) => ask({ sites, main }),
-    confirmDelete: (name: string) => ask({ name }),
-    cancel: () => answer(false),
+    // Each chat asks for itself, so one finishing never dismisses another's question.
+    for: (chat: string) => ({
+      confirmScope: (sites: string[], main: boolean) =>
+        ask({ sites, main }, chat),
+      confirmDelete: (name: string) => ask({ name }, chat),
+    }),
+    cancel: (chat?: string) => {
+      if (chat === undefined || owner.current === chat) answer(false);
+    },
     dialog: request && <ConsentDialog request={request} answer={answer} />,
   };
 }

@@ -35,19 +35,77 @@ export const Icon = ({ html }: { html: string }) => (
   <span className="i" aria-hidden dangerouslySetInnerHTML={{ __html: html }} />
 );
 
+// The chats working out of sight. One opens straight away; more are listed.
+function Running({
+  chats,
+  asking,
+  open,
+}: {
+  chats: Chat[];
+  asking: string[];
+  open: (id: string) => void;
+}) {
+  if (!chats.length) return null;
+  const waiting = chats.find((c) => asking.includes(c.id));
+  const one = chats.length === 1 ? chats[0] : undefined;
+  const label = waiting
+    ? "Needs your answer"
+    : one
+      ? one.title
+      : `${chats.length} running`;
+  return (
+    <>
+      <button
+        type="button"
+        className="running press"
+        data-waiting={waiting ? "" : undefined}
+        title={one ? "Still working: " + one.title : "Chats still working"}
+        popoverTarget={one ? undefined : "running"}
+        onClick={one ? () => open(one.id) : undefined}
+      >
+        <i aria-hidden="true" />
+        <span role="status">{label}</span>
+      </button>
+      {!one && (
+        <div id="running" popover="auto">
+          <ul>
+            {chats.map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    document.getElementById("running")?.hidePopover();
+                    open(c.id);
+                  }}
+                >
+                  <span>{c.title}</span>
+                  {asking.includes(c.id) && <small>Needs your answer</small>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function Head({
   title,
   left,
+  middle,
   children,
 }: {
   title?: string;
   left: ReactNode;
+  middle?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <header className="phead" data-ui="header">
       {left}
       <h1 id="title">{title}</h1>
+      {middle}
       <div className="actions" data-part="actions">
         {children}
       </div>
@@ -384,6 +442,8 @@ export function ChatView({
     connectors: string[];
     setConnectors: (names: string[]) => void;
     approval?: Approval;
+    // Chats waiting on an approval.
+    asking: string[];
     answer: (call: Approval, answer: "chat" | "once" | "deny") => void;
     settingsView: () => void;
   };
@@ -396,7 +456,8 @@ export function ChatView({
 }) {
   const { provider, status, error, running } = state;
   const chat = state.chats.find((c) => c.id === state.active);
-  const busy = !!running;
+  // Only the chat on screen: others can keep working meanwhile.
+  const busy = !!state.active && running.includes(state.active);
   const restricted = state.access === "restricted";
   const [draft, setDraft] = useState(options.prefill);
   const [menuOpens, setMenuOpens] = useState(0);
@@ -839,6 +900,15 @@ export function ChatView({
   return (
     <>
       <Head
+        middle={
+          <Running
+            chats={state.chats.filter(
+              (c) => c.id !== state.active && running.includes(c.id),
+            )}
+            asking={options.asking}
+            open={openChat}
+          />
+        }
         left={
           <button
             type="button"
@@ -846,7 +916,6 @@ export function ChatView({
             popoverTarget="recents"
             aria-label="Menu"
             title="Menu"
-            disabled={busy}
           >
             <Icon html={I.side} />
           </button>
@@ -858,7 +927,6 @@ export function ChatView({
             className="ib"
             title="New chat"
             aria-label="New chat"
-            disabled={busy}
             onClick={newChat}
           >
             <Icon html={I.edit} />
@@ -879,7 +947,7 @@ export function ChatView({
                       type="button"
                       title={c.title}
                       aria-current={c.id === state.active || undefined}
-                      disabled={busy}
+                      data-running={running.includes(c.id) || undefined}
                       onClick={() => {
                         close("recents");
                         openChat(c.id);
@@ -892,7 +960,7 @@ export function ChatView({
                       className="ib"
                       title="Remove from history"
                       aria-label={"Remove " + c.title + " from history"}
-                      disabled={busy}
+                      disabled={running.includes(c.id)}
                       onClick={() => removeChat(c.id)}
                     >
                       <Icon html={I.x} />
@@ -906,7 +974,6 @@ export function ChatView({
             <button
               type="button"
               className="link"
-              disabled={busy}
               onClick={() => {
                 close("recents");
                 clearChats();
@@ -987,7 +1054,7 @@ export function ChatView({
                         </div>
                       );
                     const live =
-                      running === chat.id && i === chat.messages.length - 1;
+                      running.includes(chat.id) && i === chat.messages.length - 1;
                     const said = m.parts
                       .flatMap((p) => (p.kind === "text" ? [p.text] : []))
                       .join("\n\n");

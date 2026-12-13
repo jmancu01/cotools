@@ -39,8 +39,8 @@ export type State = Selection & {
   // The chat on screen, or undefined for a new chat scoped to draftApp.
   active?: string;
   draftApp?: string;
-  // The chat that receives the running turn.
-  running?: string;
+  // Chats with a turn in progress, oldest first. Each has its own connection.
+  running: string[];
   status: "connecting" | "ready" | "offline";
   version?: string;
   // The installed connector's version. An older one would drop images.
@@ -51,11 +51,14 @@ export const initial: State = {
   access: "full",
   provider: "claude",
   chats: [],
+  running: [],
   status: "connecting",
 };
 
+// A turn's events carry the chat they belong to. The panel's own connection sends "",
+// which touches no turn; left out, it means the only turn there is.
 export type Action =
-  | Event
+  | (Event & { chat?: string })
   | {
       type: "open";
       id?: string;
@@ -77,8 +80,10 @@ export type Action =
       picks?: Picked[];
       images?: Image[];
       retry?: boolean;
+      // A queued follow-up sent to a chat that isn't on screen.
+      background?: boolean;
     }
-  | { type: "connecting" | "offline" };
+  | { type: "connecting" | "offline"; chat?: string };
 
 // Older versions stored assistant replies as plain text.
 export function normalize(chats: unknown): Chat[] {
@@ -176,8 +181,8 @@ function lastAssistant(chat: Chat, change: (parts: Part[]) => Part[]): Chat {
   };
 }
 
-function fail(state: State, message: string) {
-  return edit(state, state.running, (c) => {
+function fail(state: State, id: string | undefined, message: string) {
+  return edit(state, id, (c) => {
     const last = c.messages.at(-1);
     return last?.role === "assistant"
       ? {
@@ -207,14 +212,27 @@ function focusApp(chat: Chat, key: string) {
   return [key, ...chat.appKeys.filter((other) => other !== key)];
 }
 
+function ended(state: State, id: string | undefined) {
+  return { ...state, running: state.running.filter((other) => other !== id) };
+}
+
 export function reducer(state: State, action: Action): State {
+  const turn =
+    "chat" in action && action.chat !== undefined
+      ? action.chat || undefined
+      : state.running[0];
   switch (action.type) {
     case "connecting":
       return { ...state, status: "connecting", error: undefined };
     case "offline":
+      // One turn's connection dropping leaves the others and the panel's own alone.
+      if (turn)
+        return ended(
+          fail(state, turn, "The connector disconnected during this response."),
+          turn,
+        );
       return {
-        ...fail(state, "The connector disconnected during this response."),
-        running: undefined,
+        ...state,
         status: "offline",
         error:
           "Connector disconnected. Open Setup and permissions in Settings.",
@@ -233,7 +251,6 @@ export function reducer(state: State, action: Action): State {
             : "Sign in with claude auth login in Terminal, then reconnect.",
       };
     case "open": {
-      if (state.running) return state;
       const chat = state.chats.find((c) => c.id === action.id);
       const access =
         chat?.access ?? action.access ?? (state.api ? "restricted" : "full");
@@ -261,7 +278,6 @@ export function reducer(state: State, action: Action): State {
       };
     }
     case "provider": {
-      if (state.running) return state;
       const chat = state.chats.find((c) => c.id === state.active);
       const keep = sameAccount(state, action);
       const key = keep ? state.draftApp : (chat?.appKeys[0] ?? state.draftApp);
@@ -318,15 +334,19 @@ export function reducer(state: State, action: Action): State {
         ],
       }));
     case "clear":
-      return state.running
-        ? state
-        : {
-            ...state,
-            chats: [],
-            active: undefined,
-            draftApp: undefined,
-          };
+      // Chats still working stay.
+      if (state.chats.every((c) => state.running.includes(c.id))) return state;
+      return {
+        ...state,
+        chats: state.chats.filter((c) => state.running.includes(c.id)),
+        active:
+          state.active && state.running.includes(state.active)
+            ? state.active
+            : undefined,
+        draftApp: undefined,
+      };
     case "remove":
+      if (state.running.includes(action.id)) return state;
       return {
         ...state,
         chats: state.chats.filter((c) => c.id !== action.id),
@@ -343,9 +363,10 @@ export function reducer(state: State, action: Action): State {
         updatedAt: Date.now(),
         messages: [],
       };
+      // A background follow-up keeps its chat's own model, not the one on screen.
       const next: Chat = {
         ...chat,
-        ...selection(state),
+        ...selection(action.background ? chat : state),
         updatedAt: Date.now(),
         messages: [
           ...(action.retry && chat.access === "restricted"
@@ -362,20 +383,20 @@ export function reducer(state: State, action: Action): State {
       };
       return {
         ...state,
-        active: action.id,
-        draftApp: undefined,
-        running: action.id,
-        error: undefined,
+        ...(action.background
+          ? {}
+          : { active: action.id, draftApp: undefined, error: undefined }),
+        running: [...state.running.filter((id) => id !== action.id), action.id],
         chats: [next, ...state.chats.filter((c) => c.id !== action.id)],
       };
     }
     case "session":
-      return edit(state, state.running, (c) => ({
+      return edit(state, turn, (c) => ({
         ...c,
         sessionId: action.id,
       }));
     case "delta":
-      return edit(state, state.running, (c) =>
+      return edit(state, turn, (c) =>
         lastAssistant(c, (parts) => {
           const last = parts.at(-1);
           if (last?.kind === "text")
@@ -388,7 +409,7 @@ export function reducer(state: State, action: Action): State {
         }),
       );
     case "activity":
-      return edit(state, state.running, (c) =>
+      return edit(state, turn, (c) =>
         lastAssistant(c, (parts) => [
           ...parts,
           { kind: "tool", name: action.name, detail: action.detail },
@@ -397,10 +418,13 @@ export function reducer(state: State, action: Action): State {
     case "tool":
       return state;
     case "notice":
-      return { ...state, error: action.message };
+      // A turn's notice shows only while its chat is on screen.
+      return action.chat && action.chat !== state.active
+        ? state
+        : { ...state, error: action.message };
     case "cancelled":
-      return {
-        ...edit(state, state.running, (c) => {
+      return ended(
+        edit(state, turn, (c) => {
           const m = c.messages.at(-1);
           return m?.role === "assistant"
             ? {
@@ -409,17 +433,17 @@ export function reducer(state: State, action: Action): State {
               }
             : c;
         }),
-        running: undefined,
-      };
+        turn,
+      );
     case "done":
-      return { ...state, running: undefined };
+      return ended(state, turn);
     case "error":
-      if (!state.running)
+      if (!turn)
         return {
           ...state,
           status: state.status === "connecting" ? "offline" : state.status,
           error: action.message,
         };
-      return { ...fail(state, action.message), running: undefined };
+      return ended(fail(state, turn, action.message), turn);
   }
 }

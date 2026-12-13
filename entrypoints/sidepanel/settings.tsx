@@ -163,11 +163,11 @@ export function ModelMenu({
     document.getElementById("models")?.hidePopover();
     choose(s);
   };
-  // Only what can answer: signed-in accounts, a saved API key and Chrome's own model.
+  // Only what is connected. Chrome's model is chosen in Settings, and listed while in use.
   const signedIn = sources.accounts.filter((a) => a.signedIn);
   const apis = (["anthropic", "openai", "builtin"] as const).filter((p) =>
     p === "builtin"
-      ? sources.builtin || value.api === p
+      ? value.api === p
       : !!settings.apiKey && settings.apiProvider === p,
   );
   const [query, setQuery] = useState("");

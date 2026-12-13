@@ -583,3 +583,22 @@ button:not(:disabled), label:has(input:not(:disabled)), summary { cursor: pointe
 @media (prefers-reduced-motion: reduce) { .queue li, .add-queue { transition-property: opacity, background-color; } }
 /* While you write a follow-up, queuing it is the main action and Stop steps back. */
 #go:has(.add-queue) [aria-label="Stop response"] { background: var(--fill); color: var(--ink); }
+
+/* Chats working out of sight: one quiet pill between the header's buttons. */
+.phead { position: relative; }
+.running { position: absolute; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 7px; max-width: min(56%, 240px); height: 28px; padding: 0 11px; border-radius: 14px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-size: 12px; color: var(--ink-2); anchor-name: --running; }
+.running span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.running i, #past [data-running]::before { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-2); animation: breathe 1.8s ease-in-out infinite; }
+.running[data-waiting] { color: var(--ink); }
+.running[data-waiting] i { background: var(--ink); animation: none; }
+#past [data-running]::before { content: ""; display: inline-block; margin-right: 8px; vertical-align: middle; }
+#running { position-anchor: --running; position-area: bottom; margin: 6px 0 0; padding: 6px; width: 240px; max-height: 50vh; overflow: auto; border: 0; border-radius: 14px; background: #fff; box-shadow: var(--raised); }
+#running button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 0 10px; border-radius: 10px; font-size: 13px; text-align: left; }
+#running span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#running small { color: var(--ink-2); }
+@media (hover: hover) and (pointer: fine) {
+  .running:hover { color: var(--ink); }
+  #running button:hover { background: var(--fill); }
+}
+@keyframes breathe { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .running i, #past [data-running]::before { animation: none; } }
