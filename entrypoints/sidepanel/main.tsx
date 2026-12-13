@@ -223,6 +223,7 @@ function Root({ saved, windowId }: { saved: State; windowId: number }) {
     default:
       return (
         <ChatView
+          key={state.active ?? `draft:${state.draftApp ?? ""}`}
           windowId={windowId}
           state={state}
           app={scope}

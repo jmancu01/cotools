@@ -126,6 +126,15 @@ try {
   await panel.getByRole("note").waitFor({ state: "detached" });
   console.log("User scripts banner and toggle detection passed.");
 
+  const height = () => message.evaluate((el) => el.clientHeight);
+  const initialHeight = await height();
+  await message.fill("One\nTwo\nThree\nFour");
+  assert.ok((await height()) > initialHeight);
+  await message.fill("Line\n".repeat(50));
+  assert.ok(await message.evaluate((el) => el.scrollHeight > el.clientHeight));
+  await message.fill("");
+  assert.equal(await height(), initialHeight);
+
   await send("Hi");
   await panel.getByText("Hello 🌊", { exact: true }).waitFor();
   await done();
@@ -241,9 +250,11 @@ try {
   );
   assert.equal(await panel.locator(".picking").count(), 0);
   await overlay(false);
+  await message.fill("Make these green");
   await chip.getByRole("button", { name: "+1" }).click();
   await chip.getByRole("button", { name: "All 2" }).waitFor();
-  await message.fill("Make these green");
+  assert.equal(await message.inputValue(), "Make these green");
+  assert.equal(await panel.locator(".user").count(), 0);
   if (process.env.COTOOLS_COMPOSER) {
     await panel.waitForTimeout(500);
     await panel.screenshot({ path: process.env.COTOOLS_COMPOSER });
@@ -267,6 +278,26 @@ try {
   console.log(
     "The picker selects without clicking, adjusts, cancels, groups and highlights.",
   );
+
+  await message.hover();
+  await overlay(false);
+  await message.fill("Unsent draft");
+  await pickElement();
+  await overlay(true);
+  await site.mouse.move(x - 4, y);
+  await site.mouse.move(x, y);
+  await selected("button");
+  await site.mouse.click(x, y);
+  await chip.getByText("Details").waitFor();
+  await button("Menu").click();
+  await panel
+    .locator("#past")
+    .getByText("Hide shorts", { exact: true })
+    .click();
+  await panel.locator(".scope").getByText("No Shorts").waitFor();
+  assert.equal(await message.inputValue(), "");
+  assert.equal(await chip.count(), 0);
+  console.log("Recent chats open without the previous draft or selections.");
 
   await fromMenu(panel, "Apps");
   await panel.getByText("1 chat").waitFor();
