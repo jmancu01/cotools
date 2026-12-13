@@ -12,7 +12,10 @@ if (args[0] === "--version") {
 } else {
   assert(args.includes("--restricted") && args.includes("--strict-mcp-config"));
   assert.equal(args[args.indexOf("--tools") + 1], "");
-  const prompt = await text(process.stdin);
+  const prompt = (await text(process.stdin)).replace(
+    /^Answer briefly[^\n]*\n\n/,
+    "",
+  );
   const resume = args.includes("--resume");
   const session_id = resume ? args[args.indexOf("--resume") + 1] : randomUUID();
   write({ type: "system", session_id });
@@ -22,6 +25,20 @@ if (args[0] === "--version") {
   const theme = prompt.startsWith("Design one Cotools site theme.");
   if (theme) {
     assert(!/SECRET_POST|x\.com|private-class/.test(prompt));
+    if (prompt.includes("Wait for cancellation"))
+      await new Promise(() => setInterval(() => {}, 1000));
+    if (prompt.includes("Only style inputs")) {
+      write({
+        type: "result",
+        subtype: "success",
+        result: JSON.stringify({
+          name: "No match",
+          rules: [{ component: "inputs", style: { color: "#000000" } }],
+        }),
+        session_id,
+      });
+      process.exit(0);
+    }
     if (prompt.includes("darker"))
       assert(prompt.includes('"background-color":"#aaddff"'));
   }

@@ -15,7 +15,7 @@ npm run setup
 
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Click **Load unpacked**. Press **Cmd+Shift+G** in the file picker and paste the absolute path ending in `.output/chrome-mv3` printed by setup.
-3. Pin **Cotools** and click its toolbar icon on the page you want to change. The toolbar click allows temporary access to that tab.
+3. Pin **Cotools** and click its toolbar icon on the page you want to change. Clicking the toolbar icon grants [temporary access to that tab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab). Opening the side panel from Chrome’s menu alone may leave the tab inaccessible.
 4. Choose the provider below the chat box. A green dot means that the CLI reports a signed-in account. The first prompt exercises the network connection.
 
 After code changes, run `npm run setup` again and reload Cotools on the extensions page. Refresh any open pages you customized. Repeat setup if you move or replace Node.js or either CLI. If the panel says **Offline**, check the selected CLI's sign-in state, rerun setup and click **Reconnect**.
@@ -24,10 +24,12 @@ To remove the bridge, run `npm run uninstall:host`. Remove Cotools separately fr
 
 ## Try Twitter Retro
 
-1. Open `https://x.com/home`, click the Cotools toolbar icon and choose **Design a site theme**. From an existing chat, use **My Apps** to reach the same command.
-2. Select **Preview Twitter Retro** to try the bundled theme locally. For an AI-generated version, enter a request such as “Give Twitter its 2012 look. Use a light blue header, classic typography, rounded buttons and a bird icon. Hide Grok and Premium promotions.” Select **Generate preview**.
-3. Review the page and expand the list of style changes. Unmatched components may appear as the page loads. Choose **Undo and refine** to revise the draft or **Discard changes** to leave the previous version active.
+1. Open `https://x.com/home` and click the Cotools toolbar icon. Leave **Build** selected in the main message box.
+2. Type “Give Twitter its 2012 look. Use a light blue header, classic typography, rounded buttons and a bird icon. Hide Grok and Premium promotions.” Press Enter. To try the bundled version offline, choose **Design a site theme** and **Preview Twitter Retro**.
+3. Review the live page and the short summary in the panel. Enter a follow-up such as “Make the header darker” under **What else should change?** The previous preview stays visible until the revised theme is ready. Canceling generation keeps the previous preview. **Discard changes** restores the saved appearance.
 4. Check the app name, select **Save on this site** and grant access. Close the panel and reload the site.
+
+**Build** sends your request to the selected provider and applies the validated response as a temporary preview. The panel summarizes the changes locally. **Ask** is for plain-language questions and keeps its own chat history. Switching back to **Build** starts a new design. Use **My Apps** to edit a saved design.
 
 Themes use a set of named components and validated CSS properties. Changes apply to matching elements as the site loads more content. A site redesign can change which elements match. The bundled theme is a visual customization of X. It does not restore old Twitter features.
 
@@ -46,7 +48,7 @@ The picker works in the top document. Similarity uses repeated DOM structure. Di
 
 - **My Apps** groups apps by site. Use the switch to pause or enable one app. **Revoke access** pauses all apps on a site and removes the optional host grant. Enabling an app requests access again. Other paused apps stay off.
 - Open the matching site and choose **Edit** to describe a revision. Saving replaces the current version and enables the app. **Versions** keeps the latest ten versions including the current one. Restoring makes a new version and preserves the app's on/off state. Deleting an app removes its history and local dismissal data.
-- **New chat** starts fresh. Press Enter to send or Shift+Enter for a new line. Use **Stop response** to cancel. Closing the panel stops the active turn. Claude streams text while Codex returns the final answer at the end of the turn.
+- In **Ask** mode, **New chat** starts fresh. Press Enter to send or Shift+Enter for a new line. Use **Stop response** to cancel. Closing the panel stops the active turn. Claude streams text while Codex returns the final answer at the end of the turn.
 - Switching providers starts a new chat. **Chat history** reopens a conversation with its original provider. Once the CLI has issued a session ID, sending another message resumes that conversation.
 
 ## How it works

@@ -13,14 +13,37 @@ export function matchingComponents(theme: Theme) {
     .map((r) => r.component);
 }
 
+const timelineHeader = 'main header:has([role="tablist"])';
+
+// Keep X's timeline tabs readable even when a global text rule sets a dark color.
+function luminance(hex: string) {
+  const channel = (offset: number) => {
+    const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+}
+function readableText(background: string, requested?: string) {
+  const bg = luminance(background) + 0.05;
+  if (requested) {
+    const fg = luminance(requested) + 0.05;
+    if (Math.max(fg / bg, bg / fg) >= 4.5) return requested;
+  }
+  return bg / 0.05 > 1.05 / bg ? "#000000" : "#ffffff";
+}
+
 export function applyTheme(theme: Theme) {
   const sheet = new CSSStyleSheet();
   function rule(selector: string) {
     const i = sheet.insertRule(selector + "{}", sheet.cssRules.length);
     return (sheet.cssRules[i] as CSSStyleRule).style;
   }
+  const x = location.hostname === "x.com";
+  const text = theme.rules.find((r) => r.component === "text")?.style.color;
   for (const { component, style } of theme.rules) {
-    const selector = ":is(" + components[component] + ")";
+    let selector = ":is(" + components[component] + ")";
+    if (x && component === "buttons")
+      selector += ":not(:where(" + timelineHeader + " *))";
     const css = rule(selector);
     for (const [property, value] of Object.entries(style)) {
       if (property === "icon") continue;
@@ -31,6 +54,18 @@ export function applyTheme(theme: Theme) {
             ? fonts[value as keyof typeof fonts]
             : value;
       css.setProperty(property, formatted, "important");
+    }
+    // X paints a separate sticky layer over the header on its home timeline.
+    if (component === "header" && style["background-color"] && x) {
+      const ink = readableText(style["background-color"], style.color ?? text);
+      rule(
+        timelineHeader + " :is(button, button *, [role=tab], [role=tab] *)",
+      ).setProperty("color", ink, "important");
+      rule(timelineHeader + "::before").setProperty(
+        "background-color",
+        style["background-color"],
+        "important",
+      );
     }
     if (style.icon) {
       rule(selector + " :is(svg,img)").setProperty(

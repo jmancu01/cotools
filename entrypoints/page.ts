@@ -77,7 +77,7 @@ export default defineUnlistedScript(() => {
     }
     port.onDisconnect.addListener(reset);
     port.onMessage.addListener(async (cmd: PageCommand) => {
-      reset();
+      if (cmd.kind !== "preview") reset();
       if (cmd.kind === "pick") {
         cleanPick = pick((selection) =>
           post(
@@ -85,6 +85,7 @@ export default defineUnlistedScript(() => {
           ),
         );
       } else if (cmd.kind === "preview") {
+        const previous = preview;
         try {
           if (cmd.tool.origin !== location.origin) throw new Error();
           const matched =
@@ -98,9 +99,13 @@ export default defineUnlistedScript(() => {
           if (!count || count > 500) throw new Error();
           preview = cmd.tool;
           await render();
+          if (preview !== cmd.tool) return;
           post({ kind: "preview", count, matched });
         } catch {
-          reset();
+          if (preview === cmd.tool) {
+            preview = previous;
+            await render();
+          }
           post({
             kind: "error",
             message:

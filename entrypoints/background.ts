@@ -1,6 +1,9 @@
 import { listTools, register, revokeSite } from "../shared/sites";
 import { sitePattern } from "../shared/tools";
 export default defineBackground(() => {
+  // Early installs persisted Chrome's built-in panel toggle. It consumes the
+  // toolbar click before onClicked can receive the temporary activeTab grant.
+  void browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
   browser.action.onClicked.addListener((tab) => {
     void browser.sidePanel.open({ windowId: tab.windowId });
   });

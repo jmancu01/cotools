@@ -7,6 +7,7 @@ export type Chat = {
   messages: { role: "user" | "assistant"; text: string }[];
 };
 export type State = {
+  mode?: "ask" | "build";
   provider: Provider;
   chats: Chat[];
   active?: string;

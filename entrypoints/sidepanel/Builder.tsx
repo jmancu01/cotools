@@ -17,6 +17,7 @@ import {
 } from "../../shared/tools";
 import { saveTool } from "../../shared/sites";
 import { twitterRetro } from "../../sdk/twitter-retro";
+import { summarize } from "./summary";
 import { Library } from "./Library";
 import type { Provider } from "../../shared/protocol";
 import type { Component } from "../../sdk/theme";
@@ -50,17 +51,30 @@ type Stage =
   | "picking"
   | "selected"
   | "generating"
+  | "applying"
   | "preview"
   | "saving";
 export function Builder({
   close,
   initial,
   provider,
+  initialRequest = "",
 }: {
   close: () => void;
   initial: "pick" | "theme" | "list";
   provider: Provider;
+  initialRequest?: string;
 }) {
+  const autoRequest = useRef(initialRequest);
+  const [lastPrompt, setLastPrompt] = useState("");
+  const [previous, setPrevious] = useState<Tool>();
+  const candidate = useRef<{
+    next: Tool;
+    prompt: string;
+    previous?: Tool;
+    refining: boolean;
+  } | null>(null);
+  const refining = useRef(false);
   const [stage, setStage] = useState<Stage>("idle");
   const [origin, setOrigin] = useState("");
   const [selection, setSelection] = useState<Selection>();
@@ -80,8 +94,17 @@ export function Builder({
   const attempt = useRef(0);
   const stopWatching = useRef<(() => void) | undefined>(undefined);
   const target = theme ? null : group ? selection?.similar : selection?.single;
-  const preview = stage === "preview";
-  const locked = stage === "generating" || stage === "saving";
+  const preview = stage === "preview" || stage === "saving";
+  const summary =
+    tool?.target === null && preview
+      ? summarize(
+          tool.plan,
+          matched,
+          previous?.target === null ? previous.plan : undefined,
+        )
+      : null;
+  const locked =
+    stage === "generating" || stage === "applying" || stage === "saving";
   function disconnect() {
     attempt.current++;
     stopWatching.current?.();
@@ -96,6 +119,10 @@ export function Builder({
     setSelection(undefined);
     setTheme(false);
     setName("");
+    setLastPrompt("");
+    setPrevious(undefined);
+    candidate.current = null;
+    refining.current = false;
     setMatched([]);
     setTool(undefined);
     setGroup(false);
@@ -111,20 +138,21 @@ export function Builder({
   async function start(edit?: Tool, wholeSite = false) {
     reset();
     const token = attempt.current;
+    if (!wholeSite || edit) autoRequest.current = "";
     setStage("connecting");
     try {
       const [tab] = await browser.tabs.query({
         active: true,
         currentWindow: true,
       });
-      if (tab?.id === undefined) throw new Error();
+      if (tab?.id === undefined) throw new Error("No active tab.");
       const tabId = tab.id;
       const [result] = await browser.scripting.executeScript({
         target: { tabId },
         files: ["/page.js"],
       });
       if (token !== attempt.current) return;
-      if (!result?.documentId) throw new Error();
+      if (!result?.documentId) throw new Error("No document ID.");
       const p = browser.tabs.connect(tabId, {
         name: channel,
         documentId: result.documentId,
@@ -166,6 +194,7 @@ export function Builder({
               setStage("selected");
             } else if (wholeSite) {
               setTheme(true);
+              setRequest(autoRequest.current);
               setStage("selected");
             } else {
               setStage("picking");
@@ -179,22 +208,35 @@ export function Builder({
           case "cancelled":
             reset();
             break;
-          case "preview":
+          case "preview": {
+            const draft = candidate.current;
+            if (!draft) return;
+            candidate.current = null;
+            setPrevious(draft.previous);
+            setTool(draft.next);
+            setName((name) => name.trim() || draft.next.plan.name);
+            setLastPrompt(draft.prompt);
+            setRequest("");
             setCount(event.count);
             setMatched(event.matched ?? []);
             setStage("preview");
             break;
+          }
           case "error":
             setError(event.message);
-            setStage("selected");
+            setStage(candidate.current?.refining ? "preview" : "selected");
+            candidate.current = null;
             break;
         }
       });
-    } catch {
+    } catch (failure) {
       if (token === attempt.current) {
         reset();
+        const message = (failure as Error).message;
         setError(
-          "Open a normal web page and click the Cotools toolbar icon on that tab to allow selection.",
+          /cannot access|permission|restricted/i.test(message)
+            ? "Click the Cotools icon on the page you want to change, then try again. Chrome settings and other protected pages cannot be edited."
+            : "Could not connect to this tab. Refresh the page and try again.",
         );
       }
     }
@@ -203,15 +245,21 @@ export function Builder({
     if (initial !== "list") void start(undefined, initial === "theme");
     return disconnect;
   }, []);
-  function showPreview(next: Tool) {
-    setName(name.trim() || next.plan.name);
-    setTool(next);
+  useEffect(() => {
+    if (stage === "selected" && theme && request && autoRequest.current) {
+      autoRequest.current = "";
+      void build();
+    }
+  }, [stage, theme, request]);
+  function showPreview(next: Tool, prompt = "") {
+    candidate.current = { next, prompt, previous: tool, refining: preview };
+    setStage("applying");
     setError("");
     post({ kind: "preview", tool: next });
-    setRequest("");
   }
   async function build() {
     if (target === undefined || !request.trim() || locked) return;
+    refining.current = preview;
     setStage("generating");
     setError("");
     const abort = new AbortController();
@@ -231,11 +279,11 @@ export function Builder({
         id: tool?.id ?? crypto.randomUUID(),
         version: tool?.version,
       };
-      showPreview(next);
+      showPreview(next, request.trim());
     } catch (e) {
       if (abort.signal.aborted) return;
       setError((e as Error).message);
-      setStage("selected");
+      setStage(preview ? "preview" : "selected");
     }
   }
   async function save() {
@@ -270,7 +318,7 @@ export function Builder({
         >
           <ArrowLeft />
         </button>
-        My Apps
+        {preview ? "Live preview" : stage === "idle" ? "My Apps" : "Build"}
       </header>
       <main className="builder">
         {notice && (
@@ -281,9 +329,39 @@ export function Builder({
         )}
         {error && <div role="alert">{error}</div>}
         {stage === "idle" ? (
-          <Library start={start} />
+          <>
+            {autoRequest.current && error && (
+              <button onClick={() => start(undefined, true)}>
+                Retry preview
+              </button>
+            )}
+            <Library start={start} />
+          </>
         ) : stage === "connecting" ? (
           <p>Connecting to this page…</p>
+        ) : stage === "generating" || stage === "applying" ? (
+          <>
+            <small>{origin}</small>
+            {request.trim() && (
+              <div className="requestBubble">{request.trim()}</div>
+            )}
+            <div role="status" className="progress">
+              <LoaderCircle size={17} />
+              {stage === "generating"
+                ? "Preparing your preview…"
+                : "Applying changes…"}
+            </div>
+            {stage === "generating" && (
+              <button
+                onClick={() => {
+                  pending.current?.abort();
+                  setStage(refining.current ? "preview" : "selected");
+                }}
+              >
+                Stop generating
+              </button>
+            )}
+          </>
         ) : stage === "picking" ? (
           <>
             <ScanLine size={38} />
@@ -298,38 +376,28 @@ export function Builder({
           target !== undefined && (
             <>
               <small>{origin}</small>
+              {lastPrompt && preview && (
+                <div className="requestBubble">{lastPrompt}</div>
+              )}
               <h2>
                 {preview
-                  ? "Review your app"
+                  ? "Changes on this page"
                   : (tool?.plan.name ??
                     (theme
                       ? "Design a site theme"
                       : "Customize your selection"))}
               </h2>
-              {preview && (
-                <label>
-                  App name
-                  <input
-                    aria-label="App name"
-                    maxLength={60}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </label>
-              )}
+
               {target === null ? (
-                <div className="themeLabel">
-                  <Palette size={16} />
-                  {preview
-                    ? count +
-                      (count === 1
-                        ? " matching component"
-                        : " matching components")
-                    : "Whole site"}
-                </div>
+                preview ? null : (
+                  <div className="themeLabel">
+                    <Palette size={16} />
+                    Whole site
+                  </div>
+                )
               ) : (
                 <div className="target">
-                  <code>&lt;{target.tag}&gt;</code>
+                  <span>Selection</span>
                   {selection?.similar && !preview ? (
                     <select
                       aria-label="Apply to"
@@ -347,59 +415,43 @@ export function Builder({
                   )}
                 </div>
               )}
-              {tool?.target === null ? (
-                <details className="rulesDetail" key={stage}>
-                  <summary>
-                    Review {tool.plan.rules.length} style changes
-                    {preview && matched.length < tool.plan.rules.length
-                      ? " · " +
-                        (tool.plan.rules.length - matched.length) +
-                        " unmatched"
-                      : ""}
-                  </summary>
-                  <ul className="themeRules">
-                    {tool.plan.rules.map(({ component, style }) => (
-                      <li key={component}>
-                        <strong>{component}</strong>
-                        {preview && !matched.includes(component) && (
-                          <small>Not present on this page</small>
-                        )}
-                        <small>
-                          {Object.entries(style).map(([k, v]) => (
-                            <span key={k}>
-                              {typeof v === "string" && v.startsWith("#") && (
-                                <span
-                                  className="swatch"
-                                  style={{ backgroundColor: v }}
-                                />
-                              )}
-                              {k} {v}
-                              {typeof v === "number" ? "px" : ""}{" "}
-                            </span>
-                          ))}
-                        </small>
-                      </li>
+              {summary && (
+                <section aria-label="Change summary" className="summary">
+                  <ul>
+                    {summary.lines.map((line) => (
+                      <li key={line}>{line}</li>
                     ))}
                   </ul>
-                </details>
-              ) : (
-                tool && (
-                  <ul className="actions">
-                    {tool.plan.actions.map((a) => (
-                      <li key={a.kind}>{describe(a)}</li>
-                    ))}
-                  </ul>
-                )
+                  {summary.missing && (
+                    <small>Not found on this page — {summary.missing}.</small>
+                  )}
+                </section>
               )}
-              {preview || stage === "saving" ? (
+              {tool?.target && (
+                <ul className="actions">
+                  {tool.plan.actions.map((a) => (
+                    <li key={a.kind}>{describe(a)}</li>
+                  ))}
+                </ul>
+              )}
+              {preview ? (
                 <>
-                  <p>
-                    Save to run this app automatically on {origin}, even with
-                    the panel closed.{" "}
+                  <label>
+                    App name
+                    <input
+                      aria-label="App name"
+                      maxLength={60}
+                      value={name}
+                      disabled={locked}
+                      onChange={(e) => setName(e.target.value)}
+                    />
+                  </label>
+                  <small>
+                    Save to run automatically on future visits.{" "}
                     {tool?.target &&
                       tool.plan.actions.some((a) => a.kind === "dismiss") &&
                       "Dismissals made during preview are temporary."}
-                  </p>
+                  </small>
                   <button
                     className="primary"
                     disabled={locked || !name.trim()}
@@ -408,6 +460,36 @@ export function Builder({
                     <Check />
                     Save on this site
                   </button>
+                  <form
+                    className="refine"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void build();
+                    }}
+                  >
+                    <textarea
+                      aria-label="Refine preview"
+                      placeholder="What else should change?"
+                      disabled={locked}
+                      rows={2}
+                      maxLength={3000}
+                      value={request}
+                      onChange={(e) => setRequest(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === "Enter" &&
+                          !e.shiftKey &&
+                          !e.nativeEvent.isComposing
+                        ) {
+                          e.preventDefault();
+                          void build();
+                        }
+                      }}
+                    />
+                    <button disabled={!request.trim() || locked} type="submit">
+                      Update preview
+                    </button>
+                  </form>
                   <button
                     disabled={locked}
                     onClick={() => {
@@ -427,6 +509,16 @@ export function Builder({
                   </label>
                   <textarea
                     id="change"
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === "Enter" &&
+                        !e.shiftKey &&
+                        !e.nativeEvent.isComposing
+                      ) {
+                        e.preventDefault();
+                        void build();
+                      }
+                    }}
                     rows={4}
                     autoFocus
                     maxLength={3000}
@@ -444,25 +536,13 @@ export function Builder({
                       ? "Describe the layout, fonts, colors and components you want to change together."
                       : "Change colors, size or weight, add badges, hide items or make them dismissible."}
                   </p>
-                  {locked ? (
-                    <button
-                      onClick={() => {
-                        pending.current?.abort();
-                        setStage("selected");
-                      }}
-                    >
-                      <LoaderCircle />
-                      Stop generating
-                    </button>
-                  ) : (
-                    <button
-                      className="primary"
-                      disabled={!request.trim()}
-                      onClick={build}
-                    >
-                      Generate preview
-                    </button>
-                  )}
+                  <button
+                    className="primary"
+                    disabled={!request.trim()}
+                    onClick={build}
+                  >
+                    Generate preview
+                  </button>
                   {theme && !tool && !locked && origin === "https://x.com" && (
                     <button
                       className="secondary"
@@ -486,7 +566,10 @@ export function Builder({
                   </small>
                 </>
               )}
-              <button disabled={stage === "saving"} onClick={reset}>
+              <button
+                disabled={stage === "saving"}
+                onClick={initialRequest ? close : reset}
+              >
                 Discard changes
               </button>
             </>

@@ -68,6 +68,14 @@ try {
   );
   if (process.env.COTOOLS_SCREENSHOT)
     await page.screenshot({ path: process.env.COTOOLS_SCREENSHOT });
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  assert.equal(
+    await page.evaluate(
+      async () =>
+        (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick,
+    ),
+    false,
+  );
   await send("Hi");
   await page.getByText("Hello 🌊", { exact: true }).waitFor();
   await done();

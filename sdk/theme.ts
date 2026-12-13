@@ -8,7 +8,7 @@ export const components = {
   sidebar: 'aside, [role="complementary"], [data-testid="sidebarColumn"]',
   main: 'main, [role="main"]',
   timeline:
-    '[data-testid="primaryColumn"], [role="feed"], [aria-label^="Timeline"], main > section',
+    '[data-testid="primaryColumn"], [role="feed"], [aria-label^="Timeline"], main > section, main:has([role="tablist"]):has(article)',
   posts: 'article, [role="article"], [data-testid="tweet"]',
   headings: 'h1,h2,h3,h4,[role="heading"]',
   links: 'a[href], [role="link"]',
@@ -16,10 +16,10 @@ export const components = {
   images: "article img, main figure img",
   inputs: 'input,textarea,[contenteditable="true"]',
   footer: 'footer,[role="contentinfo"]',
-  logo: 'header h1 a[href="/home"],[role="banner"] h1 a[href="/home"],header a[aria-label="X"],header a[rel="home"]',
+  logo: 'a[href="/home"][aria-label="X"],header h1 a[href="/home"],[role="banner"] h1 a[href="/home"],header a[aria-label="X"],header a[rel="home"]',
   grok: 'a[href^="/i/grok"],[data-testid="AppTabBar_Grok_Link"],[data-testid="GrokDrawer"],[data-testid="GrokDrawerHeader"],[data-testid="GrokActions"]',
   premium:
-    'a[href^="/i/premium"],a[href^="/i/verified-choose"],[data-testid="premium-signup-tab"],aside:has(a[href^="/i/premium"]),[data-testid="sidebarColumn"] section:has(a[href^="/i/verified-choose"])',
+    'a[href^="/i/premium"],a[href^="/i/verified-choose"],[data-testid="premium-signup-tab"],:is(aside,[data-testid="sidebarColumn"]) section:has(a[href^="/i/premium"],a[href^="/i/verified-choose"])',
 } as const;
 export type Component = keyof typeof components;
 export const fonts = {

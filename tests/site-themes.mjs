@@ -8,9 +8,11 @@ async function timeline(context) {
     route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><body>
-    <header role="banner"><h1><a href="/home" aria-label="X"><svg width="25" height="25"></svg></a></h1>
-    <nav><a href="/i/grok">Grok</a><a href="/i/premium_sign_up">Premium</a></nav></header>
-    <main><div data-testid="primaryColumn"><article class="private-class">SECRET_POST</article></div></main>
+    <style>header::before{content:"";background-color:white}</style>
+    <div><a href="/home" aria-label="X"><svg width="25" height="25"></svg></a>
+    <nav><a href="/i/grok">Grok</a><a href="/i/premium_sign_up">Premium</a></nav></div>
+    <main><div><header><div role="tablist"><button role="tab"><span>Following</span></button></div></header><article class="private-class">SECRET_POST</article></div></main>
+    <aside><section><a href="/i/premium_sign_up">Subscribe</a></section><section>Trends</section></aside>
     <button id="post" onclick="this.textContent='Posted'">Post</button>
     <footer>Footer</footer></body>`,
     }),
@@ -42,8 +44,70 @@ export async function siteThemes(context, panel, restart, connect) {
     await panel.getByText(/Saved on x.com/).waitFor();
   }
   try {
+    await panel.getByTitle("Back to chat").click();
+    await button("Build").click();
+    const input = panel.getByLabel("Message", { exact: true });
+    await input.fill("Give Twitter a retro theme with a bird icon");
+    await input.press("Enter");
+    await color(blue);
+    await panel.getByLabel("Change summary").waitFor();
+    assert.match(
+      await panel.getByLabel("Change summary").innerText(),
+      /bird icon/,
+    );
+    assert.doesNotMatch(
+      await panel.locator("body").innerText(),
+      /background-color|\{"|font-family|<style>/,
+    );
+    await panel.getByLabel("Refine preview").fill("Wait for cancellation");
+    await button("Update preview").click();
+    await button("Stop generating").waitFor();
+    await color(blue);
+    await button("Stop generating").click();
+    await color(blue);
+    await panel.getByLabel("Refine preview").fill("Only style inputs");
+    await button("Update preview").click();
+    await panel.getByText(/No matching components/).waitFor();
+    await color(blue);
+    assert.equal(
+      await panel.getByLabel("App name").inputValue(),
+      "Twitter Retro",
+    );
+    await panel.getByLabel("Refine preview").fill("Make the header darker");
+    await button("Update preview").click();
+    await color(dark);
+    assert.equal(
+      await site
+        .locator("header span")
+        .evaluate((el) => getComputedStyle(el).color),
+      "rgb(255, 255, 255)",
+    );
+    assert.equal(
+      await panel.getByLabel("Change summary").innerText(),
+      "Updated colors for header.",
+    );
+    await button("Discard changes").click();
+    await color(original);
+    assert.equal(await panel.getByRole("log").count(), 0);
     await button("Design a site theme").click();
     await button("Preview Twitter Retro").click();
+    await color(blue);
+    assert.equal(
+      await site
+        .locator("header")
+        .evaluate((el) => getComputedStyle(el, "::before").backgroundColor),
+      blue,
+    );
+    assert.equal(
+      await site
+        .locator("main")
+        .evaluate((el) => getComputedStyle(el).maxWidth),
+      "640px",
+    );
+    assert.equal(await site.locator("aside section:visible").count(), 1);
+    assert.equal(await site.getByText("Trends").isVisible(), true);
+    assert.equal(await site.locator("a[aria-label=X] svg:visible").count(), 0);
+    assert.equal(await panel.getByText(/Not found on this page/).count(), 0);
     await color(blue);
     await button("Discard changes").click();
     await color(original);
@@ -57,16 +121,16 @@ export async function siteThemes(context, panel, restart, connect) {
       "Twitter Retro",
     );
     assert.equal(await site.locator("nav a:visible").count(), 0);
-    assert.equal(await site.locator("header svg:visible").count(), 0);
+    assert.equal(await site.locator("a[aria-label=X] svg:visible").count(), 0);
     assert.match(
       await site
-        .locator("h1 a")
+        .locator("a[aria-label=X]")
         .evaluate((el) => getComputedStyle(el, "::before").clipPath),
       /polygon/,
     );
     assert.equal(
       await site
-        .locator("button")
+        .locator("#post")
         .evaluate((el) => getComputedStyle(el).borderRadius),
       "20px",
     );
@@ -84,7 +148,7 @@ export async function siteThemes(context, panel, restart, connect) {
     await color(blue);
     await site.evaluate(() => {
       history.pushState({}, "", "/profile");
-      document.querySelector("main").innerHTML =
+      document.querySelector("article").outerHTML =
         '<div role="feed"><article>New post</article></div>';
       history.back();
     });
@@ -134,7 +198,7 @@ export async function siteThemes(context, panel, restart, connect) {
     await toggle.click();
     await color(original);
     await site.locator("footer").waitFor({ state: "hidden" });
-    assert.equal(await site.locator("header svg:visible").count(), 1);
+    assert.equal(await site.locator("a[aria-label=X] svg:visible").count(), 1);
     await site.reload();
     await site.locator("footer").waitFor({ state: "hidden" });
     await color(original);

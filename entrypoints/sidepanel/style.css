@@ -516,31 +516,73 @@ button.primary:hover,
   font-weight: 450;
   margin-top: 5px;
 }
-.builder .themeRules {
-  list-style: none;
-  padding: 0;
-}
-.themeRules li {
-  border-top: 1px solid var(--line);
-  padding: 7px 0;
-}
-.themeRules strong {
-  text-transform: capitalize;
-  font-size: 13px;
-}
-.themeRules small > span {
-  display: inline-block;
-  margin-right: 7px;
-}
 
-.rulesDetail summary {
-  cursor: pointer;
-  color: var(--ink);
-  font-weight: 600;
-  padding: 9px 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+.modes {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 9px 2px;
 }
-.rulesDetail[open] summary {
-  border-bottom: 0;
+.modes button {
+  padding: 5px 12px;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.modes button[aria-pressed="true"] {
+  color: var(--primary);
+  background: var(--wash);
+}
+.requestBubble {
+  align-self: flex-end;
+  max-width: 92%;
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 110px;
+  border-radius: 14px 14px 3px 14px;
+  background: var(--wash);
+  padding: 9px 13px;
+}
+.summary li + li {
+  margin-top: 5px;
+}
+.summary small {
+  margin-top: 8px;
+}
+.refine {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: white;
+  padding: 2px 5px 5px;
+}
+.refine:focus-within {
+  border-color: var(--primary);
+}
+.builder .refine textarea {
+  padding: 8px;
+  min-height: 44px;
+  border: 0;
+}
+.refine button {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--primary);
+  font-weight: 600;
+}
+.progress {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  color: var(--primary);
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .progress svg {
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
 }

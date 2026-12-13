@@ -30,7 +30,10 @@ else if (args[0] === "login") {
   ]) {
     assert.equal(args[args.indexOf(tool) - 1], "--disable");
   }
-  const prompt = await text(process.stdin);
+  const prompt = (await text(process.stdin)).replace(
+    /^Answer briefly[^\n]*\n\n/,
+    "",
+  );
   assert(!args.includes(prompt));
   const resume = args.indexOf("resume");
   const thread_id = resume < 0 ? randomUUID() : args[resume + 1];

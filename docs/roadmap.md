@@ -2,7 +2,7 @@
 
 Create a browser app by describing what you want to change, preview it on the site, and approve it once. Chrome runs the saved app locally on future visits. Claude Code or Codex can generate and edit apps. The bundled Twitter Retro preview also works offline.
 
-All four phases are implemented. The browser suite exercises Twitter Retro on a local fixture with simulated provider replies. Visual acceptance on the current signed-in X interface remains unverified.
+All four phases are implemented. The browser suite exercises Twitter Retro on a local fixture with simulated provider replies. The signed-in Chrome check covered the toolbar grant, generated and bundled previews, a follow-up edit, scrolling and discarding changes. Saving, offline restart and rollback are covered in the isolated browser suite.
 
 ## Phase 1 — Connect Chrome to Claude Code
 

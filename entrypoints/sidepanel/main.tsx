@@ -27,10 +27,14 @@ import { initial, reducer, type State } from "./state";
 import "@fontsource-variable/dm-sans/index.css";
 import "./style.css";
 
+const askInstruction =
+  "Answer briefly in plain language in the user's language. Do not output source code, markup or CSS. For requests to modify the current page, direct the user to Build mode.\n\n";
 function App({ saved }: { saved: State }) {
   const [builder, setBuilder] = useState<"pick" | "list" | "theme" | null>(
     null,
   );
+  const [mode, setMode] = useState<"build" | "ask">(saved.mode ?? "build");
+  const [buildPrompt, setBuildPrompt] = useState("");
   const [state, dispatch] = useReducer(reducer, saved);
   const [draft, setDraft] = useState("");
   const [history, setHistory] = useState(false);
@@ -86,12 +90,12 @@ function App({ saved }: { saved: State }) {
     if (busy && savedTurn.current === turn) return;
     savedTurn.current = turn;
     void browser.storage.local
-      .set({ provider, chats, active: active ?? null })
+      .set({ mode, provider, chats, active: active ?? null })
       .then(
         () => setStorageError(false),
         () => setStorageError(true),
       );
-  }, [chats, active, busy, provider]);
+  }, [chats, active, busy, provider, mode]);
   useEffect(() => {
     if (follow.current && log.current)
       log.current.scrollTop = log.current.scrollHeight;
@@ -101,6 +105,7 @@ function App({ saved }: { saved: State }) {
   }, [busy, history, active]);
   function select(id?: string) {
     follow.current = true;
+    if (id) setMode("ask");
     dispatch({ type: "select", id });
     setDraft("");
     setHistory(false);
@@ -108,11 +113,18 @@ function App({ saved }: { saved: State }) {
   function send() {
     const prompt = draft.trim();
     if (!prompt || busy || !ready || !port.current) return;
+    if (mode === "build") {
+      if (prompt.length > 3000) return;
+      setBuildPrompt(prompt);
+      setBuilder("theme");
+      setDraft("");
+      return;
+    }
     try {
       port.current.postMessage({
         type: "send",
         provider,
-        prompt,
+        prompt: askInstruction + prompt,
         sessionId: chat?.sessionId,
       } satisfies Request);
       follow.current = true;
@@ -134,7 +146,11 @@ function App({ saved }: { saved: State }) {
       <Builder
         provider={provider}
         initial={builder}
-        close={() => setBuilder(null)}
+        initialRequest={buildPrompt}
+        close={() => {
+          setBuilder(null);
+          setBuildPrompt("");
+        }}
       />
     );
   return (
@@ -196,7 +212,7 @@ function App({ saved }: { saved: State }) {
                 m.scrollHeight - m.scrollTop - m.clientHeight < 60;
             }}
           >
-            {chat ? (
+            {mode === "ask" && chat ? (
               <div role="log" aria-label="Conversation">
                 {chat.messages.map((m, i) => (
                   <article key={i} className={m.role}>
@@ -212,6 +228,12 @@ function App({ saved }: { saved: State }) {
                           <Markdown
                             skipHtml
                             components={{
+                              pre: () => (
+                                <em>
+                                  Code hidden. Switch to Build to preview a
+                                  change on this page.
+                                </em>
+                              ),
                               img: () => null,
                               a: ({ children }) => <span>{children}</span>,
                             }}
@@ -231,10 +253,13 @@ function App({ saved }: { saved: State }) {
             ) : (
               <section className="welcome">
                 <img src="/mark.svg" width="48" alt="" />
-                <h1>What should we build?</h1>
+                <h1>
+                  {mode === "build" ? "What should change?" : "Ask a question"}
+                </h1>
                 <p>
-                  Customize a site or change a single element. Preview your app
-                  before saving it.
+                  {mode === "build"
+                    ? "Describe the change below. You’ll see it on this page before you save it."
+                    : "Get a short explanation. Switch to Build to change the page."}
                 </p>
                 <button className="primary" onClick={() => setBuilder("theme")}>
                   <Palette />
@@ -265,13 +290,35 @@ function App({ saved }: { saved: State }) {
                 )}
               </div>
             )}
+            <div className="modes" role="group" aria-label="Message mode">
+              <button
+                disabled={busy}
+                aria-pressed={mode === "build"}
+                onClick={() => setMode("build")}
+              >
+                Build
+              </button>
+              <button
+                disabled={busy}
+                aria-pressed={mode === "ask"}
+                onClick={() => setMode("ask")}
+              >
+                Ask
+              </button>
+            </div>
             <div className="composer">
               <textarea
                 rows={2}
                 ref={input}
                 aria-label="Message"
-                placeholder={"Message " + providerName[provider] + "…"}
-                maxLength={maxPrompt}
+                placeholder={
+                  mode === "build"
+                    ? "Describe a change to this page…"
+                    : "Ask " + providerName[provider] + "…"
+                }
+                maxLength={
+                  mode === "build" ? 3000 : maxPrompt - askInstruction.length
+                }
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
@@ -317,8 +364,14 @@ function App({ saved }: { saved: State }) {
                 ) : (
                   <button
                     className="submit"
-                    title="Send message"
-                    disabled={!ready || !draft.trim()}
+                    title={
+                      mode === "build" ? "Preview on page" : "Send message"
+                    }
+                    disabled={
+                      !ready ||
+                      !draft.trim() ||
+                      (mode === "build" && draft.trim().length > 3000)
+                    }
                     onClick={send}
                   >
                     <ArrowUp />
@@ -333,7 +386,8 @@ function App({ saved }: { saved: State }) {
   );
 }
 async function mount() {
-  const { chats, active, provider } = await browser.storage.local.get([
+  const { chats, active, provider, mode } = await browser.storage.local.get([
+    "mode",
     "provider",
     "chats",
     "active",
@@ -342,6 +396,7 @@ async function mount() {
     <App
       saved={{
         ...initial,
+        mode: mode === "ask" ? "ask" : "build",
         provider:
           (Array.isArray(chats) && chats.some((c) => c.id === active)
             ? chats.find((c) => c.id === active)?.provider
