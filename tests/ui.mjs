@@ -58,16 +58,32 @@ await check('known sites get their own first prompt, and onboarding starts with 
 const chrome = await launch(path.join(root, 'build/chrome'));
 console.log('Welcome');
 const welcome = await chrome.open(`chrome-extension://${chrome.extensionId}/welcome.html`);
-await check('a missing connector offers a download and model settings without a pairing code', async () => {
+await check('a missing connector offers one setup command to paste, which also saves the installer', async () => {
   await welcome.until(`!!document.querySelector('[data-connect]')`);
   expect(await welcome.ev(`!!document.querySelector('[data-models]')`), 'missing model settings');
   await welcome.ev(`Object.defineProperty(navigator, 'platform', {value:'MacIntel'}); document.querySelector('[data-connect]').click()`);
-  await welcome.until(`!!document.querySelector('[data-retry]')`);
+  await welcome.until(`!!document.querySelector('[data-setup]')`);
   expect(await welcome.ev(`/^sh ~\\/Downloads\\/tansy-connect-[0-9a-f]{8}\\.sh$/.test(document.querySelector('.prompt').textContent)`), 'missing install command');
-  expect(await welcome.ev(`!!document.querySelector('[data-download]')`), 'missing download');
-  expect(await welcome.ev(`document.querySelector('[data-copy^="Help me"]')?.dataset.copy.includes(document.querySelector('#prompt').textContent)`), 'missing setup prompt');
-  expect(await welcome.ev(`document.body.innerText.includes('private copy')`), 'missing automatic Node setup');
+  const command = agent => welcome.ev(`document.querySelector('#card [data-variant=primary]').dataset.copy`).then(text => {
+    const [, prompt] = text.match(new RegExp(`^${agent} '([^']+)'$`)) || [];
+    expect(prompt, `not a ${agent} command: ${text.slice(0, 40)}`);
+    return prompt;
+  });
+  const file = await welcome.ev(`document.querySelector('#prompt').textContent.split('/').pop()`);
+  expect((await command('claude')).includes(file), 'the setup names another file');
+  await welcome.ev(`
+    window.saved = [];
+    HTMLAnchorElement.prototype.click = function () { saved.push(this.download); };
+    document.querySelector('#card [data-variant=primary]').click();
+    document.querySelector('[data-copy="#prompt"]').click();
+  `);
+  same(await welcome.ev('saved'), [file], 'saved installers:');
   await welcome.shot(path.join(shots, 'setup.png'));
+  await welcome.ev(`document.querySelector('[data-agent=codex]').click()`);
+  await welcome.until(`document.querySelector('#card [data-variant=primary]')?.dataset.copy.startsWith('codex ')`);
+  await command('codex');
+  await welcome.ev(`document.querySelector('[data-agent=claude]').click()`);
+  await welcome.until(`document.querySelector('#card [data-variant=primary]')?.dataset.copy.startsWith('claude ')`);
 });
 await check('switching agents ignores stale status and handles a signed-out CLI', async () => {
   // Hold a status response until the other CLI has already answered.
@@ -82,7 +98,11 @@ await check('switching agents ignores stale status and handles a signed-out CLI'
         }
       };
     };
-    document.querySelector('[data-retry]').click();
+    document.querySelector('[data-change]').click();
+    document.querySelector('[data-connect]').click();
+  `);
+  await welcome.until('!!replies.claude');
+  await welcome.ev(`
     document.querySelector('[data-agent=codex]').click();
     replies.codex(false);
   `);

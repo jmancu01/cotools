@@ -67,9 +67,13 @@ echo "Done. Go back to the Tansy tab."
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script));
   const sha256 = [...new Uint8Array(digest)].map(n => n.toString(16).padStart(2, '0')).join('');
   const name = `tansy-connect-${sha256.slice(0, 8)}.sh`;
-  const prompt = `Help me install the Tansy connector on this Mac. Verify that ~/Downloads/${name} has SHA-256 ${sha256}. If it is missing or the hash differs, stop and tell me. Otherwise run sh ~/Downloads/${name} as my user. It can download a private copy of Node.js if needed. Report the result and remind me to return to the Tansy tab to sign in.`;
+  // No quotes or apostrophes: setupCommand puts this inside a single-quoted shell argument.
+  const prompt = `Set up the Tansy connector on this Mac for me. I just saved its installer from the Tansy extension as ~/Downloads/${name}. If it is not there, look for a file with that name elsewhere in my home folder. Check that its SHA-256 is ${sha256}. If the file is missing or the hash differs, stop and tell me. Otherwise run it with sh, as my user, without sudo. It registers the connector in ~/Library/Application Support and may download a private copy of Node.js, so ask for permission to run outside your sandbox if you have one. If it fails, fix what it reports and run it again. When it finishes, tell me to go back to the Tansy tab in Chrome, which continues on its own.`;
   return { name, script, prompt };
 }
+
+// One line for Terminal: it opens the agent with the setup prompt. An agent that is already open can read it too.
+export const setupCommand = (agent, { prompt }) => `${agent} '${prompt}'`;
 
 export function saveInstaller({ name, script }) {
   const url = URL.createObjectURL(new Blob([script], { type: 'text/x-shellscript' }));

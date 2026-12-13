@@ -4,7 +4,7 @@ import { getSettings, saveSettings, APP } from './connect.js';
 import { AGENTS, accountOf, nativeStatus, signIn } from './ai.js';
 import { WELCOME } from './sites.js';
 import { HOST_VERSION } from './host-version.js';
-import { buildInstaller, saveInstaller } from './installer.js';
+import { buildInstaller, saveInstaller, setupCommand } from './installer.js';
 
 __ui.mount(document.body, { theme: { mode: 'dark' } });
 const $ = s => document.querySelector(s);
@@ -19,6 +19,7 @@ try {
 const button = (label, attr, variant = 'primary') => `<button type="button" data-ui="button" data-variant="${variant}" data-wide data-${attr}>${label}</button>`;
 const waiting = text => `<p data-ui="status" data-live role="status">${text}</p>`;
 const change = '<button type="button" data-ui="button" data-variant="ghost" data-size="small" data-change>Change model</button>';
+const INSTALL = { claude: 'https://code.claude.com/docs/en/setup', codex: 'https://developers.openai.com/codex/cli' };
 const modelNames = { anthropic: 'Anthropic API', openai: 'OpenAI API' };
 const GRID = '<rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8"/>';
 const KEY = '<circle cx="7.5" cy="16.5" r="4.5"/><path d="M10.7 13.3 20 4M17 7l3 3M14.3 9.7l2.3 2.3"/>';
@@ -37,7 +38,7 @@ function show(step, bold, rest, title, body) {
   $('#error').textContent = '';
 }
 
-let settings, agent, account, controller, timer, windowId, installer;
+let settings, agent, account, controller, timer, windowId, installer, savedInstaller;
 function reset() {
   controller?.abort();
   clearTimeout(timer);
@@ -108,18 +109,21 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
       return;
     }
     if (signal.aborted) return;
-    const message = outdated ? 'Your Tansy connector is out of date.'
-      : error?.offline ? `Tansy needs its connector to reach ${app}.` : `Couldn’t detect ${app} on this computer.`;
-    card(`<p role="status">${message}</p>
-      <ol data-ui="steps"><li>Install the ${app} command line tool if needed.</li><li>Download the connector to Downloads.</li><li>Paste the setup prompt into ${app} or run the command in Terminal.</li></ol>
-      ${button(outdated ? 'Download update' : 'Download connector', 'download')}
-      <button type="button" data-ui="button" data-wide data-copy="${esc(installer.prompt)}">Copy setup prompt for ${app}</button>
-      <div data-ui="row">
-        <pre data-ui="code" id="prompt" class="prompt" data-grow>sh ~/Downloads/${installer.name}</pre>
-        <button type="button" data-ui="button" data-icon="copy" data-square aria-label="Copy install command" data-copy="#prompt"></button>
-      </div>
-      <p class="muted">If needed, the installer downloads a private copy of Node.js for Tansy.</p>
-      ${button('Check again', 'retry', 'ghost')}`);
+    // The connector answered but found no CLI, so there is no agent to paste into yet.
+    const noAgent = !!error && !error.offline;
+    const tool = `<a href="${INSTALL[agent]}" target="_blank" rel="noreferrer">${app} command line tool</a>`;
+    const title = noAgent ? `Couldn’t find ${app}` : outdated ? 'Update the Tansy connector' : `Let ${app} set itself up`;
+    card(`<div><h2>${title}</h2><p>${noAgent ? `Install the ${tool}, then copy` : 'Copy'} the setup, paste it in Terminal and press Return. ${app} does the rest.</p></div>
+      <button type="button" data-ui="button" data-variant="primary" data-icon="copy" data-wide data-setup data-copy="${esc(setupCommand(agent, installer))}">Copy agent setup</button>
+      ${waiting(`Waiting for ${app}…`)}
+      <details data-ui="accordion"><summary>Set up without an agent</summary><div class="manual">
+        <p>Run this in Terminal. Copying it also saves the installer to Downloads.</p>
+        <div data-ui="row">
+          <pre data-ui="code" id="prompt" class="prompt" data-grow>sh ~/Downloads/${installer.name}</pre>
+          <button type="button" data-ui="button" data-icon="copy" data-square aria-label="Copy install command" data-setup data-copy="#prompt"></button>
+        </div>
+        ${noAgent ? '' : `<p>You need the ${tool} first.</p>`}
+      </div></details>`);
     waitForConnector(signal);
   }
 }
@@ -190,7 +194,6 @@ async function handleClick(button) {
   const data = button.dataset;
   if ('change' in data) return start();
   if ('connect' in data) return load(true);
-  if ('download' in data) return saveInstaller(installer);
   if ('continue' in data) return useAgent();
   if ('login' in data || 'retry' in data) return checkAgent(agent, { login: 'login' in data, selectedAccount: account });
   if ('settings' in data) return chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
@@ -211,7 +214,15 @@ $('#card').addEventListener('change', event => {
 });
 $('#card').addEventListener('click', event => {
   const button = event.target.closest('button');
-  if (!button || button.hasAttribute('data-copy')) return;
+  if (!button) return;
+  if (button.hasAttribute('data-copy')) {
+    // The copied text runs the installer, so save it with the same click. Once is enough: a repeat would add "(1)".
+    if ('setup' in button.dataset && savedInstaller !== installer.name) {
+      saveInstaller(installer);
+      savedInstaller = installer.name;
+    }
+    return;
+  }
   if (button.dataset.agent) {
     // A click may arrive before the design system mounts the radio group.
     if (button.dataset.agent !== agent) checkAgent(button.dataset.agent);
