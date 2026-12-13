@@ -158,12 +158,12 @@ async function checkScripts(signal, refresh = false) {
   if (!allowed) timer = setTimeout(() => checkScripts(signal), 1000);
 }
 
-async function load(force = false) {
+async function load(force = false, wanted) {
   const signal = reset();
   const saved = await getSettings();
   if (signal.aborted) return;
   settings = saved;
-  const selected = AGENTS[saved.provider] || 'claude';
+  const selected = wanted || AGENTS[saved.provider] || 'claude';
   if (!force && modelNames[saved.provider]) {
     const valid = saved.apiKey && (saved.provider === 'anthropic' || saved.apiModel || saved.model);
     if (valid) return checkScripts(signal, true);
@@ -228,5 +228,6 @@ chrome.windows.getCurrent().then(async window => {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.settings) load();
   });
-  await load(location.hash === '#connect');
+  const [connect, wanted] = location.hash.match(/^#connect(?:-(claude|codex))?$/) || [];
+  await load(!!connect, wanted);
 }).catch(error => { $('#error').textContent = error.message; });
