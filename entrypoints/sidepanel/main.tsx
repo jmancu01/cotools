@@ -1,72 +1,70 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { providerName } from "./generate";
-import { Builder } from "./Builder";
 import { createRoot } from "react-dom/client";
-import Markdown from "react-markdown";
-import {
-  ArrowUp,
-  CornerUpLeft,
-  History,
-  SquarePen,
-  Square,
-  Trash2,
-  X,
-  Terminal,
-  MousePointer2,
-  Palette,
-  LayoutGrid,
-} from "lucide-react";
 import {
   hostName,
-  maxPrompt,
+  type Event,
   type Provider,
   type Request,
-  type Event,
 } from "../../shared/protocol";
-import { initial, reducer, type State } from "./state";
+import {
+  listApps,
+  syncScripts,
+  userScriptsAvailable,
+  type App,
+} from "../../shared/apps";
+import { initial, normalize, reducer, type State } from "./state";
+import { runTool } from "./tools";
+import { contextBlock, systemPrompt } from "./prompt";
+import { ChatView, HistoryView } from "./Chat";
+import { AppView, AppsView } from "./Apps";
 import "@fontsource-variable/dm-sans/index.css";
 import "./style.css";
 
-const askInstruction =
-  "Answer briefly in plain language in the user's language. Do not output source code, markup or CSS. For requests to modify the current page, direct the user to Build mode.\n\n";
-function App({ saved }: { saved: State }) {
-  const [builder, setBuilder] = useState<"pick" | "list" | "theme" | null>(
-    null,
-  );
-  const [mode, setMode] = useState<"build" | "ask">(saved.mode ?? "build");
-  const [buildPrompt, setBuildPrompt] = useState("");
+type View =
+  | { screen: "chat" }
+  | { screen: "history" }
+  | { screen: "apps" }
+  | { screen: "app"; id: string };
+
+function Root({ saved, windowId }: { saved: State; windowId: number }) {
   const [state, dispatch] = useReducer(reducer, saved);
-  const [draft, setDraft] = useState("");
-  const [history, setHistory] = useState(false);
+  const [view, setView] = useState<View>({ screen: "chat" });
+  const [apps, setApps] = useState<App[]>([]);
+  const [scripts, setScripts] = useState(userScriptsAvailable);
   const [storageError, setStorageError] = useState(false);
   const port = useRef<ReturnType<typeof browser.runtime.connectNative> | null>(
     null,
   );
-  const input = useRef<HTMLTextAreaElement>(null);
-  const log = useRef<HTMLElement>(null);
-  const follow = useRef(true);
-  const savedTurn = useRef<string | undefined>(undefined);
-  const { provider, chats, active, status, busy, error } = state;
-  const chat = chats.find((c) => c.id === active);
-  const ready = status === "ready";
+  const current = useRef(state);
+  current.current = state;
+  const appsRef = useRef(apps);
+  appsRef.current = apps;
 
+  function post(request: Request) {
+    port.current?.postMessage(request);
+  }
   function connect() {
     port.current?.disconnect();
     dispatch({ type: "connecting" });
     try {
       const p = browser.runtime.connectNative(hostName);
       port.current = p;
-      p.onMessage.addListener((event: Event) => {
+      p.onMessage.addListener(async (event: Event) => {
         if (port.current !== p) return;
-        if (
-          event.type === "status" &&
-          (event.provider ?? "claude") !== provider
-        )
-          dispatch({
-            type: "error",
-            message: "Update the bridge with npm run setup.",
-          });
-        else dispatch(event);
+        if (event.type !== "tool") return dispatch(event);
+        const reply = await runTool(event.name, event.input, {
+          windowId,
+          onSaved: (app) => {
+            const running = current.current.running;
+            if (running) dispatch({ type: "link", id: running, appId: app.id });
+          },
+        });
+        if (port.current === p)
+          p.postMessage({
+            type: "toolResult",
+            id: event.id,
+            ...reply,
+          } satisfies Request);
       });
       p.onDisconnect.addListener(() => {
         void browser.runtime.lastError;
@@ -75,7 +73,10 @@ function App({ saved }: { saved: State }) {
           dispatch({ type: "offline" });
         }
       });
-      p.postMessage({ type: "status", provider } satisfies Request);
+      p.postMessage({
+        type: "status",
+        provider: current.current.provider,
+      } satisfies Request);
     } catch {
       dispatch({ type: "offline" });
     }
@@ -83,328 +84,171 @@ function App({ saved }: { saved: State }) {
   useEffect(() => {
     connect();
     return () => port.current?.disconnect();
-  }, [provider]);
+  }, []);
   useEffect(() => {
-    // Save the session even when the first delta arrives in the same React render.
-    const turn = busy ? active + "/" + chat?.sessionId : undefined;
-    if (busy && savedTurn.current === turn) return;
-    savedTurn.current = turn;
-    void browser.storage.local
-      .set({ mode, provider, chats, active: active ?? null })
-      .then(
-        () => setStorageError(false),
-        () => setStorageError(true),
-      );
-  }, [chats, active, busy, provider, mode]);
+    if (port.current) post({ type: "status", provider: state.provider });
+  }, [state.provider]);
+
+  // Batch saves while a reply streams. Save at once when it ends.
   useEffect(() => {
-    if (follow.current && log.current)
-      log.current.scrollTop = log.current.scrollHeight;
-  }, [chat, busy, history]);
+    const save = () =>
+      void browser.storage.local
+        .set({ chats: state.chats, provider: state.provider })
+        .then(
+          () => setStorageError(false),
+          () => setStorageError(true),
+        );
+    if (!state.running) return save();
+    const timer = setTimeout(save, 300);
+    return () => clearTimeout(timer);
+  }, [state.chats, state.provider, state.running]);
+
   useEffect(() => {
-    if (!busy && !history) input.current?.focus();
-  }, [busy, history, active]);
-  function select(id?: string) {
-    follow.current = true;
-    if (id) setMode("ask");
-    dispatch({ type: "select", id });
-    setDraft("");
-    setHistory(false);
-  }
-  function send() {
-    const prompt = draft.trim();
-    if (!prompt || busy || !ready || !port.current) return;
-    if (mode === "build") {
-      if (prompt.length > 3000) return;
-      setBuildPrompt(prompt);
-      setBuilder("theme");
-      setDraft("");
+    const load = () => void listApps().then(setApps);
+    load();
+    const changed = (changes: Record<string, unknown>, area: string) => {
+      if (area === "local" && "apps" in changes) load();
+    };
+    browser.storage.onChanged.addListener(changed);
+    return () => browser.storage.onChanged.removeListener(changed);
+  }, []);
+
+  // The user turns on "Allow User Scripts" in another tab.
+  useEffect(() => {
+    if (scripts) {
+      void syncScripts().catch(() => {});
       return;
     }
+    const timer = setInterval(() => {
+      if (userScriptsAvailable()) setScripts(true);
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [scripts]);
+
+  const sending = useRef(false);
+  async function send(text: string) {
+    const s = current.current;
+    if (s.running || !port.current || sending.current) return false;
+    sending.current = true;
     try {
-      port.current.postMessage({
-        type: "send",
-        provider,
-        prompt: askInstruction + prompt,
-        sessionId: chat?.sessionId,
-      } satisfies Request);
-      follow.current = true;
-      dispatch({ type: "start", id: active ?? crypto.randomUUID(), prompt });
-      setDraft("");
-    } catch {
-      dispatch({ type: "offline" });
+      return await start(s, text);
+    } finally {
+      sending.current = false;
     }
   }
-  function stop() {
-    try {
-      port.current?.postMessage({ type: "cancel" } satisfies Request);
-    } catch {
-      dispatch({ type: "offline" });
-    }
-  }
-  if (builder)
-    return (
-      <Builder
-        provider={provider}
-        initial={builder}
-        initialRequest={buildPrompt}
-        close={() => {
-          setBuilder(null);
-          setBuildPrompt("");
-        }}
-      />
+  async function start(s: State, text: string) {
+    const chat = s.chats.find((c) => c.id === s.active);
+    const app = appsRef.current.find(
+      (a) => a.id === (chat?.appId ?? s.draftApp),
     );
-  return (
-    <>
-      <header>
-        <img src="/mark.svg" width="26" alt="" />
-        Cotools
-        <div className="spacer" />
-        <button
-          title="Page tools"
-          aria-label="My Apps"
-          className="myApps"
-          disabled={busy}
-          onClick={() => setBuilder("list")}
-        >
-          <LayoutGrid /> <span>My Apps</span>
-        </button>
-        <button
-          title={history ? "Close history" : "Chat history"}
-          disabled={busy}
-          onClick={() => setHistory(!history)}
-        >
-          {history ? <X /> : <History />}
-        </button>
-        <button title="New chat" disabled={busy} onClick={() => select()}>
-          <SquarePen />
-        </button>
-      </header>
-      {history ? (
-        <main className="history">
-          <h2>Recent chats</h2>
-          <p>
-            {chats.length
-              ? "Removing a chat here keeps its local CLI session."
-              : "Your last 10 chats will appear here."}
-          </p>
-          {chats.map((c) => (
-            <div className="row" key={c.id}>
-              <button className="title" onClick={() => select(c.id)}>
-                <span>{c.messages[0]?.text}</span>
-                <small>{providerName[c.provider ?? "claude"]}</small>
-              </button>
-              <button
-                title="Remove from history"
-                onClick={() => dispatch({ type: "remove", id: c.id })}
-              >
-                <Trash2 />
-              </button>
-            </div>
-          ))}
-        </main>
-      ) : (
-        <>
-          <main
-            ref={log}
-            onScroll={(e) => {
-              const m = e.currentTarget;
-              follow.current =
-                m.scrollHeight - m.scrollTop - m.clientHeight < 60;
-            }}
-          >
-            {mode === "ask" && chat ? (
-              <div role="log" aria-label="Conversation">
-                {chat.messages.map((m, i) => (
-                  <article key={i} className={m.role}>
-                    {m.role === "user" ? (
-                      m.text
-                    ) : (
-                      <>
-                        <strong className="author">
-                          <Terminal size={15} />
-                          {providerName[provider]}
-                        </strong>
-                        {m.text ? (
-                          <Markdown
-                            skipHtml
-                            components={{
-                              pre: () => (
-                                <em>
-                                  Code hidden. Switch to Build to preview a
-                                  change on this page.
-                                </em>
-                              ),
-                              img: () => null,
-                              a: ({ children }) => <span>{children}</span>,
-                            }}
-                          >
-                            {m.text}
-                          </Markdown>
-                        ) : busy && i === chat.messages.length - 1 ? (
-                          <span className="thinking">Thinking…</span>
-                        ) : (
-                          <em>Response interrupted</em>
-                        )}
-                      </>
-                    )}
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <section className="welcome">
-                <img src="/mark.svg" width="48" alt="" />
-                <h1>
-                  {mode === "build" ? "What should change?" : "Ask a question"}
-                </h1>
-                <p>
-                  {mode === "build"
-                    ? "Describe the change below. You’ll see it on this page before you save it."
-                    : "Get a short explanation. Switch to Build to change the page."}
-                </p>
-                <button className="primary" onClick={() => setBuilder("theme")}>
-                  <Palette />
-                  Design a site theme
-                </button>
-                <button onClick={() => setBuilder("pick")}>
-                  <MousePointer2 />
-                  Select an element
-                  <CornerUpLeft className="hint" />
-                </button>
-                <button onClick={() => setBuilder("list")}>
-                  <LayoutGrid />
-                  My Apps
-                  <CornerUpLeft className="hint" />
-                </button>
-              </section>
-            )}
-          </main>
-          <footer>
-            {storageError && (
-              <div role="alert">Chrome could not save this conversation.</div>
-            )}
-            {error && (
-              <div role="alert">
-                {error}
-                {status === "offline" && (
-                  <button onClick={connect}>Reconnect</button>
-                )}
-              </div>
-            )}
-            <div className="modes" role="group" aria-label="Message mode">
-              <button
-                disabled={busy}
-                aria-pressed={mode === "build"}
-                onClick={() => setMode("build")}
-              >
-                Build
-              </button>
-              <button
-                disabled={busy}
-                aria-pressed={mode === "ask"}
-                onClick={() => setMode("ask")}
-              >
-                Ask
-              </button>
-            </div>
-            <div className="composer">
-              <textarea
-                rows={2}
-                ref={input}
-                aria-label="Message"
-                placeholder={
-                  mode === "build"
-                    ? "Describe a change to this page…"
-                    : "Ask " + providerName[provider] + "…"
-                }
-                maxLength={
-                  mode === "build" ? 3000 : maxPrompt - askInstruction.length
-                }
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === "Enter" &&
-                    !e.shiftKey &&
-                    !e.nativeEvent.isComposing
-                  ) {
-                    e.preventDefault();
-                    send();
-                  }
-                }}
-              />
-              <div className="controls">
-                <span className={status} title={state.version} role="status">
-                  <i />
-                  <select
-                    aria-label="AI provider"
-                    value={provider}
-                    disabled={busy}
-                    onChange={(e) => {
-                      dispatch({
-                        type: "select",
-                        provider: e.target.value as Provider,
-                      });
-                      follow.current = true;
-                    }}
-                  >
-                    <option value="claude">Claude Code</option>
-                    <option value="codex">Codex</option>
-                  </select>
-                  {!ready &&
-                    (status === "connecting" ? "Connecting…" : "Offline")}
-                </span>
-                {busy ? (
-                  <button
-                    className="submit"
-                    title="Stop response"
-                    onClick={stop}
-                  >
-                    <Square fill="currentColor" size={13} />
-                  </button>
-                ) : (
-                  <button
-                    className="submit"
-                    title={
-                      mode === "build" ? "Preview on page" : "Send message"
-                    }
-                    disabled={
-                      !ready ||
-                      !draft.trim() ||
-                      (mode === "build" && draft.trim().length > 3000)
-                    }
-                    onClick={send}
-                  >
-                    <ArrowUp />
-                  </button>
-                )}
-              </div>
-            </div>
-          </footer>
-        </>
-      )}
-    </>
-  );
+    const [tab] = await browser.tabs
+      .query({ active: true, windowId })
+      .catch(() => []);
+    try {
+      post({
+        type: "send",
+        provider: s.provider,
+        prompt: contextBlock(tab, app) + text,
+        system: systemPrompt,
+        sessionId: chat?.sessionId,
+      });
+    } catch {
+      dispatch({ type: "offline" });
+      return false;
+    }
+    dispatch({
+      type: "start",
+      id: chat?.id ?? crypto.randomUUID(),
+      prompt: text,
+    });
+    return true;
+  }
+
+  function openChat(id?: string, appId?: string) {
+    dispatch({ type: "open", id, appId });
+    setView({ screen: "chat" });
+  }
+
+  const chat = state.chats.find((c) => c.id === state.active);
+  const scope = apps.find((a) => a.id === (chat?.appId ?? state.draftApp));
+  switch (view.screen) {
+    case "history":
+      return (
+        <HistoryView
+          chats={state.chats}
+          apps={apps}
+          back={() => setView({ screen: "chat" })}
+          open={(id) => openChat(id)}
+          remove={(id) => dispatch({ type: "remove", id })}
+        />
+      );
+    case "apps":
+      return (
+        <AppsView
+          apps={apps}
+          chats={state.chats}
+          scripts={scripts}
+          back={() => setView({ screen: "chat" })}
+          open={(id) => setView({ screen: "app", id })}
+        />
+      );
+    case "app": {
+      const app = apps.find((a) => a.id === view.id);
+      if (!app) {
+        setView({ screen: "apps" });
+        return null;
+      }
+      return (
+        <AppView
+          app={app}
+          chats={state.chats}
+          back={() => setView({ screen: "apps" })}
+          openChat={(id) => openChat(id)}
+          newChat={() => openChat(undefined, app.id)}
+          removed={() => {
+            dispatch({ type: "unlinkApp", appId: app.id });
+            setView({ screen: "apps" });
+          }}
+        />
+      );
+    }
+    default:
+      return (
+        <ChatView
+          state={state}
+          app={scope}
+          scripts={scripts}
+          storageError={storageError}
+          send={send}
+          stop={() => post({ type: "cancel" })}
+          reconnect={connect}
+          setProvider={(provider: Provider) =>
+            dispatch({ type: "provider", provider })
+          }
+          openApps={() => setView({ screen: "apps" })}
+          openApp={(id) => setView({ screen: "app", id })}
+          openHistory={() => setView({ screen: "history" })}
+          newChat={() => openChat()}
+        />
+      );
+  }
 }
+
 async function mount() {
-  const { chats, active, provider, mode } = await browser.storage.local.get([
-    "mode",
-    "provider",
-    "chats",
-    "active",
+  const [{ chats, provider }, window] = await Promise.all([
+    browser.storage.local.get(["chats", "provider"]),
+    browser.windows.getCurrent(),
   ]);
+  const saved = normalize(chats);
   createRoot(document.getElementById("root")!).render(
-    <App
+    <Root
+      windowId={window.id!}
       saved={{
         ...initial,
-        mode: mode === "ask" ? "ask" : "build",
         provider:
-          (Array.isArray(chats) && chats.some((c) => c.id === active)
-            ? chats.find((c) => c.id === active)?.provider
-            : provider) === "codex"
-            ? "codex"
-            : "claude",
-        chats: Array.isArray(chats) ? chats : [],
-        active: typeof active === "string" ? active : undefined,
+          (saved[0]?.provider ?? provider) === "codex" ? "codex" : "claude",
+        chats: saved,
+        active: saved[0]?.id,
       }}
     />,
   );

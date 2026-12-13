@@ -34,6 +34,7 @@ const origin = "chrome-extension://" + extensionId(key) + "/";
 export function install({ support, hosts, claude, codex, uninstall = false }) {
   const launcher = join(support, "launch");
   const script = join(support, "host.mjs");
+  const server = join(support, "mcp.mjs");
   const manifest = join(hosts, name + ".json");
   if (
     existsSync(manifest) &&
@@ -42,7 +43,7 @@ export function install({ support, hosts, claude, codex, uninstall = false }) {
     throw new Error("An unrelated host is already registered at " + manifest);
   }
   if (uninstall) {
-    for (const path of [manifest, launcher, script])
+    for (const path of [manifest, launcher, script, server])
       rmSync(path, { force: true });
     return;
   }
@@ -55,7 +56,8 @@ export function install({ support, hosts, claude, codex, uninstall = false }) {
   mkdirSync(hosts, { recursive: true });
   const workspace = join(support, "workspace");
   mkdirSync(workspace, { recursive: true, mode: 0o700 });
-  copyFileSync(new URL("../dist/host.mjs", import.meta.url), script);
+  copyFileSync(new URL("../dist/main.mjs", import.meta.url), script);
+  copyFileSync(new URL("../dist/mcp.mjs", import.meta.url), server);
   const command = [process.execPath, script, claude ?? "", codex ?? "", origin]
     .map(quote)
     .join(" ");
@@ -111,6 +113,23 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     codex: findCLI("codex"),
     uninstall,
   });
+  // Claude Code refuses MCP servers that an allowlist leaves out.
+  try {
+    const settings = JSON.parse(
+      readFileSync(join(homedir(), ".claude/settings.json"), "utf8"),
+    );
+    const allowed = settings.allowedMcpServers;
+    if (
+      !uninstall &&
+      Array.isArray(allowed) &&
+      !allowed.some((entry) => entry?.serverName === "cotools")
+    )
+      console.warn(
+        'Warning: ~/.claude/settings.json has an allowedMcpServers list without Cotools. Add {"serverName": "cotools"} so Claude Code can use the browser tools.',
+      );
+  } catch {
+    /* No Claude Code settings. */
+  }
   console.log(
     uninstall
       ? "Cotools host removed."

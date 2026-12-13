@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { once } from "node:events";
 import { text } from "node:stream/consumers";
 import { chat } from "../host/claude";
@@ -91,6 +91,11 @@ test(
           { type: "send", prompt: "Test", sessionId },
           (e) => events.push(e),
           AbortSignal.timeout(12000),
+          {
+            command: process.execPath,
+            args: [resolve("dist/mcp.mjs")],
+            env: {},
+          },
         );
       await run();
       const session = events.find((e) => e.type === "session");

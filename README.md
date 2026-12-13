@@ -1,12 +1,12 @@
 # Cotools
 
-Build a theme for a whole site or a tool for one part of a page from the Chrome side panel. Preview the change, approve it, and Chrome runs it on future visits even when the local bridge is offline. Use Claude Code or Codex to generate and revise apps.
+Chat with Claude Code or Codex from Chrome's side panel to look at and change any site. The agent sees the active tab, runs JavaScript in it, checks its work with screenshots and, when you want a change to stay, saves it as an app that Chrome runs on every visit.
 
-<img src="docs/panel.png" width="300" alt="Cotools side panel with theme and selection shortcuts"> <img src="docs/apps.png" width="300" alt="My Apps with Twitter Retro and a second app on the same site">
+<img src="docs/panel.png" width="300" alt="The agent looks at the page, runs JavaScript, saves an app and verifies it"> <img src="docs/apps.png" width="300" alt="An app with its chats">
 
 ## Install on macOS
 
-Use Google Chrome 116 or later, Node.js 22.12 or later, npm and at least one local CLI. Cotools was tested with Claude Code 2.1.346 and Codex CLI 0.177.4. Check the account in Terminal with `claude auth status` or `codex login status`. If needed, run `claude auth login` or `codex login`.
+Use Google Chrome 135 or later, Node.js 22.12 or later, npm and at least one local CLI. Cotools was tested with Claude Code 2.1.346 and Codex CLI 0.177.4. Check the account in Terminal with `claude auth status` or `codex login status`. If needed, run `claude auth login` or `codex login`.
 
 ```sh
 npm ci
@@ -15,49 +15,32 @@ npm run setup
 
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Click **Load unpacked**. Press **Cmd+Shift+G** in the file picker and paste the absolute path ending in `.output/chrome-mv3` printed by setup.
-3. Pin **Cotools** and click its toolbar icon on the page you want to change. Clicking the toolbar icon grants [temporary access to that tab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab). Opening the side panel from Chrome’s menu alone may leave the tab inaccessible.
-4. Choose the provider below the chat box. A green dot means that the CLI reports a signed-in account. The first prompt exercises the network connection.
+3. Open the Cotools **Details** page and turn on **Allow User Scripts**. Cotools uses it to run code on pages and to keep your apps.
+4. Pin Cotools and click its toolbar icon to open the side panel. Choose Claude Code or Codex below the message box. A green dot means the CLI reports a signed-in account.
 
-After code changes, run `npm run setup` again and reload Cotools on the extensions page. Refresh any open pages you customized. Repeat setup if you move or replace Node.js or either CLI. If the panel says **Offline**, check the selected CLI's sign-in state, rerun setup and click **Reconnect**.
+If `~/.claude/settings.json` has an `allowedMcpServers` list, add `{"serverName": "cotools"}` to it. Otherwise Claude Code blocks the browser tools. Setup prints a warning when the entry is missing.
 
-To remove the bridge, run `npm run uninstall:host`. Remove Cotools separately from Chrome. Both CLIs keep their own session files.
+After code changes, run `npm run setup` again and reload Cotools on the extensions page. To remove the bridge, run `npm run uninstall:host`.
 
-## Try Twitter Retro
+## Use it
 
-1. Open `https://x.com/home` and click the Cotools toolbar icon. Leave **Build** selected in the main message box.
-2. Type “Give Twitter its 2012 look. Use a light blue header, classic typography, rounded buttons and a bird icon. Hide Grok and Premium promotions.” Press Enter. To try the bundled version offline, choose **Design a site theme** and **Preview Twitter Retro**.
-3. Review the live page and the short summary in the panel. Enter a follow-up such as “Make the header darker” under **What else should change?** The previous preview stays visible until the revised theme is ready. Canceling generation keeps the previous preview. **Discard changes** restores the saved appearance.
-4. Check the app name, select **Save on this site** and grant access. Close the panel and reload the site.
-
-**Build** sends your request to the selected provider and applies the validated response as a temporary preview. The panel summarizes the changes locally. **Ask** is for plain-language questions and keeps its own chat history. Switching back to **Build** starts a new design. Use **My Apps** to edit a saved design.
-
-Themes use a set of named components and validated CSS properties. Changes apply to matching elements as the site loads more content. A site redesign can change which elements match. The bundled theme is a visual customization of X. It does not restore old Twitter features.
-
-## Create a page tool
-
-<img src="docs/preview.png" width="300" alt="Reviewing a dismiss button and background color for four products">
-
-1. Click the toolbar icon on a regular HTTP or HTTPS page. Choose **Select an element**. After switching tabs, click the toolbar icon again on the new tab.
-2. Click a highlighted element. Use the up arrow to target a parent, the down arrow to return to the hovered item, or Escape to cancel. Choose similar matches to target a repeating list.
-3. Try “Add a Dismiss button to each product and give the cards a pale blue background.” Select **Generate preview**, then **Save on this site**.
-4. Dismiss a few items and reload. **Show dismissed** lets you restore them. Preview dismissals are temporary.
-
-The picker works in the top document. Similarity uses repeated DOM structure. Dismissals use local hashes of item identifiers, links or text, so identical items can share dismissal state.
-
-## Manage apps and chats
-
-- **My Apps** groups apps by site. Use the switch to pause or enable one app. **Revoke access** pauses all apps on a site and removes the optional host grant. Enabling an app requests access again. Other paused apps stay off.
-- Open the matching site and choose **Edit** to describe a revision. Saving replaces the current version and enables the app. **Versions** keeps the latest ten versions including the current one. Restoring makes a new version and preserves the app's on/off state. Deleting an app removes its history and local dismissal data.
-- In **Ask** mode, **New chat** starts fresh. Press Enter to send or Shift+Enter for a new line. Use **Stop response** to cancel. Closing the panel stops the active turn. Claude streams text while Codex returns the final answer at the end of the turn.
-- Switching providers starts a new chat. **Chat history** reopens a conversation with its original provider. Once the CLI has issued a session ID, sending another message resumes that conversation.
+- **Chat.** Ask anything about the page or describe a change, for example “Quiero YouTube sin Shorts, que se mantenga siempre.” The agent takes a screenshot, inspects the page, applies the change and takes another screenshot to verify it. Changes stay temporary until you ask to keep them.
+- **Keep a change.** Say “keep it”, “always” or similar. The agent saves an app with CSS and JavaScript for the site's URL patterns, reloads the page and checks the result again. The chat becomes one of the app's chats.
+- **Apps.** Lists your apps with a switch to turn each one on or off. Styles change immediately in open tabs. Script changes apply when the page reloads.
+- **An app's chats.** Open an app to see the chats that built it, continue one, or start **New chat about this app** to change it. The agent reads the app's code and updates it in place. **Code** shows the saved CSS and JavaScript.
+- **History** reopens any chat with the CLI that created it. Switching CLIs starts a new chat.
 
 ## How it works
 
-- Setup installs the Node host and launcher in `~/Library/Application Support/Cotools` and a user-level manifest in `~/Library/Application Support/Google/Chrome/NativeMessagingHosts`. The public key in `extension-key.txt` fixes the unpacked extension ID. The host only accepts that extension origin. [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) requires no listening server.
-- The bridge starts each CLI in a dedicated workspace with a fixed argument list. Claude runs in restricted mode with tools disabled. Codex runs read-only with user configuration, shell tools, hooks, plugins and web search disabled. The account check returns only provider, version and sign-in status.
-- Each CLI manages credentials and sends prompts to its configured provider. Usage counts against that account. Generation uses a fresh session with your request and previous plan. Selection tools also send the tag and match count. Page text, selectors and URLs stay in Chrome unless you include them in your request.
-- The [local SDK](docs/sdk.md) validates styles and actions before preview and again at runtime. Only bundled code can choose selectors, attach styles or render controls. Chrome grants site access per scheme and hostname. Each app runs on its exact origin, including port.
-- Chrome local storage holds apps, previous versions, dismissal keys and previews of up to ten chats with up to 40 messages each and their CLI session IDs. Treat these as local plaintext. Removing a chat preview keeps the separate CLI session.
+- Setup installs a Node host in `~/Library/Application Support/Cotools` and registers it with Chrome through [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The host only accepts the Cotools extension origin.
+- For each message the host starts the selected CLI without permission prompts: Claude Code with `--dangerously-skip-permissions`, Codex with `--dangerously-bypass-approvals-and-sandbox`. Both keep their normal tools, configuration and MCP servers, and also get the `cotools` MCP server.
+- The `cotools` MCP server relays tool calls through a private Unix socket to the host and over Native Messaging to the side panel, which runs them in the active tab:
+  - `screenshot` captures the visible tab.
+  - `run_js` runs JavaScript in the page with [`chrome.userScripts.execute`](https://developer.chrome.com/docs/extensions/reference/api/userScripts), either isolated from or alongside the page's own scripts.
+  - `navigate` opens a URL, goes back or forward, or reloads.
+  - `list_apps`, `save_app` and `delete_app` manage apps.
+- An app is CSS, injected at `document_start`, plus optional JavaScript that runs at the chosen time. Chrome registers both as user scripts for the app's match patterns, so apps run on future visits without the bridge or a model call.
+- Chrome local storage keeps apps and chats with their CLI session IDs. Each CLI keeps its own session files.
 
 ## Development
 
@@ -68,9 +51,9 @@ npx playwright install chromium --no-shell
 npm run test:browser
 ```
 
-The [roadmap](docs/roadmap.md) includes the Twitter Retro acceptance scenario. The browser test uses a temporary Chromium profile, test CLIs, and locally served fixtures. It intercepts requests to X, simulates toolbar grants, denial and host permission removal, and restarts Chromium with the bridge uninstalled. It does not access a live X account.
+The browser test loads the extension in a temporary Chromium profile, turns on user scripts, and uses test CLIs that call the real MCP server. It covers screenshots, JavaScript in both worlds, syntax errors, saving and verifying an app, app switches and chats, a restart without the bridge, and Codex.
 
-To exercise installed CLI binaries against loopback API fixtures with isolated configuration, set the corresponding environment variables.
+To check the installed CLIs against loopback API fixtures with isolated configuration, set the corresponding environment variables.
 
 ```sh
 COTOOLS_TEST_CLI="$(command -v claude)" COTOOLS_TEST_CODEX="$(command -v codex)" npm test

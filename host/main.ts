@@ -1,10 +1,7 @@
-import {
-  parseRequest,
-  type Event,
-  type Request,
-  type Provider,
-} from "../shared/protocol";
+import { fileURLToPath } from "node:url";
+import { parseRequest, type Event, type Request } from "../shared/protocol";
 import { decode, encode } from "./framing";
+import { createBridge } from "./bridge";
 import * as claude from "./claude";
 import * as codex from "./codex";
 
@@ -15,17 +12,35 @@ const providers = {
   claude: { ...claude, binary: claudePath, name: "Claude Code" },
   codex: { ...codex, binary: codexPath, name: "Codex" },
 };
-let active: AbortController | undefined;
-let ready: Provider | undefined;
+let turn: AbortController | undefined;
 let connected = true;
 
 function send(event: Event) {
-  if (connected) process.stdout.write(encode(event));
+  if (!connected) return;
+  try {
+    process.stdout.write(encode(event));
+  } catch {
+    // Chrome accepts at most 1 MB per message from a native host.
+    if (event.type === "tool")
+      bridge.resolve(event.id, {
+        content: [{ type: "text", text: "The tool input exceeds 1 MB." }],
+        isError: true,
+      });
+  }
 }
+
+const bridge = await createBridge((call) => send({ type: "tool", ...call }));
+const mcp = {
+  command: process.execPath,
+  args: [fileURLToPath(new URL("./mcp.mjs", import.meta.url))],
+  env: { COTOOLS_SOCKET: bridge.path },
+};
 
 function shutdown() {
   connected = false;
-  active?.abort();
+  turn?.abort();
+  bridge.failAll("The Cotools side panel closed.");
+  bridge.close();
 }
 process.stdout.on("error", shutdown);
 process.on("SIGTERM", () => {
@@ -35,50 +50,53 @@ process.on("SIGTERM", () => {
 
 async function handle(request: Request) {
   if (request.type === "cancel") {
-    active?.abort();
+    turn?.abort();
     return;
   }
-  if (active) {
+  if (request.type === "toolResult") {
+    bridge.resolve(request.id, {
+      content: request.content,
+      isError: request.isError,
+    });
+    return;
+  }
+  const provider = providers[request.provider ?? "claude"];
+  if (request.type === "status") {
+    try {
+      if (!provider.binary) throw new Error("Missing CLI.");
+      send(await provider.detect(provider.binary));
+    } catch {
+      send({
+        type: "error",
+        message:
+          "Could not detect " +
+          provider.name +
+          ". Check the CLI and run npm run setup again.",
+      });
+    }
+    return;
+  }
+  if (turn) {
     send({ type: "error", message: "A request is already running." });
     return;
   }
   const controller = new AbortController();
-  active = controller;
-  const selected = request.provider ?? "claude";
-  const provider = providers[selected];
-  const binary = provider.binary;
+  turn = controller;
   try {
-    if (request.type === "status") {
-      ready = undefined;
-      if (!binary) throw new Error("Missing CLI.");
-      const status = await provider.detect(binary, controller.signal);
-      ready =
-        status.type === "status" && status.signedIn ? selected : undefined;
-      send(status);
-    } else if (ready === selected && binary) {
-      await provider.chat(binary, request, send, controller.signal);
-      send({ type: controller.signal.aborted ? "cancelled" : "done" });
-    } else {
-      send({
-        type: "error",
-        message: "Connect to " + provider.name + " first.",
-      });
-    }
-  } catch {
+    if (!provider.binary)
+      throw new Error(provider.name + " is not installed. Run npm run setup.");
+    await provider.chat(provider.binary, request, send, controller.signal, mcp);
+    send({ type: controller.signal.aborted ? "cancelled" : "done" });
+  } catch (error) {
     if (controller.signal.aborted) send({ type: "cancelled" });
     else
       send({
         type: "error",
-        message:
-          request.type === "status"
-            ? "Could not detect " +
-              provider.name +
-              ". Check the CLI and run npm run setup again."
-            : provider.name +
-              " could not finish. Check your login, connection and usage limits, or start a new chat.",
+        message: provider.name + " failed: " + (error as Error).message,
       });
   } finally {
-    active = undefined;
+    bridge.failAll("The turn ended before the browser answered.");
+    turn = undefined;
   }
 }
 

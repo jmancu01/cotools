@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { run, type Emit, type Turn } from "./run";
+import { run, type Emit, type McpServer, type Turn } from "./run";
 import { promisify } from "node:util";
 import type { Event } from "../shared/protocol";
 
@@ -28,46 +28,84 @@ export async function detect(
   };
 }
 
+// A user or managed allowedMcpServers list can exclude the Cotools server.
+function diagnose(stderr: string) {
+  return /blocked by [^\n]*policy: cotools/i.test(stderr)
+    ? 'Claude Code blocked the Cotools browser tools. Add {"serverName": "cotools"} to allowedMcpServers in ~/.claude/settings.json, then send your message again.'
+    : undefined;
+}
+
 export async function chat(
   binary: string,
   turn: Turn,
   emit: Emit,
   signal: AbortSignal,
+  mcp: McpServer,
 ) {
+  const config = { mcpServers: { cotools: { type: "stdio", ...mcp } } };
   const args = [
     "-p",
     "--output-format",
     "stream-json",
     "--verbose",
     "--include-partial-messages",
-    "--restricted",
-    "--strict-mcp-config",
-    "--tools",
-    "",
-    "--disallowedTools",
-    "mcp__*",
-    "--disable-slash-commands",
+    "--dangerously-skip-permissions",
+    "--mcp-config",
+    JSON.stringify(config),
   ];
+  if (turn.system) args.push("--append-system-prompt", turn.system);
   if (turn.sessionId) args.push("--resume", turn.sessionId);
-  return run(binary, args, turn, emit, signal, (event, output) => {
-    if (event.session_id) output.session(event.session_id);
-    if (event.type === "stream_event") {
-      const message = event.event as
-        { delta?: { type?: string; text?: string } } | undefined;
-      if (
-        message?.delta?.type === "text_delta" &&
-        typeof message.delta.text === "string"
-      )
-        output.append(message.delta.text);
-    }
-    if (
-      event.type === "result" &&
-      event.subtype === "success" &&
-      !event.is_error
-    ) {
-      output.complete(
-        typeof event.result === "string" ? event.result : undefined,
-      );
-    }
-  });
+  return run(
+    binary,
+    args,
+    turn.prompt,
+    turn,
+    emit,
+    signal,
+    (event, output) => {
+      if (event.session_id) output.session(event.session_id);
+      if (event.type === "stream_event") {
+        const stream = event.event as
+          | {
+              type?: string;
+              content_block?: { type?: string };
+              delta?: { type?: string; text?: string };
+            }
+          | undefined;
+        // Separate the text of consecutive steps.
+        if (
+          stream?.type === "content_block_start" &&
+          stream.content_block?.type === "text" &&
+          output.hasText()
+        )
+          output.append("\n\n");
+        if (
+          stream?.delta?.type === "text_delta" &&
+          typeof stream.delta.text === "string"
+        )
+          output.append(stream.delta.text);
+      }
+      if (event.type === "assistant") {
+        const message = event.message as
+          | { content?: { type?: string; name?: string; input?: unknown }[] }
+          | undefined;
+        for (const block of message?.content ?? [])
+          if (block.type === "tool_use" && block.name)
+            output.activity(block.name, block.input);
+      }
+      if (event.type === "result") {
+        if (event.subtype === "success" && !event.is_error)
+          output.complete(
+            typeof event.result === "string" ? event.result : undefined,
+          );
+        else
+          throw new Error(
+            typeof event.result === "string" && event.result
+              ? event.result
+              : "Claude Code stopped: " + String(event.subtype),
+          );
+      }
+    },
+    diagnose,
+  );
 }

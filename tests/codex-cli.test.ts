@@ -14,6 +14,7 @@ test(
   { skip: !process.env.COTOOLS_TEST_CODEX, timeout: 30000 },
   async (t) => {
     const codex = process.env.COTOOLS_TEST_CODEX!;
+    const mcpServer = join(process.cwd(), "dist/mcp.mjs");
     const temp = await mkdtemp(join(tmpdir(), "cotools-codex-"));
     const home = join(temp, "home");
     await mkdir(home);
@@ -111,6 +112,7 @@ exec "$TEST_CLI" -c 'model_provider="local_fixture"' -c 'model_providers.local_f
           { type: "send", provider: "codex", prompt: "Hello", sessionId },
           (event) => events.push(event),
           AbortSignal.timeout(12000),
+          { command: process.execPath, args: [mcpServer], env: {} },
         );
       }
       await run();
@@ -122,13 +124,10 @@ exec "$TEST_CLI" -c 'model_provider="local_fixture"' -c 'model_providers.local_f
         { type: "delta", text: "answer-second" },
       ]);
       assert.equal(requests.length, 2);
+      // The Cotools browser tools reach the model through the MCP server.
       for (const tools of requests)
         assert(
-          !tools.some((name) =>
-            /shell|exec_command|mcp__|web_search|view_image|image_generation|goals|apply_patch/.test(
-              name,
-            ),
-          ),
+          tools.some((name) => /cotools/.test(name)),
           JSON.stringify(tools),
         );
     } finally {

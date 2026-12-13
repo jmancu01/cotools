@@ -6,17 +6,19 @@ export default defineConfig({
   manifest: {
     name: "Cotools",
     description:
-      "Design site themes and page tools with Claude Code or Codex. Save them in Chrome and run them locally on future visits.",
+      "Chat with Claude Code or Codex to see and change any site. Keep the changes you like as apps that run on every visit.",
     key: readFileSync("extension-key.txt", "utf8").trim(),
-    minimum_chrome_version: "116",
+    minimum_chrome_version: "135",
     permissions: [
       "nativeMessaging",
       "sidePanel",
       "storage",
+      "unlimitedStorage",
+      "tabs",
       "scripting",
-      "activeTab",
+      "userScripts",
     ],
-    optional_host_permissions: ["https://*/*", "http://*/*"],
+    host_permissions: ["<all_urls>"],
     action: { default_title: "Open Cotools" },
     icons: {
       16: "icons/16.png",
