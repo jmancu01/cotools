@@ -8,7 +8,7 @@ export type Selection = {
   provider: Provider;
   account?: string;
   model?: string;
-  api?: "anthropic" | "openai" | "builtin";
+  api?: "anthropic" | "openai";
 };
 export type Part =
   | { kind: "text"; text: string }
@@ -173,10 +173,15 @@ export function normalize(chats: unknown): Chat[] {
               ...(typeof chat.toolId === "string" ? [chat.toolId] : []),
               ...(typeof chat.appId === "string" ? [siteKey(chat.appId)] : []),
             ],
-        account: chat.account,
-        model: chat.model,
-        api: chat.api,
-        provider: chat.provider === "codex" ? "codex" : "claude",
+        // Chats made with Chrome's removed built-in model continue on Claude, still restricted.
+        ...(chat.api === "builtin"
+          ? { provider: "claude" }
+          : {
+              account: chat.account,
+              model: chat.model,
+              api: chat.api,
+              provider: chat.provider === "codex" ? "codex" : "claude",
+            }),
         sessionId: chat.sessionId,
         title:
           chat.title ??

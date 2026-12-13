@@ -813,9 +813,7 @@ export function ChatView({
               aria-hidden="true"
               dangerouslySetInnerHTML={{
                 __html:
-                  state.api === "builtin"
-                    ? I.chip
-                    : (state.api ?? provider) === "anthropic" || (!state.api && provider === "claude")
+                  (state.api ?? provider) === "anthropic" || (!state.api && provider === "claude")
                       ? claudeMark(14)
                       : gptMark(14),
               }}

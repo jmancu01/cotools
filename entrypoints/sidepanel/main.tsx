@@ -172,10 +172,6 @@ function Root({
   }, [state.provider, state.account ?? state.provider, state.api]);
 
   function choose(choice: Selection, next: Settings = settings) {
-    if (choice.api === "builtin" && sources.nano !== "available") {
-      void browser.tabs.create({ url: "welcome.html#nano" });
-      return;
-    }
     // Account changes from Settings start a draft, leaving the running chat alone.
     if (busy || state.chats.find((c) => c.id === state.active)?.queue?.length)
       openChat();
@@ -220,7 +216,6 @@ function Root({
           undefined,
           firstMode === "tool" ? "restricted" : "full",
         );
-        if (prefs.provider === "builtin") setAttachment(false);
         setPrefill(firstPrompt);
       } else return;
       await browser.storage.session.remove([
@@ -745,9 +740,10 @@ function Root({
 }
 
 async function mount() {
-  const [{ chats, provider, settings }, window, apps, [tab]] =
+  const [{ chats, provider }, settings, window, apps, [tab]] =
     await Promise.all([
-      browser.storage.local.get(["chats", "provider", "settings"]),
+      browser.storage.local.get(["chats", "provider"]),
+      getSettings(),
       browser.windows.getCurrent(),
       readCatalog(),
       browser.tabs.query({ active: true, currentWindow: true }),

@@ -1,3 +1,4 @@
+import { getSettings } from "../../extension/ai.js";
 import type { Settings } from "../../entrypoints/sidepanel/settings";
 import { nativeTurn } from "../../entrypoints/sidepanel/native-turn";
 import { contextBlock, systemPrompt } from "../../entrypoints/sidepanel/prompt";
@@ -58,9 +59,8 @@ export async function execute({
   signal.throwIfAborted();
   const key = chat.appKeys[0];
   if (chat.access === "restricted") {
-    const prefs = ((await browser.storage.local.get("settings")).settings ??
-      {}) as Settings;
-    if (chat.api && chat.api !== "builtin" && chat.api !== prefs.apiProvider)
+    const prefs = (await getSettings()) as Settings;
+    if (chat.api && chat.api !== prefs.apiProvider)
       throw new Error("Set up this API provider again in Settings.");
 
     await buildTool({

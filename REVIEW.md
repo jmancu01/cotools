@@ -19,4 +19,4 @@ For an opt-in live Claude generation test that uses your subscription, build fir
 
 ## Manual checks
 
-Use the unmodified build in a clean Chrome profile. Review the native Chrome permission prompt for a tool requesting bookmarks. Deny, retry, allow and revoke access. Check that a stopped tool no longer receives events. Check real account sign-in, any external connectors, Chrome's built-in model availability, the eyedropper and operating-system shortcuts on the target machine.
+Use the unmodified build in a clean Chrome profile. Review the native Chrome permission prompt for a tool requesting bookmarks. Deny, retry, allow and revoke access. Check that a stopped tool no longer receives events. Check real account sign-in, any external connectors, the eyedropper and operating-system shortcuts on the target machine.

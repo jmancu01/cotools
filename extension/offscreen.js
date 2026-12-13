@@ -73,7 +73,6 @@ async function handle(m) {
   switch (m.op) {
     case 'chat': chat(m.name); return true;
     case 'check': return check(m.code);
-    case 'ai': return { text: await complete(m.settings, m.system, m.messages) };
     case 'open': return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         closeFrame(m.id);

@@ -2,8 +2,8 @@ import { offscreen } from "../../extension/background.js";
 import type { AssistantEvent } from "../protocol";
 import type { Settings } from "../../entrypoints/sidepanel/settings";
 
-// The Prompt API requires a document. Use the existing offscreen page for
-// document-based generation and long HTTP streams. Only the port verified
+// Use the existing offscreen page for long HTTP streams, even when a
+// provider takes time to send its first token. Only the port verified
 // below receives the selected provider's configuration, never a broadcast.
 export function generate(
   settings: Settings,

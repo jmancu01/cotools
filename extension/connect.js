@@ -1,8 +1,8 @@
 import { sp } from './kit.js';
-import { bridgeUrl } from './ai.js';
+import { bridgeUrl, getSettings } from './ai.js';
 
 export const APP = { claude: 'Claude Code', codex: 'Codex' };
-export const getSettings = async () => (await chrome.storage.local.get('settings')).settings || {};
+export { getSettings };
 export const saveSettings = settings => chrome.storage.local.set({ settings });
 
 // Keep the code stable if the panel re-renders while the user is in Terminal.
