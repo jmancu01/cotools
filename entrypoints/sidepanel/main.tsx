@@ -307,10 +307,14 @@ function Root({
       }
     };
     void check();
-    if (scripts)
+    if (scripts) {
+      void browser.runtime
+        .sendMessage({ type: "resumePages" })
+        .catch(console.warn);
       void syncScripts().catch((e) =>
         dispatch({ type: "notice", message: e.message }),
       );
+    }
     const timer = setInterval(check, 1500);
     return () => {
       live = false;

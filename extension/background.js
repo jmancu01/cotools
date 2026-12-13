@@ -183,11 +183,12 @@ async function activate(t, changes) {
   const { id, surface, markup, code, theme } = t;
   const tool = { markup, code, theme };
   const token = crypto.randomUUID();
-  const { running = {}, tokens = {} } = await local.get(['running', 'tokens']);
+  const { running = {}, tokens = {}, deferredPages = {} } = await local.get(['running', 'tokens', 'deferredPages']);
   // Let Chrome validate a replacement before disturbing the live copy.
   const page = surface === 'page' && await registerPage(t, token);
   try {
-    const state = { running: { ...running, [id]: true }, tokens: { ...tokens, [id]: token } };
+    delete deferredPages[id];
+    const state = { running: { ...running, [id]: true }, tokens: { ...tokens, [id]: token }, deferredPages };
     await commitRuntime(state, changes);
     remember(t, token);
   } catch (error) {
@@ -224,13 +225,15 @@ async function run(id, updatedAt, documentId) {
   return result;
 }
 
-async function stop(id, changes) {
+async function stop(id, changes, deferRevision) {
   validateId(id);
   const tools = await readHtmlApps();
-  const { running = {}, tokens = {} } = await local.get(['running', 'tokens']);
+  const { running = {}, tokens = {}, deferredPages = {} } = await local.get(['running', 'tokens', 'deferredPages']);
   delete running[id];
   delete tokens[id];
-  await commitRuntime({ running, tokens }, changes);
+  if (deferRevision === undefined) delete deferredPages[id];
+  else deferredPages[id] = deferRevision;
+  await commitRuntime({ running, tokens, deferredPages }, changes);
   instances.delete(id);
   if (!tools[id] || tools[id].surface === 'panel') await update(session, 'panelOwners', owners => { delete owners[id]; });
   await cleanup(id, tools[id]?.surface);
@@ -578,22 +581,49 @@ async function sync() {
 }
 
 // ---------- restore ----------
-async function restore() {
-  const tools = await readHtmlApps();
-  const { running = {}, settings = {} } = await local.get(['running', 'settings']);
-  if (await userScriptsReady()) {
-    const scripts = await chrome.userScripts.getScripts();
-    // Migrate old HTML registrations and sweep orphaned ones without touching apps.
-    const ids = scripts.filter(s =>
-      (s.worldId?.startsWith('ts-') && Object.hasOwn(tools, s.id)) ||
-      (s.id.startsWith('tool:') && (!running[s.id.slice(5)] || tools[s.id.slice(5)]?.surface !== 'page'))
-    ).map(s => s.id);
-    if (ids.length) await chrome.userScripts.unregister({ ids });
+// Reloading an unpacked extension can temporarily disable user scripts.
+// Keep the intended revision, revoke the old token and only reactivate an
+// unchanged page app once Chrome grants access and all capabilities match.
+async function resumePages() {
+  if (!await userScriptsReady()) return false;
+  const { deferredPages: deferred = {}, running = {} } = await local.get(['deferredPages', 'running']);
+  const apps = await readHtmlApps();
+  const scripts = await chrome.userScripts.getScripts();
+  // Migrate old HTML registrations and sweep orphaned ones without touching apps.
+  const ids = scripts.filter(s =>
+    (s.worldId?.startsWith('ts-') && Object.hasOwn(apps, s.id)) ||
+    (s.id.startsWith('tool:') && (!running[s.id.slice(5)] || apps[s.id.slice(5)]?.surface !== 'page'))
+  ).map(s => s.id);
+  if (ids.length) await chrome.userScripts.unregister({ ids });
+  if (!Object.keys(deferred).length) return true;
+  for (const [id, revision] of Object.entries(deferred)) {
+    const app = apps[id];
+    try {
+      if (app?.surface === 'page' && app.updatedAt === revision) {
+        const tool = await getTool(id);
+        if (!(await missingCaps(tool)).length) {
+          await activate(tool);
+          continue;
+        }
+      }
+      await stop(id);
+    } catch (error) {
+      await stop(id).catch(console.warn);
+      await log(id, 'error', error.message);
+    }
   }
+  notify({ type: 'changed' });
+  return true;
+}
+
+async function restore() {
+  const { running = {}, settings = {} } = await local.get(['running', 'settings']);
+  const scriptsReady = await resumePages();
   for (const id of Object.keys(running)) {
     try {
       const t = await getTool(id);
       if (t.surface === 'panel' || (await missingCaps(t)).length) await stop(id);
+      else if (t.surface === 'page' && !scriptsReady) await stop(id, undefined, t.updatedAt);
       else await activate(t);
     } catch (error) {
       await stop(id).catch(console.warn);
@@ -662,6 +692,7 @@ function onMessage(m, sender, reply) {
   const ops = {
     rpc: () => rpc(m.token, m.method, m.params),
     'bridge-tick': sync,
+    resumePages: () => lifecycle(resumePages),
     status: () => lifecycle(async () => {
       const result = await status();
       return m.summary ? { running: result.running } : result;

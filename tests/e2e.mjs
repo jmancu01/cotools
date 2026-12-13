@@ -19,12 +19,16 @@ const check = async (name, fn) => {
 const expect = (value, message) => { if (!value) throw new Error(message); };
 
 let apiRequest;
+const apiStarted = Promise.withResolvers();
+const apiReply = Promise.withResolvers();
 const site = http.createServer((req, res) => {
   if(req.url==='/v1/chat/completions'){
     let body='';
     req.on('data', chunk=>{body+=chunk});
-    req.on('end',()=>{
+    req.on('end',async()=>{
       apiRequest=JSON.parse(body);
+      apiStarted.resolve();
+      await apiReply.promise;
       res.setHeader('content-type','text/event-stream');
       for(const choice of [{delta:{role:'assistant',content:'From the local API'}},{delta:{},finish_reason:'stop'}])
         res.write('data: '+JSON.stringify({id:'test',choices:[{index:0,...choice}]})+'\n\n');
@@ -288,7 +292,7 @@ if(!process.env.REAL){
     await idle();
   });
   const before = await panel.ev(`chrome.storage.local.get('settings').then(s => s.settings)`);
-  await check('an API chat uses the builder, then selecting a CLI starts a separate chat',async()=>{
+  await check('an API chat finishes with no panel, then selecting a CLI starts a separate chat',async()=>{
     await clickIn('[title=Settings]');
     await panel.until('!!document.querySelector("#view .plain")');
     await panel.ev(`[...document.querySelectorAll('.item b')].find(b=>b.textContent==='Add account').click()`);
@@ -301,6 +305,15 @@ if(!process.env.REAL){
     await panel.until(`chrome.storage.local.get("settings").then(({settings})=>settings.provider==="openai")`);
     await clickIn('[title="Back to chat"]');
     await type('Local question');
+    try {
+      await Promise.race([apiStarted.promise, sleep(8000).then(()=>{throw new Error('API request missing')})]);
+      await chrome.cdp('Target.closeTarget',{targetId:panel.targetId});
+    } finally {
+      apiReply.resolve();
+    }
+    await welcome.until(`chrome.storage.local.get("chats").then(({chats})=>chats[0].title==="Local question" && !chats[0].interrupted)`);
+    panel = await chrome.open(`chrome-extension://${chrome.extensionId}/sidepanel.html`);
+    await chrome.cdp('Target.activateTarget',{targetId:page.targetId});
     await idle();
     expect(await panel.ev(`document.querySelector('.say')?.textContent.includes('From the local API')`),'API response missing');
     expect(apiRequest?.model==='local-model'&&apiRequest.messages.length===2,'another conversation was shared');

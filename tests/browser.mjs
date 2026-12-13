@@ -751,11 +751,16 @@ try {
   }
   const restarted = await context.newPage();
   await restarted.goto("chrome-extension://" + id + "/sidepanel.html");
+  await restarted.locator("#msg").waitFor();
   await restarted.waitForFunction(
     async () =>
+      (await chrome.userScripts.getWorldConfigurations()).some(
+        (world) => world.worldId === "ts-tool-mark-videos" && world.messaging,
+      ) &&
       (await chrome.userScripts.getScripts()).some((s) =>
         s.id.endsWith("-css"),
       ) &&
+      (await chrome.storage.local.get("running")).running?.["mark-videos"] &&
       (await chrome.userScripts.getScripts()).some(
         (s) => s.id === "tool:mark-videos",
       ),
