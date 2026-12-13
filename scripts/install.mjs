@@ -56,8 +56,8 @@ export function install({ support, hosts, claude, codex, uninstall = false }) {
   mkdirSync(hosts, { recursive: true });
   const workspace = join(support, "workspace");
   mkdirSync(workspace, { recursive: true, mode: 0o700 });
-  copyFileSync(new URL("../dist/main.mjs", import.meta.url), script);
-  copyFileSync(new URL("../dist/mcp.mjs", import.meta.url), server);
+  copyFileSync(new URL("../build/host/main.mjs", import.meta.url), script);
+  copyFileSync(new URL("../build/host/mcp.mjs", import.meta.url), server);
   const command = [process.execPath, script, claude ?? "", codex ?? "", origin]
     .map(quote)
     .join(" ");
@@ -135,7 +135,8 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
       ? "Tansy host removed."
       : "Registered " +
           origin +
-          "\nLoad unpacked from " +
-          resolve(".output/chrome-mv3"),
+          (existsSync("build/chrome")
+            ? "\nLoad unpacked from " + resolve("build/chrome")
+            : ""),
   );
 }

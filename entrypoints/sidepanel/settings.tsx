@@ -390,7 +390,7 @@ export function SettingsView({
                   <b>{a.email || providerName[a.agent]}</b>
                   <small>
                     {!a.installed
-                      ? "Install the CLI and run setup"
+                      ? "Install the CLI, then run Setup"
                       : a.signedIn
                         ? [a.plan, providerName[a.agent]]
                             .filter(Boolean)
@@ -404,7 +404,13 @@ export function SettingsView({
             {sources.loading && <p className="item">Checking accounts…</p>}
             {sources.error && (
               <button className="item" onClick={() => void sources.refresh()}>
-                {sources.error} Retry
+                <span className="ico">
+                  <Icon html={I.retry} />
+                </span>
+                <span className="t">
+                  <b>Try again</b>
+                  <small>{sources.error}</small>
+                </span>
               </button>
             )}
             {working ? (
@@ -418,8 +424,12 @@ export function SettingsView({
                   aria-expanded={adding}
                   onClick={() => setAdding(!adding)}
                 >
-                  <Icon html={I.plus} />
-                  Add another account
+                  <span className="ico">
+                    <Icon html={I.plus} />
+                  </span>
+                  <span className="t">
+                    <b>Add another account</b>
+                  </span>
                 </button>
                 {adding &&
                   (["claude", "codex"] as const).map((p) => (
@@ -447,10 +457,17 @@ export function SettingsView({
                 void browser.tabs.create({ url: "welcome.html#connect" })
               }
             >
-              <Icon html={I.gear} />
-              Setup and permissions
+              <span className="ico">
+                <Icon html={I.gear} />
+              </span>
+              <span className="t">
+                <b>Setup and permissions</b>
+              </span>
             </button>
           </div>
+          <p className="note">
+            Chats run on this computer, on the plan you already pay for.
+          </p>
           <h2>Other models</h2>
           <div className="panel-card group">
             {(["anthropic", "openai", "builtin"] as const).map((p) => (
@@ -462,16 +479,27 @@ export function SettingsView({
                 disabled={p === "builtin" && !sources.builtin}
                 onClick={() => setApi(api === p ? undefined : p)}
               >
+                <span className="ico">
+                  <Icon
+                    html={
+                      p === "anthropic"
+                        ? claudeMark(18)
+                        : p === "openai"
+                          ? gptMark(18)
+                          : I.chip
+                    }
+                  />
+                </span>
                 <span className="t">
                   <b>{apiNames[p]}</b>
                   <small>
                     {p === "builtin"
                       ? sources.builtin
-                        ? "Runs on this computer"
+                        ? "Runs on this computer, no key"
                         : "Unavailable in this browser"
                       : p === "openai"
-                        ? "OpenAI or a compatible endpoint"
-                        : "Anthropic messages"}
+                        ? "Or any compatible service"
+                        : "Claude models, billed per use"}
                   </small>
                 </span>
                 <Icon html={selected.api === p ? I.check : I.down} />
@@ -561,7 +589,7 @@ export function SettingsView({
             </form>
           )}
           <p className="note">
-            API keys stay in this Chrome profile. The provider bills each
+            API keys stay in this Chrome profile. Their provider bills each
             request.
           </p>
           {settings.apiKey && (
@@ -588,7 +616,7 @@ export function SettingsView({
           <h2>Local tools folder</h2>
           {settings.bridgeToken ? (
             <button
-              className="btn quiet"
+              className="btn quiet wide"
               onClick={async () => {
                 try {
                   await command("unpair");
@@ -606,9 +634,18 @@ export function SettingsView({
           ) : pair ? (
             <Pair />
           ) : (
-            <button className="btn quiet" onClick={() => setPair(true)}>
-              Connect folder
-            </button>
+            <div className="panel-card group">
+              <button className="item" onClick={() => setPair(true)}>
+                <span className="ico">
+                  <Icon html={I.code} />
+                </span>
+                <span className="t">
+                  <b>Connect folder</b>
+                  <small>Sync HTML tools from a folder on this computer</small>
+                </span>
+                <Icon html={I.right} />
+              </button>
+            </div>
           )}
         </div>
       </main>

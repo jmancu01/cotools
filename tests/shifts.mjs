@@ -1,4 +1,4 @@
-// Layout shift check.  pnpm build && node test/shifts.mjs
+// Layout shift check.  pnpm build && node tests/shifts.mjs
 // Loads representative screens with storage, messaging and fetch slowed down (that is what "slow" means for an extension),
 // at narrow and wide widths, and reports everything that moved after it was first on screen.
 //   EXT=dir     check another copy of the extension
@@ -14,7 +14,7 @@ import { parseTool } from '../extension/parse.js';
 import { launch, sleep } from './chrome.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const extension = path.resolve(process.env.EXT || path.join(root, '.output/chrome-mv3'));
+const extension = path.resolve(process.env.EXT || path.join(root, 'build/chrome'));
 const video = process.env.VIDEO && path.resolve(process.env.VIDEO);
 const only = process.env.ONLY || '';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-shift-'));
@@ -27,9 +27,9 @@ const site = http.createServer((req, res) => {
 await new Promise(r => site.listen(0, '127.0.0.1', r));
 const SITE = `http://127.0.0.1:${site.address().port}/`;
 const chrome = await launch(extension, {
-  claude: path.join(root, 'test/fake-agent.mjs'),
+  claude: path.join(root, 'tests/fake-agent.mjs'),
   codex: path.join(root, 'tests/fake-codex.mjs'),
-  env: { ...process.env, TOOLSMITH_ACCOUNTS: path.join(work, 'accounts') }
+  env: { ...process.env, TANSY_ACCOUNTS: path.join(work, 'accounts') }
 });
 const base = `chrome-extension://${chrome.extensionId}`;
 
@@ -225,7 +225,7 @@ try {
 
   // Long names, a full library and the confirmation step before deleting a tool.
   const long = 'Convert every price on this page into euros and keep the last five colours too';
-  const tool = (name, surface) => `<!-- toolsmith ${JSON.stringify({ name, description: long + '. ' + long, surface, matches: ['https://a-very-long-subdomain.example-shopping-site.co.uk/*'] })} -->\n<b>x</b>\n<script></script>`;
+  const tool = (name, surface) => `<!-- tansy ${JSON.stringify({ name, description: long + '. ' + long, surface, matches: ['https://a-very-long-subdomain.example-shopping-site.co.uk/*'] })} -->\n<b>x</b>\n<script></script>`;
   for (let i = 0; i < 25; i++) await send({ type: 'save', id: `many-${i}`, html: tool(i % 3 ? `${long} ${i}` : `Tool ${i}`, i % 4 === 1 ? 'panel' : 'page') });
   for (const [w, size] of panels) {
     await scenario(`tools many ${w}`, panelURL, size, async (tab, step) => {
@@ -249,7 +249,7 @@ try {
     if (r.needsApproval) { await send({ type: 'approve', id, capabilities: r.needsApproval, updatedAt: r.updatedAt }); await send({ type: 'run', id }); }
   }
   await scenario('page with all page templates running', SITE, [1200, 800], async (tab) => {
-    for (const id of cards) await tab.until(`!!document.querySelector('#toolsmith-dock')?.shadowRoot.querySelector('[data-tool="${id}"]')`);
+    for (const id of cards) await tab.until(`!!document.querySelector('#tansy-dock')?.shadowRoot.querySelector('[data-tool="${id}"]')`);
   });
 
   console.log(`\n${failures ? failures + ' scenarios moved' : 'Nothing moved'}.${video ? ' Videos in ' + video : ''}`);

@@ -25,9 +25,9 @@ if (process.argv.includes('--input-format')) {
   process.exit(0);
 }
 for await (const c of process.stdin) input += c;
-if (process.env.TOOLSMITH_FAKE_LOG) fs.writeFileSync(process.env.TOOLSMITH_FAKE_LOG, input);
+if (process.env.TANSY_FAKE_LOG) fs.writeFileSync(process.env.TANSY_FAKE_LOG, input);
 const ask = input.split('\n').filter(Boolean).at(-1) === 'Reply to the last user message only.' ? input.split('### user').at(-1) : input;
-const tool = (name, css) => `Here is a tool that does it.\n\n\`\`\`html\n<!-- toolsmith {"name":"${name}","description":"d","surface":"page","ui":false,"matches":["http://127.0.0.1/*"]} -->\n<script>\nconst s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.documentElement.append(s); tk.onCleanup(() => s.remove());\n</script>\n\`\`\``;
+const tool = (name, css) => `Here is a tool that does it.\n\n\`\`\`html\n<!-- tansy {"name":"${name}","description":"d","surface":"page","ui":false,"matches":["http://127.0.0.1/*"]} -->\n<script>\nconst s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.documentElement.append(s); tk.onCleanup(() => s.remove());\n</script>\n\`\`\``;
 const text = /slowly/.test(ask) ? 'One two three four five six seven eight nine ten. '.repeat(40)
   : /also/i.test(ask) ? tool('Hide the ad and the price', '#ad,#price{display:none}')
   : /hide/i.test(ask) ? tool('Hide the ad', '#ad{display:none}') : 'This is **Test shop** <img src=x onerror=alert(1)>.';

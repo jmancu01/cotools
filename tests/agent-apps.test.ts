@@ -32,7 +32,7 @@ function fixture() {
     createdAt: 1,
     updatedAt: 5,
     capabilities: [],
-    html: '<!-- toolsmith {"name":"Clock","surface":"panel"} -->',
+    html: '<!-- tansy {"name":"Clock","surface":"panel"} -->',
     previous: {
       version: 1,
       html: "old",

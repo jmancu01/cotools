@@ -25,6 +25,8 @@ const runtimeFiles = [
   "capabilities.js",
   "native.js",
   "brand.js",
+  "host-version.js",
+  "installer.js",
   "builtin.js",
   "chat.js",
   "vendor/ai-sdk.js",
@@ -36,9 +38,20 @@ const runtimeFiles = [
 ];
 
 export default defineConfig({
+  // The extension to load in Chrome: build/chrome. The connector bundles sit next to it in build/host.
+  outDir: "build",
+  outDirTemplate: "chrome",
   modules: ["@wxt-dev/module-react"],
   hooks: {
     "build:publicAssets"(_wxt, files) {
+      // The connector that onboarding hands to the user. See extension/installer.js.
+      for (const [relativeDest, source] of Object.entries({
+        "host/main.mjs": "build/host/main.mjs",
+        "host/mcp.mjs": "build/host/mcp.mjs",
+        "host/install.mjs": "scripts/install.mjs",
+      })) {
+        files.push({ relativeDest, absoluteSrc: resolve(source) });
+      }
       for (const relativeDest of runtimeFiles) {
         files.push({
           relativeDest,

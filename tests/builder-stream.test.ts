@@ -124,7 +124,7 @@ test("Restricted native streams reject old hosts and never return partial HTML a
   await assert.rejects(run(), {
     offline: true,
     old: true,
-    message: /pnpm run setup/,
+    message: /Update the Tansy connector/,
   });
   old = false;
   await assert.rejects(run(), { offline: true });

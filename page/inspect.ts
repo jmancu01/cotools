@@ -91,9 +91,13 @@ export function inspect(input: {
         node === element ? 0 : (depth.get(node.parentElement!) ?? 0) + 1;
       depth.set(node, level);
       const rect = node.getBoundingClientRect();
+      const name = nameOf(node);
       tree.push({
         depth: level,
-        name: nameOf(node),
+        name,
+        ...(node.id && node.id.length <= 40 && !name.includes("#" + node.id)
+          ? { id: node.id }
+          : {}),
         width: Math.round(rect.width),
         height: Math.round(rect.height),
         visible: visible(node),

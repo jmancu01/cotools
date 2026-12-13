@@ -9,7 +9,7 @@ import { extensionId, install } from "../scripts/install.mjs";
 
 const directory = mkdtempSync(join(tmpdir(), "tansy-"));
 const extension = join(directory, "extension");
-cpSync(resolve(".output/chrome-mv3"), extension, { recursive: true });
+cpSync(resolve("build/chrome"), extension, { recursive: true });
 const id = extensionId(
   JSON.parse(readFileSync(join(extension, "manifest.json"))).key,
 );
@@ -384,7 +384,7 @@ try {
   const htmlTool = async (page, type) => {
     const reply = await page.evaluate(async (type) => {
       const html =
-        '<!-- toolsmith {"name":"Mark videos","ui":false,"matches":["http://127.0.0.1/*"]} -->' +
+        '<!-- tansy {"name":"Mark videos","ui":false,"matches":["http://127.0.0.1/*"]} -->' +
         '<script>document.body.dataset.videos = "marked"; tk.onCleanup(() => delete document.body.dataset.videos);</script>';
       return chrome.runtime.sendMessage({ type, id: "mark-videos", html });
     }, type);
@@ -627,9 +627,14 @@ try {
   await restarted.getByText("No apps yet").waitFor();
   await offline.waitForFunction(() => !document.body.dataset.videos);
   await restarted.getByTitle("Back to chat").click();
-  await fromMenu(restarted, "Chat history");
-  await restarted.getByRole("button", { name: /Hide shorts/ }).waitFor();
-  console.log("Deleting an app removes it and keeps its chats.");
+  // Chats live in the menu: open it, find the chat, then remove one from history.
+  await restarted.getByRole("button", { name: "Menu" }).click();
+  const past = restarted.locator("#past");
+  await past.getByRole("button", { name: "Hide shorts", exact: true }).waitFor();
+  const before = await past.locator("li").count();
+  await past.locator("li").last().getByTitle("Remove from history").click();
+  assert.equal(await past.locator("li").count(), before - 1);
+  console.log("Deleting an app removes it and keeps its chats, which are in the menu.");
 
   // Upgrade a real profile with colliding legacy IDs, version history, a
   // paused site, an SDK permission, private data and both chat formats.
@@ -651,7 +656,7 @@ try {
       updatedAt: 3,
     };
     const html =
-      '<!-- toolsmith {"name":"Legacy panel","surface":"panel","capabilities":["tabs"]} --><p>Legacy content</p>';
+      '<!-- tansy {"name":"Legacy panel","surface":"panel","capabilities":["tabs"]} --><p>Legacy content</p>';
     await chrome.storage.local.set({
       apps: [
         { ...site, previous: { ...site, name: "Earlier site", version: 2 } },

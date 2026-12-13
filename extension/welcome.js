@@ -3,6 +3,8 @@ import { liquidLogo } from './logo.js';
 import { getSettings, saveSettings, APP } from './connect.js';
 import { AGENTS, accountOf, builtinReady, nativeStatus, signIn } from './ai.js';
 import { WELCOME } from './sites.js';
+import { HOST_VERSION } from './host-version.js';
+import { buildInstaller, saveInstaller } from './installer.js';
 
 __ui.mount(document.body, { theme: { mode: 'dark' } });
 const $ = s => document.querySelector(s);
@@ -30,7 +32,7 @@ function show(step, bold, rest, title, body) {
   $('#error').textContent = '';
 }
 
-let settings, agent, account, controller, timer, windowId;
+let settings, agent, account, controller, timer, windowId, installer;
 function reset() {
   controller?.abort();
   clearTimeout(timer);
@@ -67,12 +69,13 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
   } catch (e) { error = e; }
   if (signal.aborted) return;
   clearTimeout(timer);
-  if (status?.provider === agent && status.signedIn) {
+  const outdated = !!status && !(status.host >= HOST_VERSION);
+  if (status?.provider === agent && status.signedIn && !outdated) {
     if (existing) return checkScripts(signal, true);
     card(`<p data-ui="status" data-tone="ok" role="status">Signed in to ${app}</p>
       <p>With full access, ${app} can run commands, edit files and change pages without asking for approval.</p>
       ${button(`Continue with ${app}`, 'continue')}`);
-  } else if (status?.provider === agent || login) {
+  } else if (!outdated && (status?.provider === agent || login)) {
     const command = agent === 'codex' ? 'codex login' : 'claude auth login';
     card(`<p role="status">${error ? esc(error.message) : `Sign in to ${app} to use your account in Tansy.`}</p>
       ${button(`Sign in to ${app}`, 'login')}
@@ -81,15 +84,34 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
         <button data-ui="button" data-size="small" data-retry>Check again</button>
       </div>`);
   } else {
-    const message = error?.offline ? 'Chrome couldn’t reach the Tansy host.' : `Couldn’t detect ${app} on this computer.`;
+    if (!navigator.platform.startsWith('Mac')) return card('<p role="status">The Tansy connector runs on macOS only for now.</p>');
+    try { installer = await buildInstaller(); } catch (e) {
+      if (!signal.aborted) card(`<p role="status">${esc(e.message)}</p>${button('Check again', 'retry')}`);
+      return;
+    }
+    if (signal.aborted) return;
+    const message = outdated ? 'Your Tansy connector is out of date.'
+      : error?.offline ? `Tansy needs its connector to reach ${app}.` : `Couldn’t detect ${app} on this computer.`;
     card(`<p role="status">${message}</p>
-      <ol data-ui="steps"><li>Make sure ${app} is installed.</li><li>Run this in Terminal from the Tansy folder.</li></ol>
+      <ol data-ui="steps"><li>Make sure ${app} and Node.js are installed.</li><li>Download the connector.</li><li>Run this in Terminal. This page continues on its own.</li></ol>
+      ${button(outdated ? 'Download update' : 'Download connector', 'download')}
       <div data-ui="row">
-        <pre data-ui="code" id="prompt" class="prompt" data-grow>pnpm run setup</pre>
-        <button type="button" data-ui="button" data-icon="copy" data-square aria-label="Copy setup command" data-copy="#prompt"></button>
+        <pre data-ui="code" id="prompt" class="prompt" data-grow>sh ~/Downloads/${installer.name}</pre>
+        <button type="button" data-ui="button" data-icon="copy" data-square aria-label="Copy install command" data-copy="#prompt"></button>
       </div>
-      ${button('Check again', 'retry')}`);
+      ${button('Check again', 'retry', 'ghost')}`);
+    waitForConnector(signal);
   }
+}
+
+// Ask quietly until the connector answers, so the card does not flicker while the user is in Terminal.
+function waitForConnector(signal) {
+  timer = setTimeout(async () => {
+    const status = await nativeStatus(agent, account, signal).catch(() => null);
+    if (signal.aborted) return;
+    if (status?.host >= HOST_VERSION) checkAgent(agent, { selectedAccount: account });
+    else waitForConnector(signal);
+  }, 2000);
 }
 
 async function checkScripts(signal, refresh = false) {
@@ -147,6 +169,7 @@ async function useAgent() {
 async function handleClick(button) {
   const data = button.dataset;
   if ('change' in data) return load(true);
+  if ('download' in data) return saveInstaller(installer);
   if ('continue' in data) return useAgent();
   if ('login' in data || 'retry' in data) return checkAgent(agent, { login: 'login' in data, selectedAccount: account });
   if ('settings' in data) return chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });

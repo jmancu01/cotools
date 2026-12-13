@@ -7,13 +7,13 @@ import { highlight } from './code.js';
 
 const sheets = await Promise.all(['ui.css', 'block.css'].map(async f => new CSSStyleSheet().replace(await (await fetch(new URL(f, import.meta.url))).text())));
 
-const HEADER = /<!--\s*toolsmith\s*(\{[\s\S]*?\})\s*-->/;
+const HEADER = /<!--\s*(?:tansy|toolsmith)\s*(\{[\s\S]*?\})\s*-->/;
 // The theme lives in the tool's own header, so it survives edits, exports and the CLI folder.
 export function withTheme(html, theme) {
   return html.replace(HEADER, (_, json) => {
     const meta = JSON.parse(json), clean = __ui.cleanTheme(theme);
     Object.keys(clean).length ? meta.theme = clean : delete meta.theme;
-    return `<!-- toolsmith ${JSON.stringify(meta)} -->`;
+    return `<!-- tansy ${JSON.stringify(meta)} -->`;
   });
 }
 export const themeOf = html => { try { return __ui.cleanTheme(JSON.parse(html.match(HEADER)[1]).theme); } catch { return {}; } };

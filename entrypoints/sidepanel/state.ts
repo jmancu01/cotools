@@ -210,7 +210,7 @@ export function reducer(state: State, action: Action): State {
         running: undefined,
         status: "offline",
         error:
-          "Bridge disconnected. Run pnpm run setup in the Tansy folder, then reconnect.",
+          "Connector disconnected. Open Setup and permissions in Settings.",
       };
     case "status":
       if (action.provider !== state.provider) return state;

@@ -93,7 +93,7 @@ test(
           AbortSignal.timeout(12000),
           {
             command: process.execPath,
-            args: [resolve("dist/mcp.mjs")],
+            args: [resolve("build/host/mcp.mjs")],
             env: {},
           },
         );

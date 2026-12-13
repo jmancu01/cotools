@@ -8,6 +8,7 @@ import {
 import { decode, encode } from "./framing";
 import { createBridge, type Bridge } from "./bridge";
 import { approve, assist } from "./assistant.mjs";
+import { HOST_VERSION } from "../extension/host-version.js";
 import * as claude from "./claude";
 import * as codex from "./codex";
 
@@ -77,20 +78,21 @@ async function handle(request: Request) {
     const provider = providers[request.provider ?? "claude"];
     try {
       if (!provider.binary) throw new Error("Missing CLI.");
-      send(
-        await provider.detect(
+      send({
+        ...(await provider.detect(
           provider.binary,
           lifetime.signal,
           request.account,
-        ),
-      );
+        )),
+        host: HOST_VERSION,
+      } as Event);
     } catch {
       send({
         type: "error",
         message:
           "Could not detect " +
           provider.name +
-          ". Check the CLI and run pnpm run setup again.",
+          ". Check the CLI and install the connector again.",
       });
     }
     return;
@@ -120,7 +122,7 @@ async function handle(request: Request) {
     const provider = providers[request.provider ?? "claude"];
     prefix = provider.name + " failed: ";
     if (!provider.binary)
-      throw new Error(provider.name + " is not installed. Run pnpm run setup.");
+      throw new Error(provider.name + " is not installed. Open Setup and permissions in Settings.");
     // Only the full agent gets an MCP socket. Account queries and text
     // generation never expose the browser tools, even on a fresh port.
     bridge ??= await createBridge((call) => send({ type: "tool", ...call }));

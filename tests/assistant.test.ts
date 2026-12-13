@@ -22,7 +22,7 @@ import {
 } from "../shared/protocol";
 
 // Exercise the same extension API and framed host as Chrome, without touching real sign-ins.
-function setup(t: TestContext, claude = resolve("test/fake-agent.mjs")) {
+function setup(t: TestContext, claude = resolve("tests/fake-agent.mjs")) {
   const dir = mkdtempSync(resolve(tmpdir(), "tansy-assistant-"));
   const children = new Set<ReturnType<typeof spawn>>();
   const origin = "chrome-extension://test/";
@@ -32,7 +32,7 @@ function setup(t: TestContext, claude = resolve("test/fake-agent.mjs")) {
     const child = spawn(
       process.execPath,
       [
-        "dist/main.mjs",
+        "build/host/main.mjs",
         claude,
         resolve("tests/fake-subscription.mjs"),
         origin,
@@ -42,7 +42,7 @@ function setup(t: TestContext, claude = resolve("test/fake-agent.mjs")) {
         env: {
           HOME: dir,
           PATH: process.env.PATH,
-          TOOLSMITH_ACCOUNTS: dir,
+          TANSY_ACCOUNTS: dir,
           OPENAI_API_KEY: "secret",
           ANTHROPIC_API_KEY: "secret",
         },

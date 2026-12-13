@@ -1,5 +1,5 @@
 // Runtime given to every tool. Loaded into user-script worlds and the sandbox page, after ui/ui.js.
-globalThis.__toolsmith = (() => {
+globalThis.__tansySdk = (() => {
   // `ui` gives back the mounted design system, or makes one the first time a tool without a card needs it.
   function api(call, listen, ui, extra) {
     const listeners = Object.create(null);
@@ -77,7 +77,7 @@ globalThis.__toolsmith = (() => {
       port.onMessage.addListener(m => emit(m.path, m.args));
       port.onDisconnect.addListener(() => { port = null; if (!stopped) setTimeout(listen, 500); });
     };
-    const stopEvent = `toolsmith-stop-${meta.id}`;
+    const stopEvent = `tansy-stop-${meta.id}`;
     document.dispatchEvent(new CustomEvent(stopEvent)); // replace an older copy
 
     let card, root = null, ui, bare;
@@ -93,10 +93,10 @@ globalThis.__toolsmith = (() => {
       return ui = __ui.mount(inner, { theme: meta.theme });
     };
     const dock = () => {
-      let host = document.getElementById('toolsmith-dock');
+      let host = document.getElementById('tansy-dock');
       if (!host) {
         host = document.createElement('div');
-        host.id = 'toolsmith-dock';
+        host.id = 'tansy-dock';
         host.style.cssText = 'all:initial;position:fixed;right:0;bottom:0;z-index:2147483647;pointer-events:none';
         const sr = host.attachShadow({ mode: 'open' });
         const box = document.createElement('div');
@@ -111,7 +111,7 @@ globalThis.__toolsmith = (() => {
         const box = document.createElement('div');
         box.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483646;border:2px solid #111;box-shadow:0 0 0 1.5px #fff;border-radius:6px';
         document.documentElement.append(box);
-        const inDock = e => e.composedPath().some(n => n.id === 'toolsmith-dock');
+        const inDock = e => e.composedPath().some(n => n.id === 'tansy-dock');
         const move = e => { if (inDock(e)) return; const r = e.target.getBoundingClientRect(); Object.assign(box.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); };
         const done = el => { box.remove(); removeEventListener('mousemove', move, true); removeEventListener('click', click, true); removeEventListener('keydown', key, true); resolve(el); };
         const click = e => { if (inDock(e)) return; e.preventDefault(); e.stopImmediatePropagation(); done(e.target); };

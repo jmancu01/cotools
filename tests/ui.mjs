@@ -1,4 +1,4 @@
-// Design system test.  pnpm build && node test/ui.mjs
+// Design system test.  pnpm build && node tests/ui.mjs
 // Checks the registry, templates and stylesheet as text, then uses every gesture with a real pointer in Chrome.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -55,12 +55,13 @@ await check('known sites get their own first prompt, and onboarding starts with 
   expect(WELCOME.every(w => !('mode' in w)), 'A suggestion overrides chat access');
 });
 
-const chrome = await launch(path.join(root, '.output/chrome-mv3'));
+const chrome = await launch(path.join(root, 'build/chrome'));
 console.log('Welcome');
 const welcome = await chrome.open(`chrome-extension://${chrome.extensionId}/welcome.html`);
-await check('a missing native host offers setup and model settings without a pairing code', async () => {
+await check('a missing connector offers a download and model settings without a pairing code', async () => {
   await welcome.until(`!!document.querySelector('[data-retry]')`);
-  same(await welcome.ev(`document.querySelector('.prompt').textContent`), 'pnpm run setup');
+  expect(await welcome.ev(`/^sh ~\\/Downloads\\/tansy-connect-[0-9a-f]{8}\\.sh$/.test(document.querySelector('.prompt').textContent)`), 'missing install command');
+  expect(await welcome.ev(`!!document.querySelector('[data-download]')`), 'missing download');
   expect(await welcome.ev(`!!document.querySelector('[data-models]')`), 'missing model settings');
   await welcome.shot(path.join(shots, 'setup.png'));
 });
@@ -73,7 +74,7 @@ await check('switching agents ignores stale status and handles a signed-out CLI'
       return {
         onMessage: { addListener(fn) { reply = fn; } }, onDisconnect: { addListener() {} }, disconnect() {},
         postMessage({ type, provider }) {
-          if (type === 'status') replies[provider] = signedIn => reply({ type, provider, signedIn, version: 'test' });
+          if (type === 'status') replies[provider] = signedIn => reply({ type, provider, signedIn, version: 'test', host: 2 });
         }
       };
     };
@@ -224,8 +225,8 @@ const site = http.createServer((_, res) => { res.setHeader('content-type', 'text
 await new Promise(r => site.listen(0, '127.0.0.1', r));
 const shop = await chrome.open(`http://127.0.0.1:${site.address().port}/`);
 const send = m => page.ev(`chrome.runtime.sendMessage(${JSON.stringify(m)}).then(r => { if (!r.ok) throw new Error(r.error); return r.result; })`);
-const install = async (id, meta, markup, code = '') => { await send({ type: 'save', id, html: `<!-- toolsmith ${JSON.stringify({ surface: 'page', ...meta })} -->\n${markup}\n<script>${code}</script>` }); return send({ type: 'run', id }); };
-const inCard = (id, expr) => `(() => { const c = document.getElementById('toolsmith-dock')?.shadowRoot.querySelector('[data-tool="${id}"]')?.shadowRoot; return c && (${expr}); })()`;
+const install = async (id, meta, markup, code = '') => { await send({ type: 'save', id, html: `<!-- tansy ${JSON.stringify({ surface: 'page', ...meta })} -->\n${markup}\n<script>${code}</script>` }); return send({ type: 'run', id }); };
+const inCard = (id, expr) => `(() => { const c = document.getElementById('tansy-dock')?.shadowRoot.querySelector('[data-tool="${id}"]')?.shadowRoot; return c && (${expr}); })()`;
 await check('a tool on a web page gets the parts, its theme, and none of the page\'s styles', async () => {
   await install('u-page', { name: 'Parts', theme: { accent: '#0e7a43', radius: 'square' } }, '<div data-ui="stack"><div data-ui="segmented"><button value="a">A</button><button value="b">B</button></div><select data-ui="combobox" aria-label="City"><option>Rome</option><option>Oslo</option></select><button data-ui="button" data-variant="primary" id="go">Go</button></div>',
     `root.querySelector('[data-ui=segmented]').addEventListener('change', e => { root.querySelector('#go').textContent = e.target.value; }); root.querySelector('#go').addEventListener('click', async () => { tk.toast(await tk.confirm({ title: 'Sure?' }) ? 'Yes' : 'No'); });`);

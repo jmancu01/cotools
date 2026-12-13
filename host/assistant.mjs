@@ -9,8 +9,8 @@ const AGENTS = { claude: "Claude Code", codex: "Codex" };
 // "claude" and "codex" are the sign-ins this computer already has. Extra ones, like "claude-2", each get a private
 // folder that the agent keeps its own sign-in in.
 const extraFolder =
-  process.env.TOOLSMITH_ACCOUNTS ||
-  path.join(os.homedir(), ".splodge", "accounts");
+  process.env.TANSY_ACCOUNTS ||
+  path.join(os.homedir(), ".tansy", "accounts");
 const extraHome = (id) => path.join(extraFolder, id);
 const isExtra = (id) => /^(claude|codex)-\d+$/.test(id);
 const extras = () =>
@@ -188,7 +188,7 @@ export async function assist(request, binaries, emit, signal) {
     const binary = binaries[agentOf(account)];
     if (!binary)
       throw new Error(
-        `${AGENTS[agentOf(account)]} is not installed. Run pnpm run setup.`,
+        `${AGENTS[agentOf(account)]} is not installed. Open Setup and permissions in Settings.`,
       );
     const env = agentEnv(account);
     const cwd = scratch();

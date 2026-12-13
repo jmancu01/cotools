@@ -28,7 +28,7 @@ Open `chrome-extension://<id>/ui/index.html`, or run `python3 -m http.server` in
 1. Style it in `ui.css` under `@layer ui.parts`, with tokens only.
 2. If it needs behaviour, add a function with the same name to `PARTS` in `ui.js`.
 3. Add it to `registry.js`. The docs page and the chat pick it up from there.
-4. Run `node test/ui.mjs`.
+4. Run `node tests/ui.mjs`.
 
 Why not custom elements: page tools run in Chrome's isolated world, where `customElements` is null.
 

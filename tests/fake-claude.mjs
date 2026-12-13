@@ -92,14 +92,14 @@ if (args[0] === "--version") {
     const guide = await use("tool_guide");
     assert(mcp.tools.includes("tool_guide") && mcp.tools.includes("save_app"));
     assert(!mcp.tools.includes("save_tool"));
-    assert.match(textOf(guide), /<!-- toolsmith/);
+    assert.match(textOf(guide), /<!-- tansy/);
     const original = edit ? JSON.parse(guide.content[1].text) : undefined;
     if (edit) {
       assert(context.includes(original.id));
       assert(original.html.includes("Panel clock"));
     }
     const name = edit ? "Updated clock" : "Panel clock";
-    const html = `<!-- toolsmith {"name":"${name}","surface":"panel"} --><time></time><script>root.querySelector("time").textContent = new Date().toLocaleTimeString()</script>`;
+    const html = `<!-- tansy {"name":"${name}","surface":"panel"} --><time></time><script>root.querySelector("time").textContent = new Date().toLocaleTimeString()</script>`;
     const wrong = await use("save_app", { id: "another-app", html });
     assert(wrong.isError);
     assert((await use("save_app", { html, enabled: true })).isError);
@@ -295,7 +295,7 @@ if (args[0] === "--version") {
     assert(
       (
         await use("save_app", {
-          html: '<!-- toolsmith {"name":"Unexpected"} -->',
+          html: '<!-- tansy {"name":"Unexpected"} -->',
         })
       ).isError,
     );
