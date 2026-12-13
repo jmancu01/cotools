@@ -29,7 +29,7 @@ test("A browser chat keeps its CLI session and app when switching to a builder a
     id: "new",
     text: "Ready",
   });
-  state = reducer(state, { type: "done" });
+  state = reducer(state, { type: "done", chatId: "new" });
   assert.equal(state.chats[0]?.sessionId, undefined);
   assert.deepEqual(state.chats[0]?.appKeys, ["clock"]);
   state = reducer(
@@ -52,14 +52,16 @@ test("A browser chat keeps its CLI session and app when switching to a builder a
 test("Retry replaces just the failed builder turn", () => {
   const start = { type: "start", id: "test", prompt: "Prompt" } as const;
   let state = reducer({ ...initial, access: "restricted" }, start);
-  state = reducer(state, { type: "error", message: "offline" });
+  state = reducer(state, { type: "error", message: "offline", chatId: "test" });
   state = reducer(state, { ...start, retry: true });
   assert.deepEqual(state.chats[0]?.messages, [
     { role: "user", text: "Prompt" },
     { role: "assistant", parts: [] },
   ]);
   assert.equal(reducer(state, { type: "clear" }), state);
-  assert.equal(reducer(state, { type: "open", access: "full" }), state);
+  assert.ok(
+    reducer(state, { type: "open", access: "full" }).running.has("test"),
+  );
 });
 
 test("API chats stay in the builder. Browser restores the user's native account", () => {
@@ -116,10 +118,10 @@ test("A native HTML preview retains its CLI session, site link and streamed repl
       prompt: "Add a panel clock",
     },
   );
-  state = reducer(state, { type: "session", id: "session" });
-  state = reducer(state, { type: "delta", text: "Here " });
+  state = reducer(state, { type: "session", chatId: "mixed", id: "session" });
+  state = reducer(state, { type: "delta", chatId: "mixed", text: "Here " });
   state = reducer(state, { type: "link", id: "mixed", key: "clock" });
-  state = reducer(state, { type: "delta", text: "it is." });
+  state = reducer(state, { type: "delta", chatId: "mixed", text: "it is." });
   const [chat] = normalize(JSON.parse(JSON.stringify(state.chats)));
   assert.equal(chat?.access, "full");
   assert.equal(chat?.sessionId, "session");

@@ -1,0 +1,130 @@
+import { getSettings } from "../../extension/ai.js";
+import type { Settings } from "../../entrypoints/sidepanel/settings";
+import { nativeTurn } from "../../entrypoints/sidepanel/native-turn";
+import { contextBlock, systemPrompt } from "../../entrypoints/sidepanel/prompt";
+import {
+  buildTool,
+  imagesOnly,
+  type Approval,
+} from "../../entrypoints/sidepanel/builder";
+import type { ToolContext } from "../../entrypoints/sidepanel/tools";
+import type { Action, Chat, Pending } from "../../entrypoints/sidepanel/state";
+import { appKey, readCatalog, siteKey } from "../catalog";
+import { pageAddress, fingerprint, type Consent } from "./protocol";
+import { applied } from "./settings";
+import { generate } from "./generation";
+
+type Turn = {
+  chat: Chat;
+  item: Pending;
+  history?: Chat;
+  windowId: number;
+  signal: AbortSignal;
+  allowed: Set<string>;
+  removal?: ToolContext["removal"];
+  emit: (change: Action) => void;
+  ask: (question: Consent) => Promise<boolean>;
+  approval: (call: Approval) => void;
+  writing: (writing: string) => void;
+};
+export async function execute({
+  chat,
+  item,
+  history,
+  windowId,
+  signal,
+  allowed,
+  removal,
+  emit,
+  ask,
+  approval,
+  writing,
+}: Turn) {
+  const { id } = chat;
+  const { target, text, picks, images, connectors } = item;
+  const tab = target
+    ? await browser.tabs.get(target.tabId).catch(() => undefined)
+    : undefined;
+  if (
+    target &&
+    (!tab ||
+      tab.windowId !== windowId ||
+      pageAddress(tab.url) !== target.url ||
+      (target.fingerprint &&
+        (await fingerprint(tab.url)) !== target.fingerprint))
+  )
+    throw new Error(
+      "The target tab closed or changed. Check the page and try again.",
+    );
+  signal.throwIfAborted();
+  const key = chat.appKeys[0];
+  if (chat.access === "restricted") {
+    const prefs = (await getSettings()) as Settings;
+    if (chat.api && chat.api !== prefs.apiProvider)
+      throw new Error("Set up this API provider again in Settings.");
+
+    await buildTool({
+      id,
+      chat: history,
+      generate: chat.api ? generate : undefined,
+      text,
+      picks,
+      images,
+      toolId: key,
+      settings: applied(prefs, chat),
+      attachment: { page: !!target, connectors },
+      page:
+        target && tab
+          ? {
+              ...target,
+              title: tab.title || "",
+              host: new URL(target.url).host,
+            }
+          : null,
+      allowed,
+      signal,
+      dispatch: emit,
+      approval,
+      writing,
+    });
+  } else {
+    const scope = key
+      ? (await readCatalog()).find((a) => appKey(a) === key)
+      : undefined;
+    if (key && !scope) throw new Error("This app is no longer available.");
+    const app = scope?.kind === "site" ? scope : undefined;
+    const link = (key: string) => emit({ type: "link", id, key });
+    await nativeTurn(
+      {
+        type: "send",
+        provider: chat.provider,
+        account: chat.account,
+        model: chat.model,
+        prompt: contextBlock(tab, scope, picks) + (text || imagesOnly),
+        ...(images.length ? { images } : {}),
+        system: systemPrompt,
+        sessionId: chat.sessionId,
+      },
+      {
+        tabId: target?.tabId,
+        removal,
+        signal,
+        draft: {
+          id: scope?.kind === "html" ? scope.id : undefined,
+          saved: link,
+        },
+        readVersions: new Map(app ? [[app.id, app.updatedAt]] : []),
+        confirmScope: (sites, main) => ask({ sites, main }),
+        confirmDelete: (name) => ask({ name }),
+        onDeleted: (kind, id) =>
+          emit({ type: "unlink", key: appKey({ kind, id }) }),
+        onEvidence: (detail) =>
+          emit({ type: "activity", name: "app_evidence", detail }),
+        onSaved: (app) => link(siteKey(app.id)),
+      },
+      signal,
+      emit,
+    );
+  }
+  signal.throwIfAborted();
+}

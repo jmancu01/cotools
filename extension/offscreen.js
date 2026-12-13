@@ -1,5 +1,6 @@
 // Hidden page for background tools, syntax checks and optional folder sync.
 import { openFrame, closeFrame, hasFrame } from './frames.js';
+import { complete } from './ai.js';
 
 let checker, ready, seq = 0, poll;
 const pending = new Map();
@@ -38,8 +39,39 @@ function check(code) {
   });
 }
 
+// A dedicated worker connection owns each model call. Losing that worker
+// cancels generation even if a new worker is already serving another chat.
+function chat(name) {
+  const port = chrome.runtime.connect({ name });
+  const controller = new AbortController();
+  const { signal } = controller;
+  const send = message => {
+    if (!signal.aborted) {
+      try { port.postMessage(message); } catch { controller.abort(); }
+    }
+  };
+  port.onDisconnect.addListener(() => { void chrome.runtime.lastError; controller.abort(); });
+  const run = async ({ settings, system, messages }) => {
+    port.onMessage.removeListener(run);
+    // Long prompts can be silent while the model loads or reasons.
+    const timer = setInterval(() => send({ type: 'running' }), 15000);
+    try {
+      const text = await complete(settings, system, messages, {
+        signal, onEvent: event => send({ type: 'event', event })
+      });
+      send({ type: 'done', text });
+    } catch (error) {
+      send({ type: 'error', message: error.message });
+    } finally {
+      clearInterval(timer);
+    }
+  };
+  port.onMessage.addListener(run);
+}
+
 async function handle(m) {
   switch (m.op) {
+    case 'chat': chat(m.name); return true;
     case 'check': return check(m.code);
     case 'open': return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {

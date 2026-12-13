@@ -1,10 +1,18 @@
 import { readCatalog, type HtmlApp } from "../../shared/catalog";
 export type Tool = HtmlApp;
 
+// A service worker cannot send an extension message to itself.
+let localCommand:
+  ((type: string, fields: object) => Promise<unknown>) | undefined;
+export function useLocalCommands(run: NonNullable<typeof localCommand>) {
+  localCommand = run;
+}
+
 export async function command<T = void>(
   type: string,
   fields: object = {},
 ): Promise<T> {
+  if (localCommand) return (await localCommand(type, fields)) as T;
   const result = await browser.runtime.sendMessage({ type, ...fields });
   if (!result?.ok)
     throw new Error(result?.error || "The tool service did not respond.");
