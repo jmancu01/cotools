@@ -16,6 +16,9 @@ globalThis.__ui = (() => {
 
   // ---------- icons ----------
   const ICONS = {
+    side: '<rect x="3.500" y="4.500" width="17" height="15" rx="2.500"/><path d="M9 4.500v15"/>', plug: '<path d="M9 3v5M15 3v5M6.500 8h11v3a5.500 5.500 0 0 1-11 0zM12 16.500V21"/>',
+    chip: '<rect x="6.500" y="6.500" width="11" height="11" rx="2.500"/><path d="M10 3v3.500M14 3v3.500M10 17.500V21M14 17.500V21M3 10h3.500M3 14h3.500M17.500 10H21M17.500 14H21"/>',
+    sliders: '<path d="M5 8h14M5 16h14"/><circle cx="9" cy="8" r="2.200"/><circle cx="15" cy="16" r="2.200"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', x: '<path d="m6 6 12 12M18 6 6 18"/>', check: '<path d="m5 12.5 4.500 4.500L19 7.500"/>',
     up: '<path d="M12 19V5M6 11l6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>', right: '<path d="m9 6 6 6-6 6"/>', left: '<path d="m15 6-6 6 6 6"/>',
     search: '<circle cx="11" cy="11" r="6.500"/><path d="m16 16 4.500 4.500"/>', copy: '<rect x="8.500" y="8.500" width="12" height="12" rx="2.500"/><path d="M15.500 5.500A2 2 0 0 0 13.500 3.500h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/>',
@@ -437,6 +440,9 @@ globalThis.__ui = (() => {
         const first = box.querySelector('[autofocus], input, select, textarea, button, a[href]');
         (first || Object.assign(box, { tabIndex: -1 })).focus({ preventScroll: true });
       };
+      const resized = new ResizeObserver(() => { if (layer) place(box, button, layer.options); });
+      resized.observe(box);
+      signal.addEventListener('abort', () => resized.disconnect());
       button.addEventListener('click', toggle, { signal });
       box.addEventListener('click', e => { if (e.target.closest('[data-close]')) layer?.close(true); }, { signal });
       box.addEventListener('focusout', e => { if (layer && e.relatedTarget && !box.contains(e.relatedTarget) && !layers.some(l => l !== layer && l.el.contains(e.relatedTarget)) && e.relatedTarget !== button) layer.close(); }, { signal });
@@ -514,7 +520,7 @@ globalThis.__ui = (() => {
     },
 
     ask(el, { signal }) {
-      const text = el.querySelector('textarea'), button = el.querySelector('button');
+      const text = el.querySelector('textarea'), button = el.querySelector('[data-part=send]') || only(el, 'button')[0];
       if (!text || !button) return;
       button.type = 'submit'; button.dataset.part = 'send'; if (!button.textContent.trim()) button.replaceChildren(icon('up'));
       if (!button.getAttribute('aria-label')) button.setAttribute('aria-label', 'Send');
@@ -525,6 +531,20 @@ globalThis.__ui = (() => {
       text.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (text.value.trim()) el.requestSubmit(); } }, { signal });
       el.addEventListener('submit', e => { if (!text.value.trim()) e.stopImmediatePropagation(); setTimeout(sync); }, { signal, capture: true });
       sync();
+    },
+
+    // A conversation that follows its end until the reader scrolls up. el.follow() goes back to it.
+    thread(el, { signal }) {
+      let stick = true;
+      const end = () => { if (stick) el.scrollTop = el.scrollHeight; };
+      el.addEventListener('scroll', () => { stick = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }, { signal, passive: true });
+      const size = new ResizeObserver(end), watch = () => [...el.children].forEach(c => size.observe(c));
+      const added = new MutationObserver(() => { watch(); end(); });
+      added.observe(el, { childList: true });
+      size.observe(el); watch();
+      signal.addEventListener('abort', () => { size.disconnect(); added.disconnect(); });
+      el.follow = () => { stick = true; end(); };
+      end();
     },
 
     list(el, ctx) {

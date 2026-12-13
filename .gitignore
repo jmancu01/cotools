@@ -1,3 +1,5 @@
 .bridge-token
 .bridge.log
 extension/local.json
+node_modules/
+extension/vendor/

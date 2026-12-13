@@ -20,7 +20,7 @@ const token = () => {
   if (!fs.existsSync(tokenFile)) fs.writeFileSync(tokenFile, randomBytes(24).toString('hex'), { mode: 0o600 });
   return fs.readFileSync(tokenFile, 'utf8').trim();
 };
-const VERSION = 4; // raise when the extension needs something new from a running bridge
+const VERSION = 5; // raise when the extension needs something new from a running bridge
 const AGENTS = { claude: 'Claude Code', codex: 'Codex' };
 // "claude" and "codex" are the sign-ins this computer already has. Extra ones, like "claude-2", each get a private
 // folder that the agent keeps its own sign-in in.
@@ -92,6 +92,7 @@ async function connect(code) {
   if (!Object.hasOwn(AGENTS, agent)) fail('--agent must be claude or codex');
   try { execFileSync(agent, ['--version'], { stdio: 'pipe', timeout: 20_000 }); }
   catch { fail(`Could not run "${agent}". Install ${AGENTS[agent]} and sign in, then try again.`); }
+  await import('ai').catch(() => fail(`Splodge is missing its packages. Run "pnpm install" in ${root}, then try again.`));
   setup();
   if ((await local('/status'))?.version !== VERSION) await start();
   await local('/allow', { code, agent });
@@ -296,8 +297,23 @@ async function signOut(id) {
   known.delete(id);
 }
 
-// Runs one reply. Calls emit({type: 'thinking' | 'text' | 'approve', ...}) and returns the full text.
-async function chat(account, request, emit, signal) {
+// Turns what an agent says into the parts of an AI SDK UI message stream.
+function parts(write) {
+  let open = null, count = 0; // the text or reasoning part being written
+  const close = () => { if (open) write({ type: `${open.kind}-end`, id: open.id }); open = null; };
+  return {
+    delta(kind, delta) {
+      if (!delta) return;
+      if (open?.kind !== kind) { close(); open = { kind, id: String(++count) }; write({ type: `${kind}-start`, id: open.id }); }
+      write({ type: `${kind}-delta`, id: open.id, delta });
+    },
+    write(chunk) { close(); write(chunk); },
+    close
+  };
+}
+
+// Runs one reply into `out`, and returns when the agent is done.
+async function chat(account, request, out, signal) {
   const agent = agentOf(account);
   const picked = agent === 'claude' && Array.isArray(request.connectors) ? request.connectors.filter(n => typeof n === 'string') : [];
   if (picked.length && !known.has(account)) await listConnectors(account);
@@ -317,7 +333,7 @@ async function chat(account, request, emit, signal) {
       if (gap && full) text = '\n\n' + text;
       gap = false;
       full += text;
-      emit({ type: 'text', text });
+      out.delta('text', text);
     };
 
     // Nothing from a connector runs until the person in the panel says yes.
@@ -327,17 +343,20 @@ async function chat(account, request, emit, signal) {
       if (r.subtype !== 'can_use_tool' || !connector) return deny('That is not available in this chat.');
       const id = randomUUID();
       asked.add(id);
+      const call = { toolCallId: r.tool_use_id || id, providerExecuted: true, dynamic: true };
       approvals.set(id, allow => {
         approvals.delete(id);
+        out.write({ type: 'tool-approval-response', approvalId: id, approved: allow });
+        out.write(allow ? { type: 'tool-output-available', ...call, output: null } : { type: 'tool-output-denied', toolCallId: call.toolCallId });
         allow ? cli.answer(request_id, { behavior: 'allow', updatedInput: r.input }) : deny('The user did not allow this.');
       });
-      emit({ type: 'approve', id, connector, tool: r.tool_name.slice(prefix(connector).length), input: r.input, readOnly: readOnly.has(r.tool_name) });
+      out.write({ type: 'tool-input-available', ...call, toolName: r.tool_name.slice(prefix(connector).length), input: r.input, toolMetadata: { connector, readOnly: readOnly.has(r.tool_name) } });
+      out.write({ type: 'tool-approval-request', approvalId: id, toolCallId: call.toolCallId });
     };
 
     const line = m => {
       if (agent === 'codex') {
-        if (m.type === 'turn.started') emit({ type: 'thinking' });
-        if (m.type === 'item.completed' && m.item.type === 'reasoning') emit({ type: 'thinking', thought: m.item.text + '\n\n' });
+        if (m.type === 'item.completed' && m.item.type === 'reasoning') out.delta('reasoning', m.item.text + '\n\n');
         if (m.type === 'item.completed' && m.item.type === 'agent_message') say((full ? '\n\n' : '') + m.item.text);
         if (m.type === 'turn.completed') done = true;
         if (m.type === 'turn.failed' || m.type === 'error') error = m.error?.message || m.message || 'Codex stopped early';
@@ -346,11 +365,10 @@ async function chat(account, request, emit, signal) {
       if (m.type === 'control_request') return permit(m);
       cli.received(m);
       const e = m.type === 'stream_event' && m.event;
-      if (e?.type === 'content_block_start' && e.content_block.type === 'thinking') emit({ type: 'thinking' });
       if (e?.type === 'content_block_start' && e.content_block.type === 'tool_use') gap = true;
       if (e?.type === 'content_block_delta' && e.delta.type === 'text_delta') say(e.delta.text);
       // Its own field, so it can never be read as part of the answer.
-      if (e?.type === 'content_block_delta' && e.delta.type === 'thinking_delta' && e.delta.thinking) emit({ type: 'thinking', thought: e.delta.thinking });
+      if (e?.type === 'content_block_delta' && e.delta.type === 'thinking_delta') out.delta('reasoning', e.delta.thinking);
       if (m.type === 'result') {
         m.is_error ? error = m.result || 'Claude Code stopped early' : done = true;
         child.stdin.end();
@@ -385,7 +403,9 @@ function firstName() {
   return '';
 }
 
-function serve(folder) {
+async function serve(folder) {
+  const { createUIMessageStream, pipeUIMessageStreamToResponse } = await import('ai')
+    .catch(() => fail(`Splodge is missing its packages. Run "pnpm install" in ${root}, then try again.`));
   fs.mkdirSync(folder, { recursive: true });
   const secret = Buffer.from(token());
   const logs = [];
@@ -452,21 +472,27 @@ function serve(folder) {
         return reply(200, {});
       }
       if (req.url === '/chat') {
-        // One JSON object per line. Closing the request (Stop, or closing the panel) stops the agent.
+        // The AI SDK's UI message stream. Closing the request (Stop, or closing the panel) stops the agent.
         const request = JSON.parse(body);
         const account = [request.account, request.agent, 'claude'].find(knownAccount);
         const gone = new AbortController();
         res.on('close', () => { if (!res.writableFinished) gone.abort(); });
-        res.writeHead(200, { 'content-type': 'application/x-ndjson' });
-        const emit = m => { if (!res.destroyed) res.write(JSON.stringify(m) + '\n'); };
-        const run = () => chat(account, request, emit, gone.signal).catch(e => {
-          if (!summaries || !/thinking-display/.test(e.message)) throw e;
-          summaries = false;
-          return run();
+        const stream = createUIMessageStream({
+          onError: e => e.message,
+          async execute({ writer }) {
+            const out = parts(chunk => writer.write(chunk));
+            const run = () => chat(account, request, out, gone.signal).catch(e => {
+              if (!summaries || !/thinking-display/.test(e.message)) throw e;
+              summaries = false;
+              return run();
+            });
+            writer.write({ type: 'start' });
+            await run();
+            out.close();
+            writer.write({ type: 'finish', finishReason: 'stop' });
+          }
         });
-        try { await run(); emit({ type: 'done' }); }
-        catch (e) { if (!gone.signal.aborted) emit({ type: 'error', error: e.message }); }
-        return res.end();
+        return pipeUIMessageStreamToResponse({ response: res, stream });
       }
       reply(404, { error: 'not found' });
     } catch (e) { reply(500, { error: e.message }); }

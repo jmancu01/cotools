@@ -1,20 +1,23 @@
-import { sp, I, claudeMark, gptMark, esc } from './kit.js';
+import { sp, ic, claudeMark, gptMark, esc } from './brand.js';
 import { CAPABILITIES } from './capabilities.js';
-import { AGENTS, complete, isConnected, listConnectors, decide, listAccounts, signIn, signOut, builtinReady, accountOf } from './ai.js';
+import { AGENTS, stream, isConnected, listConnectors, decide, listAccounts, signIn, signOut, builtinReady, accountOf } from './ai.js';
 import { systemPrompt, connectorPrompt, extractTool, proseOf } from './prompt.js';
 import { parseTool } from './parse.js';
 import { toolIcon } from './tool-icons.js';
 import { siteOf, findFavicon } from './favicons.js';
 import { openFrame, closeFrame, hasFrame } from './frames.js';
-import { mountConnect, getSettings, saveSettings, copyText, APP } from './connect.js';
+import { mountConnect, getSettings, saveSettings, APP } from './connect.js';
 import { currentPage, readPage, pickOnPage, cancelPick } from './page.js';
 import { markdown } from './md.js';
 import { toolBlock, writingBlock, withTheme } from './ui/block.js';
-import { trail, trailShell, items, headline, WORDS } from './trail.js';
+import { trail, reasoning, items, headline } from './trail.js';
 import { firstAsk, siteNotes } from './sites.js';
 import { logos, logo } from './logos.js';
+import { Chat, message as newMessage, failure, turns, upgrade, textOf, thoughtOf, errorOf, callsOf } from './chat.js';
 
 const $ = s => document.querySelector(s);
+const ui = __ui.mount(document.body);
+const toast = (text, options) => ui.toast(text, options);
 const local = chrome.storage.local;
 const send = async msg => {
   const r = await chrome.runtime.sendMessage(msg);
@@ -28,19 +31,17 @@ const S = {
  
   chat: newChat(), chats: [],
   draft: '', page: null, usePage: true, picked: null, picking: false,
-  busy: null,                       // {doing, thought, text, shown, began, controller} while a reply is being written
+  busy: null,                       // {chat, engine, doing, shown, began, stopped} while a reply is being written
   connectors: null,                 // what is set up in their Claude, once asked
   accounts: null, adding: false, signing: null, // the agents' sign-ins, from the bridge
   builtin: false,                   // Chrome's own model can run here
   fresh: '', first: false,           // what to animate in next; is this the suggested first prompt
-  stick: true,                      // the chat follows its end, until the user scrolls up
-  tools: {}, running: {}, userScripts: true, templates: [], menu: null, viewing: null,
+  tools: {}, running: {}, userScripts: true, templates: [], viewing: null,
   still: false, seenTools: false    // the last click came from the keyboard, so nothing should move
 };
 
 // ---------- which chat this is ----------
-const skin = () => ['claude-code', 'anthropic'].includes(S.settings.provider || 'claude-code') ? 'claude' : 'gpt';
-const isClaude = () => skin() === 'claude';
+const isClaude = () => ['claude-code', 'anthropic'].includes(S.settings.provider || 'claude-code');
 const provider = () => S.settings.provider || 'claude-code';
 const viaKey = () => ['anthropic', 'openai'].includes(provider());
 const chatName = () => isClaude() ? 'Claude' : provider() === 'builtin' ? 'Chrome’s built-in model'
@@ -67,18 +68,18 @@ function choices() {
 }
 const inUse = g => g.provider === provider() && (!g.account || g.account === accountOf(S.settings));
 const picks = m => m.id === model() || (!model() && m.main);
-function modelButton() {
-  const g = choices().find(inUse), m = g?.models.find(picks);
-  const label = m?.name || model() || chatName();
-  return `<button type="button" class="model" popovertarget="models" aria-label="Model: ${esc(label)}"><span>${esc(label)}</span>${I.down}</button>`;
+function modelLabel() {
+  const m = choices().find(inUse)?.models.find(picks);
+  return m?.name || model() || chatName();
 }
 function modelsMenu() {
   S.choices = [];
-  $('#models').innerHTML = choices().map(g => `<h2>${g.provider === 'builtin' ? I.chip : ['claude-code', 'anthropic'].includes(g.provider) ? claudeMark(14) : gptMark(14)}${esc(g.name)}${g.who ? `<small>${esc(g.who)}</small>` : ''}</h2><ul>${g.models.map(m => {
+  const mark = p => p === 'builtin' ? ic('chip') : ['claude-code', 'anthropic'].includes(p) ? claudeMark(14) : gptMark(14);
+  $('#models').innerHTML = choices().map(g => `<div data-ui="group"><h3>${mark(g.provider)}${esc(g.name)}${g.who ? `<small>${esc(g.who)}</small>` : ''}</h3>${g.models.map(m => {
     const on = inUse(g) && picks(m);
     S.choices.push({ provider: g.provider, account: g.account, model: m.id });
-    return `<li><button type="button" data-choose="${S.choices.length - 1}" aria-pressed="${on}"><span>${esc(m.name)}</span>${on ? I.check : ''}</button></li>`;
-  }).join('')}</ul>`).join('') + '<button type="button" class="link" data-view="settings">Add an account</button>';
+    return `<button type="button" data-choose="${S.choices.length - 1}" data-close aria-pressed="${on}"><span>${esc(m.name)}</span>${on ? ic('check') : ''}</button>`;
+  }).join('')}</div>`).join('') + '<div data-ui="group"><button type="button" data-view="settings" data-close><span>Add an account</span></button></div>';
 }
 async function refreshAccounts() {
   if (!S.settings.bridgeToken) return;
@@ -88,7 +89,7 @@ async function refreshAccounts() {
   S.accounts = list;
   local.set({ accounts: list });
   if (S.view === 'settings') render(); else renderComposer();
-  if ($('#models').matches(':popover-open')) modelsMenu();
+  if ($('#models')?.matches(':popover-open')) modelsMenu();
 }
 
 // ---------- connectors ----------
@@ -106,18 +107,20 @@ const unique = (list, key, preferred) => {
   return [...seen.values()];
 };
 
-// The + menu: the same in both looks.
+// The + menu.
 function moreMenu(error) {
+  const box = $('#more');
+  if (!box) return;
   const list = S.connectors, can = S.page && S.userScripts, account = connectorAccount();
   const row = c => {
-    const ready = c.status === 'connected';
-    return `<li>${ready ? `<label>${logo(shortName(c.name))}<span>${esc(shortName(c.name))}</span><input type="checkbox" role="switch" value="${esc(c.name)}"${picked().includes(c.name) ? ' checked' : ''}></label>`
-      : `<div>${logo(shortName(c.name))}<span>${esc(shortName(c.name))}</span><small>${c.status === 'needs-auth' ? 'Needs sign-in' : 'Not available'}</small></div>`}</li>`;
+    const name = shortName(c.name), head = `${logo(name)}<span>${esc(name)}</span>`;
+    return c.status === 'connected' ? `<label>${head}<input type="checkbox" data-ui="switch" value="${esc(c.name)}"${picked().includes(c.name) ? ' checked' : ''}></label>`
+      : `<div>${head}<small>${c.status === 'needs-auth' ? 'Needs sign-in' : 'Not available'}</small></div>`;
   };
-  const connectors = !account ? '' : `<h2>Connectors</h2>${error ? `<p>${esc(error)}</p>` : !list ? '<p class="shine">Asking your Claude</p>'
-    : list.length ? `<ul>${unique(list, c => shortName(c.name).toLowerCase(), c => c.status === 'connected').map(row).join('')}</ul><p>${canConnect() ? 'Claude asks you before it uses one.' : 'Turning one on switches this chat to Claude.'}</p>` : '<p>Your Claude has no connectors yet.</p>'}
-    <button type="button" class="link" data-manage-connectors>Manage connectors</button>`;
-  $('#more').innerHTML = `<ul><li><button type="button" data-pick${can ? '' : ' disabled'}>${I.page}<span>${S.picking ? 'Stop picking' : 'Pick something on the page'}${can ? '' : '<small>Open a website first</small>'}</span></button></li></ul>${connectors}`;
+  const connectors = !account ? '' : `<div data-ui="group"><h3>Connectors</h3>${error ? `<p>${esc(error)}</p>` : !list ? '<p><span data-ui="shimmer">Asking your Claude</span></p>'
+    : list.length ? `${unique(list, c => shortName(c.name).toLowerCase(), c => c.status === 'connected').map(row).join('')}<p>${canConnect() ? 'Claude asks you before it uses one.' : 'Turning one on switches this chat to Claude.'}</p>` : '<p>Your Claude has no connectors yet.</p>'}
+    <button type="button" data-manage-connectors data-close><span>Manage connectors</span>${ic('external')}</button></div>`;
+  box.innerHTML = `<div data-ui="group"><button type="button" data-pick data-close${can ? '' : ' disabled'}>${ic('page')}<span>${S.picking ? 'Stop picking' : 'Pick something on the page'}${can ? '' : '<small>Open a website first</small>'}</span></button></div>${connectors}`;
 }
 async function loadConnectors() {
   const account = connectorAccount();
@@ -133,35 +136,29 @@ async function loadConnectors() {
   catch (e) { moreMenu(e.message); }
 }
 
-function approvalCard({ connector, tool, input, readOnly }) {
-  return `<div class="ask"><p>${logo(shortName(connector))}<b>${esc(shortName(connector))}</b>: ${esc(words(tool))}</p><pre tabindex="0">${esc(JSON.stringify(input, null, 2))}</pre>
-    <div><button type="button" class="btn small press" data-allow="once">Allow</button>${readOnly ? '<button type="button" class="btn small quiet press" data-allow="chat">Allow for this chat</button>' : ''}<button type="button" class="btn small quiet press" data-allow="no">Don’t allow</button></div></div>`;
+function approvalCard({ approval, toolName, input, toolMetadata: { connector, readOnly } }) {
+  return `<div data-ui="approval" class="call"><p>${logo(shortName(connector))} <b>${esc(shortName(connector))}</b>: ${esc(words(toolName))}</p><pre tabindex="0">${esc(JSON.stringify(input, null, 2))}</pre>
+    <div data-part="footer"><button data-ui="button" data-size="small" data-variant="primary" data-allow="once">Allow</button>${readOnly ? '<button data-ui="button" data-size="small" data-allow="chat">Allow for this chat</button>' : ''}<button data-ui="button" data-size="small" data-allow="no">Don’t allow</button></div></div>`;
 }
+const waiting = reply => reply ? callsOf(reply).filter(c => c.state === 'approval-requested') : [];
 // Shows the next call that is waiting for an answer, if any.
-function showApproval(busy) {
+function showApproval(reply) {
   const slot = $('#live .approval');
   if (!slot) return;
-  const next = busy.asks[0];
-  if (slot.dataset.id === (next?.id || '')) return;
-  slot.dataset.id = next?.id || '';
+  const next = waiting(reply)[0];
+  if (slot.dataset.id === (next?.approval.id || '')) return;
+  slot.dataset.id = next?.approval.id || '';
   slot.innerHTML = next ? approvalCard(next) : '';
-  if (next) $('.log').scrollTop = 1e9;
+  if (next) $('.log').follow?.();
 }
-function answerCall(busy, call, allow) {
-  busy.doing = `${allow ? 'Using' : 'Skipped'} ${shortName(call.connector)}`;
-  if (allow) busy.used.add(shortName(call.connector));
-  decide(S.settings, call.id, allow).catch(e => toast(e.message));
+function answerCall(busy, call, approved) {
+  busy.doing = `${approved ? 'Using' : 'Skipped'} ${shortName(call.toolMetadata.connector)}`;
+  if (approved) busy.used.add(shortName(call.toolMetadata.connector));
+  busy.engine.addToolApprovalResponse({ id: call.approval.id, approved });
+  decide(S.settings, call.approval.id, approved).catch(e => toast(e.message, { tone: 'danger' }));
 }
 
 // ---------- small parts ----------
-function toast(text) {
-  $('#toasts').innerHTML = sp.toast(esc(text));
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => {
-    $('#toasts .toast').classList.add('gone');
-    toast.timer = setTimeout(() => { $('#toasts').innerHTML = ''; }, 200);
-  }, 4000);
-}
 const surfaceText = t => {
   if (t.surface === 'panel') return 'Opens in this panel';
   if (t.surface === 'background') return 'Runs in the background';
@@ -174,11 +171,10 @@ const surfaceText = t => {
 // ---------- views ----------
 function render() {
   const connected = isConnected(S.settings) && !S.reconnect;
-  document.body.dataset.skin = connected && S.view === 'create' ? skin() : '';
   $('#top').hidden = !connected;
-  for (const b of document.querySelectorAll('#top [data-view]')) b.dataset.view === S.view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  lightPill();
-  $('#chats').hidden = S.view !== 'create' || !S.chats.length;
+  $('#chats').hidden = S.view !== 'create';
+  $('#home').hidden = S.view === 'create';
+  $('#title').textContent = { tools: 'Tools', settings: 'Settings' }[S.view] || '';
   $('#newChat').hidden = S.view !== 'create' || !S.chat.messages.length;
   $('#newTool').hidden = !connected || S.view !== 'tools' || !Object.keys(S.tools).length;
   $('#warn').hidden = S.userScripts || !connected;
@@ -187,8 +183,9 @@ function render() {
     if (view.dataset.name === 'join') return;
     view.dataset.name = 'join';
     delete view.dataset.chat;
-    view.innerHTML = `<div class="join"><h1 class="two">${S.reconnect ? '<b>Reconnect your agent.</b> The bridge on this computer stopped.' : '<b>Connect your agent.</b> One prompt, then you can change any page.'}</h1><div class="connect"></div>
-      ${S.reconnect ? '<button type="button" class="link" data-cancel-reconnect>Back to the chat</button>' : ''}</div>`;
+    const lost = S.reconnect && !!S.settings.bridgeToken; // from the built-in model there was nothing to lose
+    view.innerHTML = `<div class="join"><h2>${lost ? 'Reconnect your agent' : 'Connect your agent'}</h2><p class="muted">${lost ? 'The bridge on this computer stopped.' : 'One prompt, then you can change any page.'}</p><div class="connect"></div>
+      ${S.reconnect ? '<button data-ui="button" data-variant="ghost" data-cancel-reconnect>Back to the chat</button>' : ''}</div>`;
     mountConnect(view.querySelector('.connect'));
     return;
   }
@@ -201,76 +198,79 @@ function render() {
   if (was && was !== S.view) ease(view.firstElementChild, { opacity: 0, transform: `translateX(${Math.sign(VIEWS.indexOf(S.view) - VIEWS.indexOf(was)) * 10}px)` });
 }
 const VIEWS = ['join', 'create', 'tools', 'settings'];
-// The black pill is a second, lit copy of the tabs, cut to the current one, so the text turns white exactly where the pill is.
-function lightPill() {
-  const nav = $('#top .pills'), b = nav.querySelector('[aria-current]'), lit = nav.querySelector('.lit');
-  lit.classList.toggle('off', !b);
-  if (b?.offsetWidth) lit.style.clipPath = `inset(0 ${nav.clientWidth - b.offsetLeft - b.offsetWidth}px 0 ${b.offsetLeft}px round 99px)`;
-}
-
 const hello = () => {
   const h = new Date().getHours();
   return `${h < 5 || h >= 18 ? 'Good evening' : h < 12 ? 'Good morning' : 'Good afternoon'}${S.settings.name ? ', ' + esc(S.settings.name) : ''}`;
 };
 
 function composer(placeholder) {
-  return `<form class="box" id="ask"><div id="picked"></div><label class="sr" for="msg">Message ${esc(chatName())}</label>
-    <textarea id="msg" rows="1" placeholder="${placeholder}">${esc(S.draft)}</textarea>
-    <div class="tools"><span id="context"></span><span class="grow"></span><span id="pickModel"></span><span id="go"></span></div></form>`;
+  return `<form data-ui="ask" id="ask"><div id="picked"></div>
+    <textarea id="msg" rows="1" placeholder="${placeholder}" aria-label="Message ${esc(chatName())}">${esc(S.draft)}</textarea>
+    <div data-part="bar">
+      <div data-ui="popover"><button type="button" data-ui="button" data-variant="ghost" data-size="small" class="more" aria-label="Add">${ic('plus')}<em></em></button><div data-part="content" id="more"></div></div>
+      <span id="context"></span><span data-grow></span>
+      <div data-ui="popover" data-align="end"><button type="button" data-ui="button" data-variant="ghost" data-size="small" class="model"><span></span>${ic('down')}</button><div data-part="content" id="models"></div></div>
+      <button type="button" data-ui="button" data-icon="stop" data-stop aria-label="Stop" hidden></button>
+      <button type="submit" data-part="send" id="send" aria-label="Send message">${ic('up')}</button>
+    </div></form>`;
 }
 // The bits of the composer that change while you type or browse, so the text box keeps its focus.
 function renderComposer() {
   if (!$('#ask')) return;
-  $('#picked').innerHTML = S.picked ? `<span class="picked">${I.page}<span>${esc(S.picked.text)}</span><button type="button" data-unpick aria-label="Remove the picked element">${I.x}</button></span>` : '';
-  const can = S.page && S.userScripts;
-  const n = picked().length;
-  $('#context').innerHTML = `<button type="button" class="ib more" popovertarget="more" aria-label="Add${n ? `, ${n} connector${n > 1 ? 's' : ''} on` : ''}" aria-pressed="${S.picking}">${I.plus}${n ? `<em>${n}</em>` : ''}</button>
-    ${can ? `<button type="button" class="ctx" data-use-page aria-pressed="${S.usePage}" title="${S.usePage ? `${esc(chatName())} will see the text and layout of this page` : 'This page is not shared'}">${I.page}<span>${esc(S.page.host)}</span></button>` : ''}`;
-  $('#pickModel').innerHTML = modelButton();
-  if ($('#more').matches(':popover-open')) moreMenu();
-  const full = !!S.draft.trim();
-  $('#go').innerHTML = S.busy ? `<button type="button" class="go press" data-stop aria-label="Stop">${I.stop}</button>`
-    : `<button class="go press" id="send" aria-label="Send message"${full ? '' : ' disabled'}>${I.up}</button>`;
+  $('#picked').innerHTML = S.picked ? `<span data-ui="chip" class="picked">${ic('page')}<span>${esc(S.picked.text)}</span><button type="button" data-unpick aria-label="Remove the picked element">${ic('x')}</button></span>` : '';
+  const can = S.page && S.userScripts, n = picked().length, label = modelLabel();
+  $('.more').setAttribute('aria-label', `Add${n ? `, ${n} connector${n > 1 ? 's' : ''} on` : ''}`);
+  $('.more em').textContent = n || '';
+  $('#context').innerHTML = can ? `<button type="button" data-ui="chip" data-use-page aria-pressed="${S.usePage}" title="${S.usePage ? `${esc(chatName())} will see the text and layout of this page` : 'This page is not shared'}">${ic('page')}<span>${esc(S.page.host)}</span></button>` : '';
+  $('.model > span').textContent = label;
+  $('.model').setAttribute('aria-label', `Model: ${label}`);
+  if ($('#more')?.matches(':popover-open')) moreMenu();
+  $('[data-stop]').hidden = !S.busy;
+  $('#send').hidden = !!S.busy;
+  $('#send').disabled = !S.draft.trim();
 }
 
 // A version that was replaced, or a tool that was deleted. The current one is a block.
-function toolCard(m, latest) {
-  const t = S.tools[m.toolId], there = !!t, sheet = `<span class="sheet" aria-hidden="true">${t ? iconOf(t) : I.tool}</span>`;
-  const text = `<button type="button" class="t" data-code="${esc(m.toolId)}"${there ? '' : ' disabled'}><b>${esc(m.name)}</b><small>${latest ? 'Deleted' : 'Earlier version'}</small></button>`;
-  return `<div class="tool">${isClaude() ? text + sheet : sheet + text}</div>`;
+function toolCard({ toolId, name }, latest) {
+  return `<div data-ui="list"><button data-ui="item" data-code="${esc(toolId)}"${S.tools[toolId] ? '' : ' disabled'}>${ic('code')}<div><b>${esc(name)}</b><small>${latest ? 'Deleted' : 'Earlier version'}</small></div></button></div>`;
 }
 
-const isLatest = (m, i) => !!m.toolId && !S.chat.messages.some((n, j) => j > i && n.toolId === m.toolId);
-function message(m, i) {
-  if (m.role === 'user') return `<div class="turn">${m.picked ? `<p class="about">${I.page}${esc(m.picked)}</p>` : ''}<p class="me">${esc(m.text)}</p></div>`;
-  if (m.error) return `<div class="err" role="alert"><p>${esc(m.text)}</p>${m.offline ? '<button type="button" class="btn small press" data-reconnect>Reconnect</button>'
-    : m.fix ? `<button type="button" class="btn small press" data-fix="${i}">Fix it</button>` : '<button type="button" class="btn small quiet press" data-retry>Try again</button>'}</div>`;
-  const latest = isLatest(m, i), card = m.toolId && !(latest && S.tools[m.toolId]);
-  return `<div class="turn">${m.trail ? trail(m.trail, m.stopped) : m.step ? `<p class="step">${esc(m.step)}</p>` : ''}<div class="say">${markdown(m.text)}</div><div class="slot">${card ? toolCard(m, latest) : ''}</div><div class="tail"></div></div>`;
+const isLatest = (m, i) => !!m.metadata?.toolId && !S.chat.messages.some((n, j) => j > i && n.metadata?.toolId === m.metadata.toolId);
+function turn(m, i) {
+  const meta = m.metadata || {}, error = errorOf(m), text = textOf(m);
+  if (m.role === 'user') return `<div class="turn">${meta.picked ? `<p class="about">${ic('page')}${esc(meta.picked)}</p>` : ''}<div data-ui="message" data-from="user" class="me">${esc(text)}</div></div>`;
+  if (error) return `<div data-ui="note" data-tone="danger" class="err" role="alert">${ic('alert')}<p>${esc(error.text)}</p>${error.offline ? '<button data-ui="button" data-size="small" data-reconnect>Reconnect</button>'
+    : error.fix ? `<button data-ui="button" data-size="small" data-variant="primary" data-fix="${i}">Fix it</button>` : '<button data-ui="button" data-size="small" data-retry>Try again</button>'}</div>`;
+  const latest = isLatest(m, i), card = meta.toolId && !(latest && S.tools[meta.toolId]);
+  const thought = thoughtOf(m), did = meta.trail || meta.seconds && { seconds: meta.seconds, read: meta.read, used: meta.used, wrote: meta.wrote, open: meta.open };
+  const activity = did ? trail({ ...did, thought }, meta.stopped) : meta.step ? `<p class="step muted">${esc(meta.step)}</p>` : '';
+  return `<div class="turn">${activity}<div data-ui="response" class="say">${markdown(text)}</div><div class="slot">${card ? toolCard(meta, latest) : ''}</div><div class="tail"></div></div>`;
 }
-const ending = i => `<div class="acts"><button type="button" class="ib" data-copy-text="${i}" aria-label="Copy"><span class="swap"><span>${I.copy}</span><span>${I.check}</span></span></button><button type="button" class="ib" data-retry aria-label="Try again">${I.retry}</button></div>${isClaude() ? `<div class="sig">${claudeMark(26)}</div>` : ''}`;
+const ending = m => `<div class="acts"><button data-ui="button" data-variant="ghost" data-size="small" data-icon="copy" data-copy="${esc(textOf(m))}" aria-label="Copy"></button><button data-ui="button" data-variant="ghost" data-size="small" data-icon="refresh" data-retry aria-label="Try again"></button></div>`;
 
 // Each message keeps its element for as long as it says the same thing. A tool's preview is a frame,
 // and a frame that is taken out and put back loads again, which would make the chat jump.
-let turns = []; // {m, html, el, end, block}
+let drawn = []; // {m, html, el, end, block}
 const dropTurn = t => { t.block?.stop(); t.el.remove(); };
-function clearTurns() { turns.forEach(dropTurn); turns = []; }
+function clearTurns() { drawn.forEach(dropTurn); drawn = []; }
+// The reply being written is drawn by renderLive until it is finished.
+const writingNow = () => S.busy?.chat === S.chat && S.chat.messages.at(-1)?.role === 'assistant' ? S.chat.messages.at(-1) : null;
 function drawTurns() {
-  const { messages } = S.chat;
-  const same = turns.findIndex((t, i) => t.m !== messages[i]);
-  if (same >= 0) turns.splice(same).forEach(dropTurn);
+  const live = writingNow(), messages = live ? S.chat.messages.slice(0, -1) : S.chat.messages;
+  const same = drawn.findIndex((t, i) => t.m !== messages[i]);
+  if (same >= 0) drawn.splice(same).forEach(dropTurn);
   messages.forEach((m, i) => {
-    const t = turns[i] ||= { m, html: '', el: null, end: '', block: null }, html = message(m, i);
+    const t = drawn[i] ||= { m, html: '', el: null, end: '', block: null }, html = turn(m, i);
     if (t.html !== html) {
       const el = document.createRange().createContextualFragment(html).firstElementChild;
       t.block?.stop();
       t.el ? t.el.replaceWith(el) : $('#messages').append(el);
       Object.assign(t, { html, el, end: '', block: null });
     }
-    if (m.role === 'user' || m.error) return;
-    const end = i === messages.length - 1 && !S.busy ? ending(i) : '';
+    if (m.role === 'user' || errorOf(m)) return;
+    const end = i === messages.length - 1 && !S.busy ? ending(m) : '';
     if (t.end !== end) t.el.querySelector('.tail').innerHTML = t.end = end;
-    const tool = isLatest(m, i) && S.tools[m.toolId];
+    const tool = isLatest(m, i) && S.tools[m.metadata.toolId];
     if (!tool) return;
     // Restyling is already on screen. Anything else that changed in the tool needs a new block, but not in the middle of a reply.
     if (t.block && !S.busy && withTheme(t.block.html(), {}) !== withTheme(tool.html, {})) { t.block.stop(); t.block = null; }
@@ -281,10 +281,10 @@ function drawTurns() {
 function blockFor({ id, html, surface }) {
   const panel = surface === 'panel';
   return toolBlock({
-    html, skin: skin(), grow: S.fresh === 'reply', runLabel: panel ? 'Open' : 'Run',
+    html, grow: S.fresh === 'reply', runLabel: panel ? 'Open' : 'Run',
     onRun: async () => await runTool(id) && !panel, // one that opens here has no Stop: Back does that
     onStop: () => send({ type: 'stop', id }).then(refresh),
-    onTheme: (_, html) => send({ type: 'save', id, html }).catch(e => toast(e.message))
+    onTheme: (_, html) => send({ type: 'save', id, html }).catch(e => toast(e.message, { tone: 'danger' }))
   });
 }
 function showCode(html) { $('#code pre').textContent = html; $('#code').showModal(); }
@@ -292,36 +292,27 @@ function showCode(html) { $('#code pre').textContent = html; $('#code').showModa
 // Keeps the composer and scroll area in place between messages, so nothing flashes and focus stays put.
 function renderChat() {
   const view = $('#view'), filled = !!S.chat.messages.length;
-  const key = [S.chat.id, skin(), filled, S.first].join();
+  const key = [S.chat.id, chatName(), filled, S.first].join();
   if (view.dataset.chat !== key) {
     view.dataset.chat = key;
     view.innerHTML = filled
-      ? `<div class="chat ${skin()}"><div class="log" tabindex="-1"><div id="messages"></div><div id="live" class="turn" aria-live="polite"></div></div>
-        <div class="foot">${composer(isClaude() ? 'Reply…' : 'Ask anything')}<p class="fine">${isClaude() ? 'Claude is AI and can make mistakes. Please double-check responses.' : `${esc(chatName())} can make mistakes. Check important info.`}</p></div></div>`
-      : `<div class="chat ${skin()}"><div class="empty"><h1 class="greet">${isClaude() ? claudeMark(28) + `<span>${hello()}</span>` : 'What are you working on?'}</h1>
-        ${composer(isClaude() ? 'How can I help you today?' : 'Ask anything')}${S.first ? '<p class="hint">Try this one on the page you have open. Press Enter to send it.</p>'
-          : provider() === 'builtin' && !S.settings.bridgeToken ? '<p class="hint">Using Chrome’s built-in model. <button type="button" class="link" data-reconnect>Connect Claude or ChatGPT</button> for better tools.</p>' : ''}</div></div>`;
+      ? `<div class="chat"><div data-ui="thread" class="log" tabindex="-1"><div id="messages"></div><div id="live" class="turn" aria-live="polite"></div></div>
+        <div class="foot">${composer('Reply…')}<p class="muted">${sp.name} can make mistakes. Check important info.</p></div></div>`
+      : `<div class="chat"><div class="empty"><h2>What should change on this page?</h2>
+        ${composer('Describe a change')}${S.first ? '<p class="hint muted">Try this one on the page you have open. Press Enter to send it.</p>'
+          : provider() === 'builtin' && !S.settings.bridgeToken ? '<div class="hint" data-ui="stack"><p class="muted">Using Chrome’s built-in model.</p><button data-ui="button" data-size="small" data-reconnect>Connect Claude or ChatGPT</button></div>' : ''}</div></div>`;
     clearTurns();
-    if (filled) {
-      const log = $('.log'), follow = new ResizeObserver(() => { if (S.stick) log.scrollTop = 1e9; });
-      log.addEventListener('scroll', () => { S.stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60; }, { passive: true });
-      follow.observe($('#messages')); follow.observe($('#live'));
-      S.stick = true;
-    }
     if (matchMedia('(pointer: fine)').matches && !S.viewing && !$('dialog[open]')) $('#msg').focus({ preventScroll: true });
   }
   if (filled) {
-    if (S.fresh) S.stick = true;
     drawTurns();
-    $('#messages').dataset.fresh = S.fresh;
-    S.fresh = '';
     renderLive();
-    if (S.stick) $('.log').scrollTop = 1e9;
+    if (S.fresh) queueMicrotask(() => $('.log')?.follow?.());
+    S.fresh = '';
   }
   if ($('#msg').value !== S.draft) $('#msg').value = S.draft;
   if (S.first) $('#msg').setSelectionRange(S.draft.length, S.draft.length);
   renderComposer();
-  grow();
 }
 
 // The reply being written. It has the same shape as a finished one, so finishing moves nothing.
@@ -329,47 +320,43 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 function renderLive() {
   const live = $('#live');
   if (!live) return;
-  live.hidden = !S.busy;
-  if (!S.busy) { live.innerHTML = ''; return; }
-  const { doing, text, shown, thought, began, read, used } = S.busy, goal = proseOf(text);
-  if (!live.firstChild) live.innerHTML = `${trailShell('', '', false)}<div class="say"></div><div class="approval"></div><div class="slot"></div>${isClaude() ? `<div class="sig work" aria-hidden="true">${claudeMark(26)}<span class="shine"></span><small></small></div>` : ''}`;
+  const busy = S.busy?.chat === S.chat ? S.busy : null;
+  live.hidden = !busy;
+  if (!busy) { live.innerHTML = ''; return; }
+  const reply = writingNow(), text = reply ? textOf(reply) : '', thought = reply ? thoughtOf(reply) : '', goal = proseOf(text);
+  if (!live.firstChild) live.innerHTML = `${reasoning('', '', false, true)}<div data-ui="response" class="say"></div><div class="approval"></div><div class="slot"></div>`;
   const writing = /```html|<!--\s*toolsmith/i.test(text);
-  const now = doing || (writing ? 'Writing the code' : text ? 'Answering' : headline(thought) || 'Thinking');
-  const label = live.querySelector('.step span');
-  if (label.textContent !== now) label.textContent = now;
-  label.classList.toggle('shine', !text || writing);
-  const list = live.querySelector('.trail ol'), steps = items({ read, thought, used: [...used] });
+  const now = busy.doing || (writing ? 'Writing the code' : text ? 'Answering' : headline(thought) || 'Thinking');
+  const seconds = Math.floor((Date.now() - busy.began) / 1000);
+  const label = live.querySelector('.trail summary span'), full = seconds > 2 ? `${now} · ${seconds}s` : now;
+  if (label.textContent !== full) label.textContent = full;
+  live.querySelector('.trail').toggleAttribute('data-live', !text || writing);
+  const list = live.querySelector('.trail ol'), steps = items({ read: busy.read, thought, used: [...busy.used] });
   if (list.html !== steps) {
     list.innerHTML = list.html = steps;
-    const box = list.querySelector('.thought');
+    const box = list.querySelector('[data-part=thought]');
     if (box) box.scrollTop = 1e9;
   }
-  if (isClaude()) {
-    const seconds = Math.floor((Date.now() - began) / 1000);
-    const word = `${WORDS[(Math.floor(began / 1000) + Math.floor(seconds / 3)) % WORDS.length]}…`, el = live.querySelector('.work span');
-    if (el.textContent !== word) el.textContent = word;
-    live.querySelector('.work small').textContent = seconds ? `${seconds}s` : '';
-  }
-  let part = goal.slice(0, Math.round(shown));
+  let part = goal.slice(0, Math.round(busy.shown));
   if ((part.match(/\*\*/g) || []).length % 2) part += '**'; // bold that hasn't been closed yet
   const prose = markdown(part), say = live.querySelector('.say');
   if (say.innerHTML !== prose) say.innerHTML = prose;
-  const code = shown >= goal.length && text.match(/(?:```html|<!--\s*toolsmith)[\s\S]*/i)?.[0];
+  const code = busy.shown >= goal.length && text.match(/(?:```html|<!--\s*toolsmith)[\s\S]*/i)?.[0];
   const slot = live.querySelector('.slot');
   if (code) {
-    if (!slot.firstChild) slot.append(writingBlock(skin()));
+    if (!slot.firstChild) slot.append(writingBlock());
     slot.firstChild.update(code);
   } else slot.replaceChildren();
-  showApproval(S.busy);
-  if (S.stick) $('.log').scrollTop = 1e9;
+  showApproval(reply);
 }
 // Text arrives in lumps. This lets it out evenly, faster when there is more waiting.
+const replyText = busy => { const last = busy.chat.messages.at(-1); return last?.role === 'assistant' ? proseOf(textOf(last)) : ''; };
 function reveal(busy) {
   if (busy.ticking) return;
   busy.ticking = true;
   const tick = () => {
     if (S.busy !== busy) return;
-    const goal = proseOf(busy.text).length;
+    const goal = replyText(busy).length;
     busy.shown = document.hidden || still.matches ? goal : Math.min(goal, busy.shown + Math.max(1, (goal - busy.shown) / 14));
     renderLive();
     busy.ticking = busy.shown < goal;
@@ -378,7 +365,7 @@ function reveal(busy) {
   document.hidden ? tick() : requestAnimationFrame(tick);
 }
 async function revealed(busy) {
-  for (let i = 0; i < 50 && S.busy === busy && !document.hidden && busy.shown < proseOf(busy.text).length; i++) await new Promise(r => setTimeout(r, 30));
+  for (let i = 0; i < 50 && S.busy === busy && !document.hidden && busy.shown < replyText(busy).length; i++) await new Promise(r => setTimeout(r, 30));
 }
 
 // The tools list is updated in place, row by row, so switches slide, rows travel and focus stays put.
@@ -406,23 +393,27 @@ function iconOf(t, size) {
 
 function toolsShell() {
   const tile = name => `<i>${toolIcon(name, 'page', 20)}</i>`;
-  return `<div class="plain" id="tools"><div class="fold" id="blank"><div><div class="blank"><div class="fan" aria-hidden="true">${tile('color')}${tile('eye-off')}<i>${sp.mark(26)}</i></div>
-      <h2>Make your first tool</h2><p>Ask for a change on any website. The tool it makes is kept here.</p>${sp.button('New tool', { attrs: 'data-new' })}</div></div></div>
-    <ul id="library"></ul></div>`;
+  return `<div class="page" id="tools"><div data-ui="fold" id="blank"><div><div data-ui="empty"><div data-ui="fan" aria-hidden="true">${tile('color')}${tile('eye-off')}<i>${sp.mark(26)}</i></div>
+      <h2>Make your first tool</h2><span>Ask for a change on any website. The tool it makes is kept here.</span><button data-ui="button" data-variant="primary" data-new>New tool</button></div></div></div>
+    <ul data-ui="list" data-variant="flat" id="library"></ul></div>`;
 }
 function toolRow(key) {
   const li = document.createElement('li');
   li.dataset.key = key;
-  li.innerHTML = '<div class="row"><span class="ico"></span><button type="button" class="t"><b></b><small></small></button><span class="end"></span></div>';
+  li.dataset.ui = 'item';
+  li.innerHTML = '<span data-part="tile"></span><button type="button" class="t" data-part="main"><b></b><small></small></button><span class="end"></span>';
   return li;
 }
+const menuItem = (attr, id, icon, label, tone = '') => `<button type="button" ${attr}="${esc(id)}"${tone ? ` data-tone="${tone}"` : ''}>${ic(icon)}${label}</button>`;
+const menuFor = (t, on) => menuItem('data-edit', t.id, 'edit', 'Edit in chat') + (on && t.surface === 'panel' ? menuItem('data-end', t.id, 'stop', 'Stop') : '') + menuItem('data-code', t.id, 'code', 'View code') + (t.source === 'cli' ? '' : menuItem('data-delete', t.id, 'trash', 'Delete', 'danger'));
 function fillRow(li, t, mine) {
   const $$ = s => li.querySelector(s), id = esc(t.id), on = mine && !!S.running[t.id], panel = t.surface === 'panel';
   const put = (el, html) => { if (el.html === html) return false; el.innerHTML = el.html = html; return true; };
   const kind = !mine ? 'ready' : panel ? 'panel' : 'switch', was = li.dataset.kind;
   li.dataset.kind = kind;
-  li.classList.toggle('on', on);
-  put($$('.ico'), iconOf(t));
+  li.toggleAttribute('data-on', on);
+  li.toggleAttribute('data-added', mine);
+  put($$('[data-part=tile]'), iconOf(t));
   put($$('b'), esc(t.name));
   const main = $$('.t');
   for (const k of ['template', 'run', 'menu']) delete main.dataset[k];
@@ -431,17 +422,14 @@ function fillRow(li, t, mine) {
   put($$('small'), mine ? `${panel && on ? 'Running · ' : ''}${esc(surfaceText(t))}${t.source === 'cli' ? ' · from your tools folder' : ''}` : esc(t.description));
   li.changed = !!was && was !== kind;
   if (was !== kind) {
-    $$('.end').innerHTML = !mine ? `<span class="plus">${I.plus}</span>`
-      : `${panel ? '' : sp.toggle(esc(t.name), on, `data-run="${id}"`)}<button type="button" class="ib" data-menu="${id}" popovertarget="toolMenu" aria-expanded="false">${I.more}</button>`;
+    $$('.end').innerHTML = !mine ? `<span data-part="reveal">${ic('plus')}</span>`
+      : `${panel ? '' : `<input type="checkbox" data-ui="switch" data-run="${id}">`}<div data-ui="menu" data-align="end"><button type="button" data-ui="button" data-variant="ghost" data-size="small" data-icon="more"></button><div data-part="list"></div></div>`;
     if (was) { ease($$('.end'), { opacity: 0, transform: 'scale(.9)' }); ease($$('small'), { opacity: 0 }); }
   }
-  $$('.sw')?.setAttribute('aria-checked', on);
-  $$('.sw')?.setAttribute('aria-label', t.name);
-  $$('.ib')?.setAttribute('aria-label', `More for ${t.name}`);
-}
-function toolMenu(id) {
-  const t = S.tools[id], item = (attr, label, kind = '') => `<li><button type="button" ${attr}="${esc(id)}" class="${kind}">${label}</button></li>`;
-  $('#toolMenu').innerHTML = `${t.description ? `<p>${esc(t.description)}</p>` : ''}<ul>${item('data-edit', 'Edit in chat')}${S.running[id] && t.surface === 'panel' ? item('data-end', 'Stop') : ''}${item('data-code', 'View code')}${t.source === 'cli' ? '' : item('data-delete', 'Delete', 'danger')}</ul>`;
+  const toggle = $$('.end input');
+  if (toggle) { toggle.checked = on; toggle.setAttribute('aria-label', t.name); }
+  $$('[data-icon=more]')?.setAttribute('aria-label', `More for ${t.name}`);
+  if (mine) put($$('[data-part=list]'), menuFor(t, on));
 }
 function renderTools(view) {
   const fresh = !$('#tools');
@@ -451,8 +439,7 @@ function renderTools(view) {
   // A ready-made one is not offered next to a tool of the same name.
   const plain = name => name.trim().toLowerCase(), have = new Set(mine.map(t => plain(t.name)));
   const ready = S.templates.map(t => ({ ...t, id: 'template:' + t.file })).filter(t => !S.tools[t.id] && !have.has(plain(t.name)));
-  $('#tools').classList.toggle('none', !mine.length);
-  $('#blank').classList.toggle('open', !mine.length);
+  $('#blank').toggleAttribute('data-open', !mine.length);
 
   const rows = new Map([...list.children].filter(li => li.dataset.key).map(li => [li.dataset.key, li]));
   const before = new Map([...rows.values()].map(li => [li, li.getBoundingClientRect().top]));
@@ -494,37 +481,37 @@ function leaveRow(li) {
   setTimeout(() => li.remove(), 140);
 }
 
-// Settings is flat groups of rows: a label outside, one surface, nothing boxed inside it.
-const API = [['anthropic', 'Anthropic', 'Claude models', claudeMark(18)], ['openai', 'OpenAI', 'Or any compatible service', gptMark(18)], ['builtin', 'Chrome built-in', 'Runs on this computer, no key', I.chip]];
+// Settings is groups of rows: a label outside, one list, nothing boxed inside it.
+const API = [['anthropic', 'Anthropic', 'Claude models', claudeMark(18)], ['openai', 'OpenAI', 'Or any compatible service', gptMark(18)], ['builtin', 'Chrome built-in', 'Runs on this computer, no key', ic('chip')]];
 function settingsView() {
   const s = S.settings, current = s.provider || 'claude-code';
-  const open = S.api ?? (AGENTS[current] ? '' : current), saved = open === current;
-  const row = (attrs, icon, name, sub, end = '') => `<button type="button" class="item" ${attrs}><span class="ico">${icon}</span><span class="t"><b>${name}</b><small>${sub}</small></span>${end}</button>`;
-  const tick = on => `<span class="tick">${on ? I.check : ''}</span>`;
+  const open = S.api ?? (AGENTS[current] ? '' : current);
+  const row = (attrs, icon, name, sub, end = '') => `<button type="button" data-ui="item" ${attrs}><span data-part="tile">${icon}</span><div><b>${name}</b><small>${sub}</small></div>${end}</button>`;
+  const tick = on => on ? ic('check') : '';
   const account = a => {
     const icon = a.agent === 'claude' ? claudeMark(18) : gptMark(18), app = APP[a.agent], on = !!AGENTS[current] && accountOf(s) === a.id;
     if (!a.installed) return row('disabled', icon, app, `Install ${app} to use your ${a.agent === 'claude' ? 'Claude' : 'ChatGPT'} plan`);
-    if (!a.signedIn) return row(`data-sign-in="${a.agent}" data-account="${a.id}"`, icon, app, 'Not signed in · Sign in', I.right);
+    if (!a.signedIn) return row(`data-sign-in="${a.agent}" data-account="${a.id}"`, icon, app, 'Not signed in · Sign in', ic('right'));
     return row(`data-use-account="${a.id}" aria-pressed="${on}"`, icon, esc(a.email || app), `${on ? 'In use · ' : ''}${esc(a.plan)} · ${app}`, tick(on));
   };
   const accounts = S.accounts?.filter(a => a.installed || !a.extra);
-  const adding = S.signing ? `<div class="item"><span class="ico shine">${I.plug}</span><span class="t"><b>Finish signing in, in your browser</b><small>Pick the account you want to add</small></span><button type="button" class="btn small quiet press" data-cancel-sign-in>Cancel</button></div>`
-    : row(`data-add-account aria-expanded="${S.adding}"`, I.plus, 'Add another account', 'Switch between them in the model menu', I.down)
+  const adding = S.signing ? `<div data-ui="item"><span data-part="tile">${ic('plug')}</span><div><b><span data-ui="shimmer">Finish signing in, in your browser</span></b><small>Pick the account you want to add</small></div><button data-ui="button" data-size="small" data-cancel-sign-in>Cancel</button></div>`
+    : row(`data-add-account aria-expanded="${S.adding}"`, ic('plus'), 'Add another account', 'Switch between them in the model menu', ic('down'))
       + (S.adding ? row('data-sign-in="claude"', claudeMark(18), 'Claude account', 'Opens Claude’s sign-in page') + (S.accounts.some(a => a.agent === 'codex' && a.installed) ? row('data-sign-in="codex"', gptMark(18), 'ChatGPT account', 'Opens ChatGPT’s sign-in page') : '') : '');
   const extra = AGENTS[current] && S.accounts?.find(a => a.extra && a.id === accountOf(s));
   const agent = (id, name, plan, icon) => row(`data-provider="${id}" aria-pressed="${id === current}"`, icon, name, id === current ? `In use · your ${plan}` : `Your ${plan}`, tick(id === current));
-  const field = (id, label, type, value, hint) => `<label class="item"><span>${label}</span><input id="${id}" type="${type}" value="${esc(value || '')}" autocomplete="off" spellcheck="false" placeholder="${hint}"></label>`;
+  const field = (id, label, type, value, hint) => `<div data-ui="field"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(value || '')}" autocomplete="off" spellcheck="false" placeholder="${hint}"></div>`;
   const mine = s.apiProvider === open;
-  const fields = open && open !== 'builtin' ? `<div class="panel-card group">${field('apiKey', 'API key', 'password', mine && s.apiKey, 'Paste your key')}
-      ${field('model', 'Model', 'text', mine && s.apiModel, open === 'openai' ? 'Required' : 'Default')}${open === 'openai' ? field('baseUrl', 'Base URL', 'url', mine && s.baseUrl, 'api.openai.com/v1') : ''}</div>` : '';
-  return `<div class="plain"><div class="tools-h"><h1>Settings</h1></div>
-    <h2>Accounts</h2><div class="panel-card group">${!s.bridgeToken ? row('data-reconnect', I.plug, 'Connect Claude or ChatGPT', 'Use the plan you already pay for', I.right)
+  const fields = open && open !== 'builtin' ? `<div data-ui="card">${field('apiKey', 'API key', 'password', mine && s.apiKey, 'Paste your key')}
+      ${field('model', 'Model', 'text', mine && s.apiModel, open === 'openai' ? 'Required' : 'Default')}${open === 'openai' ? field('baseUrl', 'Base URL', 'url', mine && s.baseUrl, 'https://api.openai.com/v1') : ''}</div>` : '';
+  return `<div class="page">
+    <h2>Accounts</h2><div data-ui="list">${!s.bridgeToken ? row('data-reconnect', ic('plug'), 'Connect Claude or ChatGPT', 'Use the plan you already pay for', ic('right'))
       : accounts ? accounts.map(account).join('') + adding : agent('claude-code', APP.claude, 'Claude plan', claudeMark(18)) + agent('codex', APP.codex, 'ChatGPT plan', gptMark(18))}</div>
-    <p class="note">Chats run on this computer, on the plan you already pay for.</p>
-    <h2>API key</h2><div class="panel-card group">${API.map(([id, name, sub, icon]) => row(`data-api="${id}" aria-expanded="${id === open}"`, icon, name, `${id === current ? 'In use · ' : ''}${sub}`, id === current ? tick(true) : I.down)).join('')}</div>
-    ${open ? `<form id="api"><input type="hidden" id="provider" value="${open}">${fields}<button class="btn wide press">${open === 'builtin' ? 'Use this model' : 'Save'}</button></form>` : ''}
-    <p class="note">API keys are billed per use, and stored only in this browser.</p>
-    ${s.bridgeToken ? `<div class="panel-card group last">${extra ? `<button type="button" class="item danger" data-remove-account="${extra.id}">Remove ${esc(extra.email || 'this account')}</button>` : ''}<button type="button" class="item danger" data-disconnect>Disconnect agent</button></div>` : ''}</div>`;
+    <p class="muted">Chats run on this computer, on the plan you already pay for.</p>
+    <h2>API key</h2><div data-ui="list">${API.map(([id, name, sub, icon]) => row(`data-api="${id}" aria-expanded="${id === open}"`, icon, name, `${id === current ? 'In use · ' : ''}${sub}`, id === current ? tick(true) : ic('down'))).join('')}</div>
+    ${open ? `<form id="api" data-ui="stack"><input type="hidden" id="provider" value="${open}">${fields}<button data-ui="button" data-variant="primary" data-wide type="submit">${open === 'builtin' ? 'Use this model' : 'Save'}</button></form>` : ''}
+    <p class="muted">API keys are billed per use, and stored only in this browser.</p>
+    ${s.bridgeToken ? `${extra ? `<button data-ui="button" data-variant="danger" data-wide data-remove-account="${extra.id}">Remove ${esc(extra.email || 'this account')}</button>` : ''}<button data-ui="button" data-variant="danger" data-wide data-disconnect>Disconnect agent</button>` : ''}</div>`;
 }
 
 // ---------- chatting ----------
@@ -534,47 +521,39 @@ async function keepChat() {
   await local.set({ chats: S.chats, currentChat: S.chat.id });
 }
 function startChat(chat = newChat()) {
-  S.busy?.controller.abort();
+  stopReply();
   hideViewer();
   Object.assign(S, { chat, busy: null, picked: null, draft: '', view: 'create', reconnect: false, first: false });
   local.set({ currentChat: chat.messages.length ? chat.id : null });
   render();
 }
 
-// History goes along as plain text. Only the current code and the current page are sent in full.
-function conversation(page) {
-  const all = S.chat.messages.filter(m => !m.error || m.fix);
-  const tool = S.tools[S.chat.toolId];
-  return all.map((m, i) => {
-    if (m.role === 'assistant') return { role: 'assistant', content: m.error ? m.text : m.text + (m.toolId ? `\n[You wrote the tool "${m.name}"]` : '') };
-    if (i < all.length - 1) return { role: 'user', content: m.text };
-    const extra = [
-      tool && `<current_tool>\n${tool.html}\n</current_tool>`,
-      page && `<page url="${page.url}" title="${page.title.replace(/"/g, "'")}">\n${page.outline}</page>`,
-      m.pickedDetail && `<picked selector="${m.pickedDetail.selector.replace(/"/g, "'")}">\n${m.pickedDetail.outline}</picked>`
-    ].filter(Boolean);
-    return { role: 'user', content: [...extra, m.text].join('\n\n') };
-  });
+function stopReply() {
+  if (!S.busy) return;
+  S.busy.stopped = true;
+  S.busy.engine?.stop();
 }
 
 async function ask(text) {
   if (!text || S.busy) return;
   const chat = S.chat;
   chat.title ||= text.length > 42 ? text.slice(0, 42).replace(/\s+\S*$/, '') + '…' : text;
-  chat.messages.push({ role: 'user', text, picked: S.picked?.text, pickedDetail: S.picked });
+  chat.messages.push(newMessage('user', text, { picked: S.picked?.text, pickedDetail: S.picked }));
   S.draft = ''; S.picked = null; S.first = false; S.fresh = 'ask';
   await answer(chat);
 }
 
 async function answer(chat) {
-  const controller = new AbortController();
-  const busy = S.busy = { doing: '', thought: '', read: '', text: '', shown: 0, began: Date.now(), seconds: 0, controller, asks: [], used: new Set() };
+  const busy = S.busy = { chat, engine: null, doing: '', read: '', shown: 0, began: Date.now(), seconds: 0, stopped: false, used: new Set(), answered: new Set() };
   const mine = () => S.busy === busy;
   const clock = setInterval(() => { if (mine()) renderLive(); }, 1000);
   const took = () => busy.seconds ||= Math.max(1, Math.round((Date.now() - busy.began) / 1000));
+  const replyAt = chat.messages.length; // where the reply goes
+  const reply = () => chat.messages[replyAt];
   // What it did, kept with the reply. Stays open if the reader opened it while it worked.
-  const record = wrote => ({ seconds: took(), thought: busy.thought, read: busy.read, used: [...busy.used], wrote, open: mine() && !!$('#live .trail[data-open]') });
-  const add = m => { chat.messages.push(m); };
+  const record = wrote => ({ seconds: took(), read: busy.read, used: [...busy.used], wrote, open: mine() && !!$('#live .trail')?.open });
+  const thoughts = () => reply()?.parts.filter(p => p.type === 'reasoning' || p.type === 'dynamic-tool') || [];
+  const settle = (text, metadata, kept = thoughts()) => { chat.messages[replyAt] = { id: reply()?.id || crypto.randomUUID(), role: 'assistant', parts: [...kept, { type: 'text', text }], metadata }; };
   render();
   keepChat();
   try {
@@ -586,55 +565,67 @@ async function answer(chat) {
     }
     busy.doing = '';
     if (mine()) renderLive();
-    const connectors = picked();
-    const live = {
-      signal: controller.signal, connectors,
-      onEvent: m => {
-        if (m.type === 'approve') {
-          if (chat.allowed?.includes(`${m.connector}/${m.tool}`) && m.readOnly) answerCall(busy, m, true);
-          else busy.asks.push(m);
-          if (mine()) renderLive();
-          return;
-        }
-        if (m.thought) { busy.thought += m.thought; if (mine()) renderLive(); }
-        if (!m.text) return;
-        took();
-        busy.doing = '';
-        busy.text += m.text;
-        if (mine()) reveal(busy);
-      }
-    };
-    const settings = { ...S.settings, model: model() };
-    const messages = conversation(page?.outline ? page : null);
+    const connectors = picked(), settings = { ...S.settings, model: model() }, tool = S.tools[chat.toolId];
     const system = systemPrompt(__ui.icons) + siteNotes(page?.host) + (connectors.length ? connectorPrompt(connectors.map(shortName)) : '');
-    let reply = await complete(settings, system, messages, live);
-    let { html, note } = extractTool(reply);
+    let extra = []; // said to the model, never kept: asking it to repair its own reply
+    const transport = {
+      sendMessages: ({ messages, abortSignal }) => stream(settings, system, [...turns(messages, { tool, page: page?.outline ? page : null }), ...extra], { signal: abortSignal, connectors }),
+      reconnectToStream: async () => null
+    };
+    const update = () => {
+      const last = reply();
+      if (!last || !mine()) return;
+      for (const call of waiting(last)) {
+        if (chat.allowed?.includes(`${call.toolMetadata.connector}/${call.toolName}`) && call.toolMetadata.readOnly && !busy.answered.has(call.approval.id)) {
+          busy.answered.add(call.approval.id);
+          queueMicrotask(() => answerCall(busy, call, true));
+        }
+      }
+      if (textOf(last)) { took(); busy.doing = ''; reveal(busy); }
+      renderLive();
+    };
+    const run = async () => {
+      if (busy.stopped) throw Object.assign(new Error('Stopped'), { name: 'AbortError' });
+      busy.engine = new Chat(chat, transport, update);
+      await busy.engine.sendMessage();
+      if (busy.stopped) throw Object.assign(new Error('Stopped'), { name: 'AbortError' });
+      if (busy.engine.status === 'error') throw busy.engine.error;
+      if (!reply()) throw new Error('No answer came back. Try again.');
+      return textOf(reply());
+    };
+    let text = await run();
+    let { html, note } = extractTool(text);
     let parsed;
     if (html) {
       try { parsed = parseTool(html); }
       catch (e) { // one automatic retry with the exact problem
-        busy.text = ''; busy.shown = 0; busy.doing = 'Fixing a mistake'; if (mine()) renderLive();
-        reply = await complete(settings, system, [...messages, { role: 'assistant', content: reply }, { role: 'user', content: `That did not load: ${e.message} Send the whole corrected tool.` }], live);
-        ({ html, note } = extractTool(reply));
+        extra = [{ role: 'assistant', content: text }, { role: 'user', content: `That did not load: ${e.message} Send the whole corrected tool.` }];
+        chat.messages.length = replyAt;
+        busy.shown = 0; busy.doing = 'Fixing a mistake'; if (mine()) renderLive();
+        text = await run();
+        ({ html, note } = extractTool(text));
         if (!html) throw new Error('The tool could not be read. Try again.');
         parsed = parseTool(html);
       }
     }
     await revealed(busy);
     if (!mine()) return; // the user moved on
-    if (!html) add({ role: 'assistant', text: reply.trim(), trail: record() });
+    if (!html) settle(text.trim(), record());
     else {
       const old = S.tools[chat.toolId] ? chat.toolId : twin(parsed);
       const edit = !!old;
       const { id } = await send({ type: 'save', id: old, html });
       chat.toolId = id;
       await loadStatus();
-      add({ role: 'assistant', text: note || 'Here it is.', toolId: id, name: parsed.name, trail: record(edit ? 'Updated the tool' : 'Wrote the tool') });
+      settle(note || 'Here it is.', { ...record(edit ? 'Updated the tool' : 'Wrote the tool'), toolId: id, name: parsed.name });
     }
   } catch (e) {
     if (!mine()) return;
-    if (e.name === 'AbortError') add({ role: 'assistant', text: proseOf(busy.text) || 'Stopped.', trail: record(), stopped: true });
-    else add({ role: 'assistant', text: e.message, error: true, offline: e.offline });
+    if (e.name === 'AbortError' || busy.stopped) settle(replyText(busy) || 'Stopped.', { ...record(), stopped: true });
+    else {
+      chat.messages.length = replyAt;
+      chat.messages.push(failure(e.message, { offline: e.offline }));
+    }
   } finally {
     clearInterval(clock);
   }
@@ -651,6 +642,7 @@ function twin({ name, surface, matches }) {
 }
 
 function retry() {
+  if (S.busy) return;
   const { messages } = S.chat;
   while (messages.length && messages.at(-1).role === 'assistant') messages.pop();
   if (messages.length) answer(S.chat);
@@ -664,7 +656,7 @@ function askApproval(name, capabilities) {
   dialog.showModal();
   // Not the close event: Chrome holds that back while the panel isn't being drawn.
   return new Promise(resolve => {
-    dialog.querySelector('form').onsubmit = e => resolve(e.submitter?.value === 'yes');
+    dialog.onclick = e => { const b = e.target.closest('button[value]'); if (b) { dialog.close(); resolve(b.value === 'yes'); } };
     dialog.oncancel = () => resolve(false);
   });
 }
@@ -686,7 +678,7 @@ async function runTool(id) {
     } else if (r.surface === 'page' && !r.tabs) toast('It’s on. Open or reload a matching page.');
     else if (r.surface === 'background') toast(`${name} is running`);
     started = true;
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(e.message, { tone: 'danger' }); }
   await refresh();
   return started;
 }
@@ -747,18 +739,13 @@ async function pickElement() {
 }
 
 // ---------- events ----------
-function grow() {
-  const t = $('#msg');
-  if (t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 168) + 'px'; }
-}
 const on = {
-  view: b => { $('#models').hidePopover(); S.view = b.dataset.view; S.api = null; S.adding = false; render(); if (S.view === 'settings') refreshAccounts(); },
+  view: b => { S.view = b.dataset.view; S.api = null; S.adding = false; render(); if (S.view === 'settings') refreshAccounts(); },
   new: () => startChat(),
-  stop: () => S.busy?.controller.abort(),
-  pick: () => { $('#more').hidePopover(); pickElement(); },
+  stop: () => stopReply(),
+  pick: () => pickElement(),
   choose: b => {
     const c = S.choices[b.dataset.choose], next = { ...S.settings, provider: c.provider };
-    $('#models').hidePopover();
     if (c.account) Object.assign(next, { account: c.account, model: c.model || undefined });
     else if (c.provider !== 'builtin') next.apiModel = c.model || undefined;
     saveSettings(next);
@@ -792,30 +779,20 @@ const on = {
   usePage: () => { S.usePage = !S.usePage; renderComposer(); $('[data-use-page]').focus(); },
   retry, reconnect: () => { S.reconnect = true; render(); },
   cancelReconnect: () => { S.reconnect = false; render(); },
-  fix: b => ask(`Running it gave this error: ${S.chat.messages[b.dataset.fix].fix} Fix it.`),
-  end: b => { $('#toolMenu').hidePopover(); send({ type: 'stop', id: b.dataset.end }).then(refresh); },
+  fix: b => ask(`Running it gave this error: ${errorOf(S.chat.messages[b.dataset.fix]).fix} Fix it.`),
+  end: b => { send({ type: 'stop', id: b.dataset.end }).then(refresh); },
   run: b => S.running[b.dataset.run] && S.tools[b.dataset.run].surface !== 'panel' ? send({ type: 'stop', id: b.dataset.run }).then(refresh) : runTool(b.dataset.run),
-  code: b => { $('#toolMenu').hidePopover(); showCode(S.tools[b.dataset.code].html); },
-  trail: b => {
-    const box = b.parentElement, open = box.toggleAttribute('data-open');
-    b.setAttribute('aria-expanded', open);
-    box.querySelector('.fold').classList.toggle('open', open);
-  },
-  menu: b => {
-    if (!b.matches('.ib')) return b.closest('li').querySelector('.ib').click(); // the name opens it too
-    for (const other of document.querySelectorAll('#library .ib')) other.style.anchorName = '';
-    b.style.anchorName = '--tool';
-    toolMenu(S.menu = b.dataset.menu);
-  },
+  code: b => showCode(S.tools[b.dataset.code].html),
+  menu: b => b.closest('li').querySelector('[data-icon=more]').click(), // the name opens it too
   edit: b => {
-    $('#toolMenu').hidePopover();
-    const chat = S.chats.find(c => c.toolId === b.dataset.edit);
-    startChat(chat || { ...newChat(b.dataset.edit), title: S.tools[b.dataset.edit].name, messages: [{ role: 'assistant', text: 'What should change?', toolId: b.dataset.edit, name: S.tools[b.dataset.edit].name }] });
+    const id = b.dataset.edit, { name } = S.tools[id];
+    const chat = S.chats.find(c => c.toolId === id);
+    startChat(chat || { ...newChat(id), title: name, messages: [newMessage('assistant', 'What should change?', { toolId: id, name })] });
   },
   delete: async b => {
-    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Delete it?'; return; }
-    $('#toolMenu').hidePopover();
-    await send({ type: 'remove', id: b.dataset.delete }); refresh();
+    const { delete: id } = b.dataset;
+    if (!await ui.confirm({ title: `Delete ${S.tools[id].name}?`, body: 'It stops running and is removed from your tools.', action: 'Delete', tone: 'danger' })) return;
+    await send({ type: 'remove', id }); refresh();
   },
   template: async b => {
     const t = S.templates.find(t => t.file === b.dataset.template);
@@ -824,14 +801,13 @@ const on = {
     runTool(id);
   },
   allow: b => {
-    const busy = S.busy, call = busy?.asks.shift();
+    const busy = S.busy, call = waiting(writingNow())[0];
     if (!call) return;
-    if (b.dataset.allow === 'chat') (S.chat.allowed ||= []).push(`${call.connector}/${call.tool}`);
+    if (b.dataset.allow === 'chat') (S.chat.allowed ||= []).push(`${call.toolMetadata.connector}/${call.toolName}`);
     answerCall(busy, call, b.dataset.allow !== 'no');
     renderLive();
   },
   manageConnectors: () => chrome.tabs.create({ url: 'https://claude.ai/settings/connectors' }),
-  copyText: b => copyText(b, S.chat.messages[b.dataset.copyText].text),
   api: b => {
     const id = b.dataset.api;
     S.api = b.getAttribute('aria-expanded') === 'true' ? '' : id;
@@ -842,14 +818,14 @@ const on = {
   },
   provider: b => saveSettings({ ...S.settings, provider: b.dataset.provider, account: AGENTS[b.dataset.provider], model: undefined }),
   disconnect: async () => {
-    S.busy?.controller.abort();
+    stopReply();
     await send({ type: 'unpair' }).catch(() => {});
     const { bridgePort, name } = S.settings;
     S.view = 'create';
     await saveSettings({ bridgePort, name });
   },
-  chat: b => { $('#recents').hidePopover(); startChat(S.chats.find(c => c.id === b.dataset.chat)); },
-  clearChats: async () => { $('#recents').hidePopover(); S.chats = []; await local.remove(['chats', 'currentChat']); startChat(); }
+  chat: b => { startChat(S.chats.find(c => c.id === b.dataset.chat)); },
+  clearChats: async () => { S.chats = []; await local.remove(['chats', 'currentChat']); startChat(); }
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -859,12 +835,9 @@ document.addEventListener('click', e => {
 });
 $('#view').addEventListener('input', e => {
   if (e.target.id !== 'msg') return;
-  const was = !!S.draft.trim();
   S.draft = e.target.value;
-  grow();
-  if (was !== !!S.draft.trim()) renderComposer();
+  $('#send').disabled = !S.draft.trim();
 });
-$('#view').addEventListener('keydown', e => { if (e.target.id === 'msg' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.picking) cancelPick(S.page); });
 $('#view').addEventListener('submit', async e => {
   e.preventDefault();
@@ -875,18 +848,22 @@ $('#view').addEventListener('submit', async e => {
   if (kind !== 'builtin' && !next.apiKey) return toast('Add an API key first');
   if (kind === 'openai' && !next.apiModel) return toast('Add a model name first');
   await saveSettings(next);
-  toast('Saved');
+  toast('Saved', { tone: 'ok' });
 });
-$('#recents').addEventListener('beforetoggle', e => {
-  if (e.newState === 'open') $('#recents').innerHTML = `<h2>Recent chats</h2><ul>${unique(S.chats, c => c.title.toLowerCase(), c => c.id === S.chat.id).map(c => `<li><button type="button" data-chat="${esc(c.id)}"${c.id === S.chat.id ? ' aria-current="true"' : ''}>${esc(c.title)}</button></li>`).join('')}</ul><button type="button" class="link" data-clear-chats>Clear all</button>`;
-});
-$('#more').addEventListener('beforetoggle', e => { if (e.newState === 'open') loadConnectors(); });
-$('#models').addEventListener('beforetoggle', e => { if (e.newState === 'open') { modelsMenu(); refreshAccounts(); } });
-$('#toolMenu').addEventListener('toggle', e => {
-  for (const b of document.querySelectorAll('#library .ib')) b.setAttribute('aria-expanded', e.newState === 'open' && b.dataset.menu === S.menu);
-});
+// Menus are filled as they open. `beforetoggle` doesn't bubble, so it is caught on the way down.
+document.addEventListener('beforetoggle', e => {
+  if (e.newState !== 'open') return;
+  if (e.target.id === 'recents') {
+    const past = $('#past');
+    past.hidden = !S.chats.length;
+    past.innerHTML = !S.chats.length ? '' : `<h3>Recent chats</h3>${unique(S.chats, c => c.title.toLowerCase(), c => c.id === S.chat.id).map(c => `<button type="button" data-chat="${esc(c.id)}" data-close${c.id === S.chat.id ? ' aria-current="true"' : ''}><span>${esc(c.title)}</span></button>`).join('')}<button type="button" data-clear-chats data-close><span>Clear all</span></button>`;
+  }
+  if (e.target.id === 'more') loadConnectors();
+  if (e.target.id === 'models') { modelsMenu(); refreshAccounts(); }
+}, true);
 // A connector needs Claude, so turning one on in another chat switches it to Claude.
-$('#more').addEventListener('change', e => {
+$('#view').addEventListener('change', e => {
+  if (!e.target.closest('#more')) return;
   const here = canConnect(), others = here ? (S.settings.connectors || []).filter(n => n !== e.target.value) : [];
   const next = { ...S.settings, connectors: e.target.checked ? [...others, e.target.value] : others };
   if (!here) {
@@ -895,6 +872,12 @@ $('#more').addEventListener('change', e => {
     toast('Switched to Claude to use connectors');
   }
   saveSettings(next);
+});
+// The switch in the tools list.
+$('#view').addEventListener('change', e => {
+  const id = e.target.dataset.run;
+  if (!id) return;
+  (e.target.checked ? runTool(id) : send({ type: 'stop', id }).then(refresh)).then(() => { e.target.checked = !!S.running[id]; });
 });
 $('#back').onclick = () => { hideViewer(); refresh(); };
 $('#viewerEdit').onclick = () => on.edit({ dataset: { edit: S.viewing } });
@@ -924,8 +907,8 @@ chrome.runtime.onMessage.addListener(m => {
   if (m.type === 'log' && m.entry.level === 'error') {
     const text = m.entry.message;
     if (m.entry.id !== S.chat.toolId || S.busy) { if (!S.busy) toast(`Tool error: ${text}`); return; }
-    if (S.chat.messages.some(n => n.fix === text)) return;
-    S.chat.messages.push({ role: 'assistant', error: true, fix: text, text: `The tool ran into a problem: ${text}` });
+    if (S.chat.messages.some(n => errorOf(n)?.fix === text)) return;
+    S.chat.messages.push(failure(`The tool ran into a problem: ${text}`, { fix: text }));
     keepChat();
     if (S.view === 'create') render();
   }
@@ -938,14 +921,13 @@ setInterval(async () => {
 }, 1000);
 
 async function init() {
-  for (const [id, icon] of [['#chats', I.side], ['#newChat', I.edit], ['#top [data-view=settings]', I.gear], ['#back', I.left], ['#viewerEdit', I.edit]]) $(id).innerHTML = icon;
   const stored = await local.get(['chats', 'currentChat', 'accounts', 'builtin', 'logos', 'favicons']);
   Object.assign(logos, stored.logos);
   Object.assign(favicons, stored.favicons);
   S.builtin = !!stored.builtin; // asking Chrome can take a while, so last time's answer is used until it replies
   S.settings = tidy(await getSettings()); // not saved: connecting later should still feel like the first time
   S.accounts = stored.accounts || null;
-  S.chats = stored.chats || [];
+  S.chats = (stored.chats || []).map(upgrade);
   S.chat = S.chats.find(c => c.id === stored.currentChat) || newChat();
   S.page = await currentPage().catch(() => null);
   await loadStatus();
@@ -954,7 +936,6 @@ async function init() {
     for (const id in S.running) if (S.tools[id]?.surface === 'panel') { await send({ type: 'stop', id }).catch(() => {}); delete S.running[id]; }
   }
   render();
-  moreMenu();
   refreshAccounts();
   Promise.race([builtinReady(), new Promise(r => setTimeout(r, 5000, false))]).then(async ready => {
     if (ready === S.builtin) return;

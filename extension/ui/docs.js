@@ -9,12 +9,12 @@ const cell = p => `<article class="cell" id="${p.name}"><div class="head"><h3>${
 const TEXT = [['--ink', 'The price on this page is in dollars.'], ['--ink-2', 'Rates from this morning.'], ['--ok', 'Connected'], ['--warn', 'Needs permission'], ['--danger', 'Could not load the rates.']], ON = ['--surface', '--bg', '--inset'];
 const groups = [...new Set(PARTS.map(p => p.group))];
 
-main.innerHTML = section('chat', 'In the chat', 'What a reply ships. Open Customize and change it: the tool keeps working, because only tokens move.', '<div class="chats"><div class="chat claude"></div><div class="chat gpt"></div></div>')
+main.innerHTML = section('chat', 'In the chat', 'What a reply ships. Open Customize and change it: the tool keeps working, because only tokens move.', '<div class="chats"><div class="chat"></div><div class="chat"></div></div>')
   + section('color', 'Colour and shape', 'Named by job. Ratios are measured from this page; text needs 4.5.', `<div class="cells"><div class="cell wide"><table class="pairs"><thead><tr><th>Text</th>${ON.map(o => `<th data-num>${o}</th>`).join('')}</tr></thead><tbody>${TEXT.map(([v, t]) => `<tr><td style="color:var(${v})">${t} <small>${v}</small></td>${ON.map(o => `<td data-num data-pair="${v} ${o}" style="background:var(${o});color:var(${v})"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <div class="cell"><div class="live"><div data-ui="row" data-gap="large">${['--r-s', '--r-m', '--r-l'].map(r => `<div style="width:64px;height:64px;border-radius:var(${r});background:var(--inset);box-shadow:var(--ring)"></div>`).join('')}</div></div><p class="rule">--r-s, --r-m, --r-l</p></div>
     <div class="cell"><div class="live"><div data-ui="row" data-gap="large">${['--ring', '--raised', '--float'].map(r => `<div style="width:64px;height:64px;border-radius:var(--r-m);background:var(--surface);box-shadow:var(${r})"></div>`).join('')}</div></div><p class="rule">--ring, --raised, --float</p></div>
     <div class="cell"><div class="live"><div data-ui="row">${__ui.icons.map(n => `<i data-ui="icon" data-name="${n}" data-tip="${n}"></i>`).join('')}</div></div><p class="rule">${__ui.icons.length} icons</p></div></div>`)
-  + groups.map(g => section(g.toLowerCase().replace(/\W/g, '-'), g, { Actions: 'Press, hold and choose.', Fields: 'Labels, hints and errors are wired up for you.', Choices: 'Switches and segments can be dragged as well as clicked.', Layout: 'Space comes from these, not from margins.', Overlays: 'Open above the page, close with Escape, return focus where it was.', Data: 'Drag to reorder, swipe left to remove.', Status: 'Say what is happening in words, not only in colour.', Conversation: 'For tools that talk back.' }[g], `<div class="cells">${PARTS.filter(p => p.group === g).map(cell).join('')}</div>`)).join('')
+  + groups.map(g => section(g.toLowerCase().replace(/\W/g, '-'), g, { Actions: 'Press, hold and choose.', Fields: 'Labels, hints and errors are wired up for you.', Choices: 'Switches and segments can be dragged as well as clicked.', Layout: 'Space comes from these, not from margins.', Overlays: 'Open above the page, close with Escape, return focus where it was.', Data: 'Drag to reorder, swipe left to remove.', Status: 'Say what is happening in words, not only in colour.', Conversation: 'For tools that talk back.', App: 'What the extension’s own screens are built from.' }[g], `<div class="cells">${PARTS.filter(p => p.group === g).map(cell).join('')}</div>`)).join('')
   + section('together', 'Together', 'One side panel screen made only from the parts above.', `<div class="phone"><div data-ui="row" data-align="between"><h2>Your tools</h2><button data-ui="button" data-variant="primary" data-size="small" data-icon="plus">New tool</button></div>
     <div data-ui="search"><input type="search" placeholder="Search tools"></div>
     <ul data-ui="list" data-sortable>${[['eye-off', 'Hide sponsored flights', 'On · skylark.example', 1], ['text', 'Show every price in euros, pounds and Argentine pesos', 'Off · All websites'], ['clock', 'Remind me to stretch', 'On · Every 30 minutes', 1]].map(([i, n, w, on]) => `<li data-ui="item"><i data-ui="icon" data-name="${i}"></i><div><b>${n}</b><small>${w}</small></div><input type="checkbox" data-ui="switch" aria-label="${n}"${on ? ' checked' : ''}></li>`).join('')}</ul>
@@ -27,12 +27,11 @@ const ui = globalThis.ui = __ui.mount(document.body);
 // ---------- the chat block ----------
 const blocks = [];
 const load = f => fetch(`../templates/${f}`).then(r => r.text());
-for (const [skin, file, said, reply] of [['claude', 'currency.html', 'Convert prices while I shop', 'Here’s a converter that stays on the page. Select a price and it fills in by itself.'], ['gpt', 'color-picker.html', 'I want to grab colours from sites', 'Here’s a colour picker. Click anywhere on screen to read a colour, then copy it.']]) {
-  const box = document.querySelector('.chat.' + skin);
-  box.innerHTML = `<p class="said">${said}</p><p class="reply">${reply}</p>`;
-  load(file).then(html => { const block = toolBlock({ html, skin, onRun: () => { ui.toast('This is where the tool starts'); } }); blocks.push(block); box.append(block); });
+for (const [i, [file, said, reply]] of [['currency.html', 'Convert prices while I shop', 'Here’s a converter that stays on the page. Select a price and it fills in by itself.'], ['color-picker.html', 'I want to grab colours from sites', 'Here’s a colour picker. Click anywhere on screen to read a colour, then copy it.']].entries()) {
+  const box = document.querySelectorAll('.chats > .chat')[i];
+  box.innerHTML = `<div data-ui="message" data-from="user">${said}</div><div data-ui="response"><p>${reply}</p></div>`;
+  load(file).then(html => { const block = toolBlock({ html, onRun: () => { ui.toast('This is where the tool starts'); } }); blocks.push(block); box.append(block); });
 }
-
 
 // ---------- live demos ----------
 const wait = ms => new Promise(r => setTimeout(r, ms));

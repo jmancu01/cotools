@@ -99,7 +99,7 @@ await check('a wrong code does not pair', async () => {
 await check('the command from the prompt connects both', async () => {
   const r = await cli('connect', await code(panel), '--agent', 'claude');
   expect(r.code === 0 && r.out.includes('Connected'), r.out);
-  await panel.until(`document.querySelector('#ask') && document.body.dataset.skin === 'claude'`);
+  await panel.until(`document.querySelector('#ask') && document.querySelector('.model').textContent.length > 0`);
 });
 await check('with the panel open, onboarding ends on YouTube', async () => {
   await chrome.cdp('Target.activateTarget', { targetId: welcome.targetId });
@@ -126,7 +126,7 @@ await check('turning "Allow User Scripts" off is noticed, and turning it back on
 });
 
 const type = text => panel.ev(`(() => { const t = document.querySelector('#msg'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); t.form.requestSubmit(); })()`);
-const idle = (ms = 8000) => panel.until(`!document.querySelector('[data-stop]') && !!document.querySelector('.acts, .err')`, ms);
+const idle = (ms = 8000) => panel.until(`!document.querySelector('[data-stop]:not([hidden])') && !!document.querySelector('.acts, .err')`, ms);
 const inBlock = expr => `(() => { const all = document.querySelectorAll('#messages [data-tool-block]'), b = all[all.length - 1]?.shadowRoot; return b && (${expr}); })()`;
 const runButton = `b.querySelector('[data-act=run]')`;
 const clickIn = selector => panel.ev(`document.querySelector(${JSON.stringify(selector)}).click()`);
@@ -183,7 +183,7 @@ if (!process.env.REAL) {
     await clickIn('.more');
     await panel.until(`!document.querySelector('[data-pick]').disabled`);
     await clickIn('[data-pick]');
-    expect(await panel.ev(`!document.querySelector('#more').matches(':popover-open')`), 'menu stayed open');
+    await panel.until(`!document.querySelector('#more').matches(':popover-open')`);
     await sleep(500);
     await page.ev(`document.getElementById('price').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }))`);
     await panel.until(`document.querySelector('.picked')?.textContent.includes('Price: 250 dollars')`);
@@ -215,11 +215,15 @@ if (!process.env.REAL) {
     await panel.until(`!document.querySelector('#models').matches(':popover-open') && document.querySelector('.model').textContent === 'Opus 5.5'`);
     expect(await panel.ev(`chrome.storage.local.get('settings').then(s => s.settings.model === 'claude-opus-5-5' && s.settings.account === 'claude')`), 'not saved');
   });
-  await check('with Codex chosen, the chat looks like ChatGPT', async () => {
-    await panel.ev(`chrome.storage.local.get('settings').then(s => chrome.storage.local.set({ settings: { ...s.settings, provider: 'codex', account: 'codex' } }))`);
-    await panel.until(`document.querySelector('.chat.gpt .fine, .chat.gpt .greet').textContent.match(/ChatGPT|What are you working on/)`);
-    await panel.ev(`chrome.storage.local.get('settings').then(s => chrome.storage.local.set({ settings: { ...s.settings, provider: 'claude-code' } }))`);
-    await panel.until(`document.querySelector('.chat.claude')`);
+  await check('whichever model is chosen, the look is the same', async () => {
+    const look = () => panel.ev(`(() => { const s = getComputedStyle(document.body), c = getComputedStyle(document.querySelector('#ask')); return [s.backgroundColor, s.fontFamily, c.borderRadius, c.boxShadow].join('|'); })()`);
+    const use = (provider, account) => panel.ev(`chrome.storage.local.get('settings').then(s => chrome.storage.local.set({ settings: { ...s.settings, provider: '${provider}', account: '${account}' } }))`);
+    const before = await look();
+    await use('codex', 'codex');
+    await panel.until(`document.querySelector('#msg').getAttribute('aria-label') === 'Message ChatGPT'`);
+    expect(await look() === before, 'the look changed');
+    await use('claude-code', 'claude');
+    await panel.until(`document.querySelector('#msg').getAttribute('aria-label') === 'Message Claude'`);
   });
   for (const id of Object.keys((await send({ type: 'status' })).tools)) await send({ type: 'remove', id });
   await check('a connector is off until picked, and each call waits for an answer', async () => {
@@ -229,21 +233,69 @@ if (!process.env.REAL) {
     expect(await panel.ev(`document.querySelectorAll('#more input:checked').length === 0`), 'on by default');
     await clickIn('#more input');
     await panel.until(`document.querySelector('.more em')?.textContent === '1'`);
-    await panel.ev(`document.querySelector('#more').hidePopover()`);
+    await panel.ev(`document.querySelector('.more').click()`);
     for (const [button, reply] of [['no', 'I did not look.'], ['once', 'Your note says milk.']]) {
       await type('Check my notes');
-      await panel.until(`document.querySelector('.ask pre')?.textContent.includes('groceries')`);
+      await panel.until(`document.querySelector('.call pre')?.textContent.includes('groceries')`);
       await panel.shot(path.join(shots, 'connector-ask.png'));
       await clickIn(`[data-allow="${button}"]`);
-      await panel.until(`!document.querySelector('[data-stop]') && [...document.querySelectorAll('.say')].at(-1).textContent === ${JSON.stringify(reply)}`);
+      await panel.until(`!document.querySelector('[data-stop]:not([hidden])') && [...document.querySelectorAll('.say')].at(-1).textContent === ${JSON.stringify(reply)}`);
     }
     await clickIn('.more');
     await panel.until(`document.querySelector('#more input:checked')`);
     await panel.shot(path.join(shots, 'connector-menu.png'));
     await clickIn('#more input');
-    await panel.until(`!document.querySelector('.more em')`);
-    await panel.ev(`document.querySelector('#more').hidePopover()`);
+    await panel.until(`!document.querySelector('.more em').textContent`);
+    await panel.ev(`document.querySelector('.more').click()`);
   });
+}
+
+if (!process.env.REAL) {
+  console.log('API keys');
+  // The providers' replies are stubbed inside the panel, so no key or paid call is needed.
+  await panel.ev(`window.__sent = []; window.__fetch = window.fetch; window.fetch = async (url, init) => {
+    if (!/api\.(anthropic|openai)\.com/.test(url)) return __fetch(url, init);
+    __sent.push({ url: String(url), headers: Object.fromEntries(new Headers(init.headers)), body: JSON.parse(init.body) });
+    const events = list => new Response(list.map(([name, data]) => (name ? 'event: ' + name + String.fromCharCode(10) : '') + 'data: ' + (typeof data === 'string' ? data : JSON.stringify(data)) + String.fromCharCode(10, 10)).join(''), { headers: { 'content-type': 'text/event-stream' } });
+    if (url.includes('openai')) return events([['', { id: '1', choices: [{ index: 0, delta: { role: 'assistant', content: 'From the OpenAI key.' } }] }], ['', { id: '1', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }], ['', '[DONE]']]);
+    const stop = window.__stop || 'end_turn';
+    return events([['message_start', { type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } } }],
+      ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }], ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'From the Anthropic key.' } }], ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+      ['message_delta', { type: 'message_delta', delta: { stop_reason: stop }, usage: { output_tokens: 5 } }], ['message_stop', { type: 'message_stop' }]]);
+  }`);
+  const before = await panel.ev(`chrome.storage.local.get('settings').then(s => s.settings)`);
+  const useKey = async (provider, apiModel) => {
+    await panel.ev(`chrome.storage.local.set({ settings: { provider: '${provider}', apiProvider: '${provider}', apiKey: 'test-key', apiModel: '${apiModel}' } })`);
+    await panel.until(`document.querySelector('[data-view=create]')`);
+    await clickIn('[data-view=create]');
+    await panel.ev(`document.querySelector('[data-new]').click()`);
+    await panel.until(`!!document.querySelector('.empty #msg')`);
+  };
+  const lastSaid = () => panel.ev(`[...document.querySelectorAll('.say')].at(-1)?.textContent`);
+  await check('an Anthropic key chats through the AI SDK', async () => {
+    await useKey('anthropic', 'claude-opus-5-5');
+    await type('Hello');
+    await idle();
+    expect(await lastSaid() === 'From the Anthropic key.', await panel.ev(`document.querySelector('.log').textContent`));
+    const sent = await panel.ev(`__sent.at(-1)`);
+    expect(sent.headers['x-api-key'] === 'test-key' && sent.headers['anthropic-dangerous-direct-browser-access'] === 'true', 'headers: ' + JSON.stringify(sent.headers));
+    expect(sent.body.model === 'claude-opus-5-5' && sent.body.fallbacks === 'default' && sent.body.max_tokens === 16000, 'body: ' + JSON.stringify({ ...sent.body, system: 0, messages: 0 }));
+  });
+  await check('a refusal is said, not shown as an empty answer', async () => {
+    await panel.ev(`window.__stop = 'refusal'`);
+    await type('Hello again');
+    await panel.until(`document.querySelector('.err')?.textContent.includes('declined')`);
+    await panel.ev(`window.__stop = ''`);
+  });
+  await check('an OpenAI key chats through the AI SDK', async () => {
+    await useKey('openai', 'test-model');
+    await type('Hello');
+    await idle();
+    expect(await lastSaid() === 'From the OpenAI key.', await panel.ev(`document.querySelector('.log').textContent`));
+    const sent = await panel.ev(`__sent.at(-1)`);
+    expect(sent.url.endsWith('/chat/completions') && sent.body.model === 'test-model' && sent.headers.authorization === 'Bearer test-key', sent.url);
+  });
+  await panel.ev(`window.fetch = __fetch; chrome.storage.local.set({ settings: ${JSON.stringify(before)} })`);
 }
 
 console.log('Templates');
@@ -291,8 +343,7 @@ await check('calculator runs in a sandboxed panel frame', async () => {
   await panel.until(`!document.querySelector('#viewer').hidden`);
   await frame.until(`document.querySelector('#screen').value === '42'`);
   await panel.ev(`document.querySelector('#back').click()`);
-  await panel.ev(`document.querySelector('#library .ib[data-menu]').click()`);
-  await panel.ev(`document.querySelector('[data-end]').click()`);
+  await panel.ev(`document.querySelector('#library [data-end]').click()`);
   await panel.until(`!document.querySelector('#stage iframe')`);
 });
 

@@ -51,7 +51,7 @@ function watch(delay) {
     }
   }
   const moves = window.__moves = [];
-  const WATCH = 'h1,h2,p,button,textarea,select,input,form,li,pre,.turn,.box,.panel-card,.steps,.tools,.say,.step,.tool,.ask,.sig,.fine,.hint,.greet,.empty,.tool-card,[data-part],[data-tool-block]';
+  const WATCH = 'h1,h2,p,button,textarea,select,input,form,li,pre,.turn,.say,.step,.empty,[data-ui],[data-part],[data-tool-block]';
   const name = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + [...el.classList].slice(0, 2).map(c => '.' + c).join('') +
     [...el.attributes].filter(a => a.name.startsWith('data-')).slice(0, 2).map(a => `[${a.name}]`).join('');
   // Where layout put it: transforms (entrances, presses) don't count, scrolling and resizing do.
@@ -170,7 +170,7 @@ async function scenario(label, url, size, steps = async () => {}, options = {}) 
 const NARROW = [320, 640], PANEL = [420, 800];
 const click = sel => `document.querySelector(${JSON.stringify(sel)}).click()`;
 const type = text => `(() => { const t = document.querySelector('#msg'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); t.form.requestSubmit(); })()`;
-const idle = `!document.querySelector('[data-stop]') && !!document.querySelector('.acts, .err')`;
+const idle = `!document.querySelector('[data-stop]:not([hidden])') && !!document.querySelector('.acts, .err')`;
 
 const page = await chrome.open(SITE);
 const helper = await chrome.open(`${base}/welcome.html`);
@@ -244,8 +244,8 @@ for (let i = 0; i < 25; i++) await send({ type: 'save', id: `many-${i}`, html: t
 for (const [w, size] of [['320', NARROW], ['420', PANEL]]) {
   await scenario(`tools many ${w}`, panelURL, size, async (tab, step) => {
     await step('open Tools', click('[data-view=tools]'));
-    await step('open a row menu', click('#library .ib[data-menu]'));
-    await step('delete once', click('#toolMenu [data-delete]'));
+    await step('open a row menu', click('#library [data-icon=more]'));
+    await step('delete once', click('#library [data-delete]'));
     await step('Settings', click('[data-view=settings]'));
     await step('unfold OpenAI', click('[data-api=openai]'));
     await step('Create', click('[data-view=create]'));

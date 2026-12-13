@@ -171,13 +171,36 @@ export const PARTS = [
   { name: 'ask', group: 'Conversation', use: '<form data-ui="ask"><textarea placeholder="…"></textarea><button></button></form>: grows, sends on Enter. Listen for "submit".',
     example: `<form data-ui="ask"><textarea placeholder="What should change?"></textarea><button></button></form>` },
   { name: 'message', group: 'Conversation', use: 'one chat message. data-from="user" for the person.', variants: { from: ['user'] },
-    example: `<div data-ui="stack" data-gap="large"><div data-ui="message" data-from="user">Hide the sponsored flights</div><div data-ui="message">Done. Three sponsored flights are hidden on this page.</div></div>` }
+    example: `<div data-ui="stack" data-gap="large"><div data-ui="message" data-from="user">Hide the sponsored flights</div><div data-ui="message">Done. Three sponsored flights are hidden on this page.</div></div>` },
+
+  // ---- App (the extension's own screens; left out of the chat's instructions)
+  { name: 'header', app: true, group: 'App', use: '<header data-ui="header">: icon buttons, one <h1>, then <div data-part="actions">.',
+    example: `<header data-ui="header"><button data-ui="button" data-variant="ghost" data-icon="side" aria-label="Menu"></button><h1>Tools</h1><div data-part="actions"><button data-ui="button" data-size="small">New tool</button></div></header>` },
+  { name: 'group', app: true, group: 'App', use: 'a titled set of rows inside a popover: <h3>, then buttons or labels with a switch.',
+    example: `<div data-ui="group"><h3>Models</h3><button aria-pressed="true"><span>Opus 5.5</span><i data-ui="icon" data-name="check"></i></button><button aria-pressed="false"><span>Sonnet 5.5</span></button></div>` },
+  { name: 'chip', app: true, group: 'App', use: 'something attached to a message. A button with aria-pressed to include or leave out, or a span with a remove button.',
+    example: `<div data-ui="row"><button data-ui="chip" aria-pressed="true"><i data-ui="icon" data-name="page"></i><span>skylark.example</span></button><span data-ui="chip"><span>Price: 250 dollars</span><button data-icon="x" aria-label="Remove"></button></span></div>` },
+  { name: 'logo', app: true, group: 'App', use: '<i data-ui="logo" data-letter="N"> with an <img> when there is one.',
+    example: `<div data-ui="row"><i data-ui="logo" data-letter="N" aria-hidden="true"></i><span>Notes</span></div>` },
+  { name: 'fold', app: true, group: 'App', use: 'data-open shows its one child, and the height moves with it.',
+    example: `<div data-ui="fold" data-open><div><p>Shown while open.</p></div></div>` },
+  { name: 'fan', app: true, group: 'App', use: 'three <i> tiles above an empty state; the last one sits in front.',
+    example: `<div data-ui="empty"><div data-ui="fan" aria-hidden="true"><i><i data-ui="icon" data-name="color"></i></i><i><i data-ui="icon" data-name="eye-off"></i></i><i><i data-ui="icon" data-name="sliders"></i></i></div><b>Make your first tool</b></div>` },
+  { name: 'thread', app: true, group: 'Conversation', use: 'the scrolling list of messages; follows its end until the reader scrolls up.',
+    example: `<div data-ui="thread" style="max-height:120px"><div data-ui="message" data-from="user">Hide the sponsored flights</div><div data-ui="response"><p>Done.</p></div></div>` },
+  { name: 'response', app: true, group: 'Conversation', use: 'a reply as prose: paragraphs, lists, code.',
+    example: `<div data-ui="response"><p>Three flights are <strong>hidden</strong>:</p><ul><li>Lisbon</li><li>Porto</li></ul></div>` },
+  { name: 'reasoning', app: true, group: 'Conversation', use: '<details data-ui="reasoning"><summary><span>Thought for 4s</span></summary><ol> of steps. data-live while it works.',
+    example: `<details data-ui="reasoning" open><summary><span>Thought for 4s</span></summary><ol><li><i data-ui="icon" data-name="page"></i><div>Read skylark.example</div></li><li><i data-ui="icon" data-name="check"></i><div>Done</div></li></ol></details>` },
+  { name: 'shimmer', app: true, group: 'Conversation', use: 'text for something in progress.', example: `<span data-ui="shimmer">Asking your agent</span>` },
+  { name: 'approval', app: true, group: 'Conversation', use: 'a call that waits for a yes: what it is, its input, then buttons.',
+    example: `<div data-ui="approval"><p><b>Notes</b>: search</p><pre tabindex="0">{ "query": "groceries" }</pre><div data-part="footer"><button data-ui="button" data-variant="primary" data-size="small">Allow</button><button data-ui="button" data-size="small">Don’t allow</button></div></div>` },
 ];
 
 // What the chat is told. Built from the list above, so the two can't drift apart.
 export const uiGuide = icons => `Design system. Already loaded; build every interface from it. Use plain HTML elements plus data-ui. Keyboard, focus, dragging, animation, dark mode and labels are built in, so never write those yourself.
 Button, input, textarea, select, checkbox, radio, range, progress, table and kbd look right with no attributes at all.
-${PARTS.filter(p => p.name !== 'kbd').map(p => `- ${p.attr || p.name}: ${p.use}${p.not ? ` Not for: ${p.not[0][0].toLowerCase() + p.not[0].slice(1)} (use ${p.not[2]}).` : ''}`).join('\n')}
+${PARTS.filter(p => p.name !== 'kbd' && !p.app).map(p => `- ${p.attr || p.name}: ${p.use}${p.not ? ` Not for: ${p.not[0][0].toLowerCase() + p.not[0].slice(1)} (use ${p.not[2]}).` : ''}`).join('\n')}
 Icon names: ${icons.join(', ')}.
 Text helpers: class "muted" (secondary), class "big" (one large number).
 Also: await tk.confirm({title, body, action, tone:"danger"}) -> true or false. await tk.busy(button, promise) shows loading on a button while the promise runs. Parts you add later from the script work too.

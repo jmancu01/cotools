@@ -2,28 +2,28 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>Splodge</title>
-<link rel="stylesheet" href="kit.css">
-<link rel="stylesheet" href="connect.css">
+<link rel="stylesheet" href="ui/ui.css">
 <link rel="stylesheet" href="panel.css">
-<header class="phead" id="top"><nav class="pills" aria-label="Splodge"><button type="button" data-view="create">Create</button><button type="button" data-view="tools">Tools</button><span class="lit" aria-hidden="true"><span>Create</span><span>Tools</span></span></nav>
-  <div class="actions"><button type="button" class="btn small press" id="newTool" data-new hidden>New tool</button><button type="button" class="ib" id="chats" popovertarget="recents" aria-label="Recent chats"></button><button type="button" class="ib" id="newChat" data-new aria-label="New chat"></button><button type="button" class="ib" data-view="settings" aria-label="Settings"></button></div></header>
-<p id="warn" hidden><span>Splodge can’t change pages yet. Turn on “Allow User Scripts”.</span><button type="button" class="btn small press" id="allow">Open settings</button></p>
+<body class="ui">
+<header data-ui="header" id="top">
+  <div data-ui="popover" id="nav"><button data-ui="button" data-variant="ghost" data-square id="chats" aria-label="Menu"><i data-ui="icon" data-name="side"></i></button>
+    <div data-part="content" id="recents" popover="manual"><nav data-ui="group" aria-label="Splodge"><button type="button" data-view="tools" data-close><i data-ui="icon" data-name="sliders"></i><span>Tools</span></button><button type="button" data-view="settings" data-close><i data-ui="icon" data-name="settings"></i><span>Settings</span></button></nav><div id="past" data-ui="group" hidden></div></div></div>
+  <button data-ui="button" data-variant="ghost" data-square id="home" data-view="create" aria-label="Back to the chat" hidden><i data-ui="icon" data-name="left"></i></button>
+  <h1 id="title"></h1>
+  <div data-part="actions"><button data-ui="button" data-size="small" id="newTool" data-new hidden>New tool</button><button data-ui="button" data-variant="ghost" data-square id="newChat" data-new aria-label="New chat" hidden><i data-ui="icon" data-name="edit"></i></button></div>
+</header>
+<div id="warn" data-ui="note" data-tone="warn" hidden><span>Splodge can’t change pages yet. Turn on “Allow User Scripts”.</span><button data-ui="button" data-size="small" id="allow">Open settings</button></div>
 <main id="view"></main>
 <section id="viewer" hidden>
-  <header class="phead"><button type="button" class="ib" id="back" aria-label="Back"></button><h1 id="viewerName"></h1><button type="button" class="ib" id="viewerEdit" aria-label="Change this tool in chat"></button></header>
+  <header data-ui="header"><button data-ui="button" data-variant="ghost" data-square id="back" aria-label="Back"><i data-ui="icon" data-name="left"></i></button><h1 id="viewerName"></h1><div data-part="actions"><button data-ui="button" data-variant="ghost" data-square id="viewerEdit" aria-label="Change this tool in chat"><i data-ui="icon" data-name="edit"></i></button></div></header>
   <div id="stage"></div>
 </section>
-<div id="recents" popover></div>
-<dialog id="approve" aria-labelledby="approveTitle">
-  <h2 id="approveTitle"><span id="approveName"></span> wants to</h2>
+<dialog data-ui="dialog" id="approve">
+  <h2><span id="approveName"></span> wants to</h2>
   <ul id="approveList"></ul>
-  <p class="muted">Only allow this for tools you trust.</p>
-  <form method="dialog" class="two-btn"><button value="no" class="btn quiet press">Cancel</button><button value="yes" class="btn press">Allow and run</button></form>
+  <p>Only allow this for tools you trust.</p>
+  <div data-part="footer"><button data-ui="button" value="no">Cancel</button><button data-ui="button" data-variant="primary" value="yes">Allow and run</button></div>
 </dialog>
-<dialog id="code" aria-label="Tool code"><pre></pre><form method="dialog"><button class="btn wide press">Close</button></form></dialog>
-<div id="more" popover></div>
-<div id="models" popover></div>
-<div id="toolMenu" popover></div>
-<div id="toasts" role="status"></div>
+<dialog data-ui="sheet" id="code" aria-label="Tool code"><pre data-ui="code" data-part="body"></pre><button data-ui="button" data-wide data-close>Close</button></dialog>
 <script src="ui/ui.js"></script>
 <script type="module" src="panel.js"></script>

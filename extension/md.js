@@ -1,4 +1,4 @@
-import { esc } from './kit.js';
+import { esc } from './brand.js';
 
 // Just enough Markdown for chat replies. Everything is escaped first, and links stay plain text.
 const inline = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');

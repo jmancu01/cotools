@@ -1,21 +1,19 @@
-import { sp, esc, I } from './kit.js';
+import { sp, esc, ic } from './brand.js';
 import { liquidLogo } from './logo.js';
 import { mountConnect, getSettings, APP } from './connect.js';
 import { isConnected } from './ai.js';
 import { WELCOME } from './sites.js';
 
+__ui.mount(document.body, { theme: { mode: 'dark' } });
 const $ = s => document.querySelector(s);
 const wide = () => innerWidth > 860;
 $('#word').innerHTML = sp.word(24);
 liquidLogo($('canvas'), { at: () => wide() ? .25 : .5, y: () => wide() ? .12 : .55, scale: () => wide() ? .6 : .34 });
 
-const progress = n => {
-  $('.progress').style.setProperty('--p', n / 3);
-  $('.progress').setAttribute('aria-valuenow', n);
-};
 const userScripts = async () => { try { await chrome.userScripts.getScripts(); return true; } catch { return false; } };
-const card = (title, body) => { $('#card').innerHTML = `<div class="panel-card"><h2>${title}</h2><div class="box-in">${body}</div></div>`; };
+const card = (title, body) => { $('#card').innerHTML = `<div data-ui="card"><h2>${title}</h2>${body}</div>`; };
 const head = (bold, rest) => { $('h1').innerHTML = `<b>${bold}</b> ${rest}`; };
+const progress = n => { $('progress').value = n; };
 
 // Ends onboarding: this tab turns into the site the example is about, with Splodge open beside it.
 let leaving = false;
@@ -36,15 +34,15 @@ const STEPS = {
     progress(2);
     const agent = (await getSettings()).provider === 'codex' ? 'codex' : 'claude';
     head(`${APP[agent]} is connected.`, 'One switch left, and Splodge can change pages.');
-    card('Let Splodge change pages', `<ol class="steps"><li>Open Splodge’s settings in Chrome</li><li>Turn on “Allow User Scripts”</li><li>Come back here</li></ol>
-      ${sp.button('Open settings', { kind: 'wide', attrs: 'data-settings' })}<p class="status" role="status"><span class="wait-dot"></span>Waiting for the switch…</p>`);
+    card('Let Splodge change pages', `<ol data-ui="steps"><li>Open Splodge’s settings in Chrome</li><li>Turn on “Allow User Scripts”</li><li>Come back here</li></ol>
+      <button data-ui="button" data-variant="primary" data-wide data-settings>Open settings</button><p data-ui="status" data-live role="status">Waiting for the switch…</p>`);
   },
   async done() {
     progress(3);
     const { name } = await getSettings();
     head(name ? `You’re set, ${esc(name)}.` : 'You’re set.', 'Pick something to try. The site opens with the prompt ready to send.');
-    card('Try one', `<div class="asks">${WELCOME.map((w, i) => `<button type="button" class="press" data-try="${i}"><span class="mark">${w.icon}</span><span>${w.ask}</span>${I.right}</button>`).join('')}</div>
-      <p class="status" role="status">Nothing changes on a page until you press Run.</p>`);
+    card('Try one', `<div data-ui="list">${WELCOME.map((w, i) => `<button data-ui="item" data-try="${i}"><span data-part="tile">${w.icon}</span><div><b>${w.ask}</b></div>${ic('right')}</button>`).join('')}</div>
+      <p data-ui="status" role="status">Nothing changes on a page until you press Run.</p>`);
   }
 };
 

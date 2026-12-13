@@ -1,5 +1,5 @@
 // The "copy one prompt" card, shared by the welcome page and the side panel.
-import { sp, I, claudeMark, gptMark, esc } from './kit.js';
+import { sp, ic, claudeMark, gptMark, esc } from './brand.js';
 import { bridgeUrl } from './ai.js';
 
 export const APP = { claude: 'Claude Code', codex: 'Codex' };
@@ -23,34 +23,25 @@ async function promptFor(agent) {
   return `Connect yourself to the Splodge extension in my Chrome. ${bridge ? 'Run' : 'In the Splodge folder, run'} \`${run}\` and tell me when it says Connected. It leaves a small local bridge running on this computer.`;
 }
 
-export async function copyText(button, text) {
-  try { await navigator.clipboard.writeText(text); } catch { return false; }
-  button.classList.add('copied');
-  clearTimeout(button.timer);
-  button.timer = setTimeout(() => button.classList.remove('copied'), 1500);
-  return true;
-}
-
 export async function mountConnect(box, { onCopy = () => {} } = {}) {
   let agent = (await getSettings()).provider === 'codex' ? 'codex' : 'claude';
   let prompt = await promptFor(agent);
-  box.innerHTML = `<div class="panel-card">${sp.pills([['claude', APP.claude, claudeMark(15)], ['codex', APP.codex, gptMark(15)]], agent, 'data-agent')}
-    <div class="box-in"><ol class="steps"><li>Copy the prompt</li><li><span>Paste it into <span data-app>${APP[agent]}</span></span></li><li>Come back here, it connects by itself</li></ol>
-    ${sp.prompt(esc(prompt))}${sp.copyButton('Copy prompt')}
-    <p class="status" role="status">Uses the plan you already pay for. No API key.</p></div></div>`;
+  const pick = (id, mark) => `<button value="${id}" data-agent="${id}">${mark}${APP[id]}</button>`;
+  box.innerHTML = `<div data-ui="card">
+    <div data-ui="segmented" data-wide data-value="${agent}" aria-label="Your agent">${pick('claude', claudeMark(15))}${pick('codex', gptMark(15))}</div>
+    <ol data-ui="steps"><li>Copy the prompt</li><li><span>Paste it into <span data-app>${APP[agent]}</span></span></li><li>Come back here, it connects by itself</li></ol>
+    <pre data-ui="code" class="prompt" id="prompt">${esc(prompt)}</pre>
+    <button data-ui="button" data-variant="primary" data-wide data-icon="copy" data-copy="#prompt">Copy prompt</button>
+    <p data-ui="status" role="status">Uses the plan you already pay for. No API key.</p></div>`;
   const $ = s => box.querySelector(s);
-  const waiting = () => { $('.status').innerHTML = '<span class="wait-dot"></span>Waiting for your agent…'; onCopy(); };
-  box.onclick = async e => {
-    const pill = e.target.closest('[data-agent]'), copy = e.target.closest('[data-copy]');
-    if (pill) {
-      agent = pill.dataset.agent;
-      prompt = await promptFor(agent);
-      box.querySelectorAll('[data-agent]').forEach(b => b.setAttribute('aria-pressed', b === pill));
-      $('[data-app]').textContent = APP[agent];
-      $('.prompt').textContent = prompt;
-    }
-    if (copy) await copyText(copy, prompt) ? waiting() : $('.status').textContent = 'Couldn’t copy. Select the prompt and copy it yourself.';
-  };
+  const waiting = () => { const s = $('[data-ui=status]'); s.textContent = 'Waiting for your agent…'; s.dataset.live = ''; onCopy(); };
+  $('[data-ui=segmented]').addEventListener('change', async e => {
+    agent = e.currentTarget.dataset.value;
+    prompt = await promptFor(agent);
+    $('[data-app]').textContent = APP[agent];
+    $('.prompt').textContent = prompt;
+  });
+  box.onclick = e => { if (e.target.closest('[data-copy]')) waiting(); };
   box.oncopy = waiting; // copied by hand
 
   const ask = async () => {

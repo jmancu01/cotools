@@ -13,8 +13,6 @@ main > section { margin-bottom: 64px; } main > section > h2 { font-size: 24px; l
 .cell pre { margin: 0 8px 8px; max-height: 260px; overflow: auto; } .wide { grid-column: 1 / -1; }
 .pairs { width: 100%; } .pairs td:first-child { font-size: 14px; } .pairs tr > td { padding-inline: 14px; }
 .chats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: start; }
-.chat { border-radius: var(--r-l); box-shadow: var(--ring); padding: 22px 20px 12px; } .chat.claude { background: light-dark(#faf9f5, #262624); } .chat.gpt { background: light-dark(#fff, #212121); }
-.chat .said { width: fit-content; margin: 0 0 20px auto; padding: 10px 15px; font-size: 15px; } .chat.claude .said { border-radius: 12px; background: light-dark(#f0eee6, #141413); } .chat.gpt .said { border-radius: 22px; background: light-dark(#f4f4f4, #303030); }
-.chat .reply { font-size: 16px; line-height: 1.6; } .chat.claude .reply { font-family: "Anthropic Serif", "Tiempos Text", ui-serif, Georgia, serif; }
+.chat { display: flex; flex-direction: column; gap: var(--s4); border-radius: var(--r-l); background: var(--bg); box-shadow: var(--ring); padding: 22px 20px 12px; }
 .phone { width: 100%; max-width: 400px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .cell.wide { overflow: clip; }
