@@ -45,7 +45,7 @@ async function bridgeCall(settings, path, body, signal) {
     method: body ? 'POST' : 'GET', signal, headers: { 'content-type': 'application/json', 'x-toolsmith-token': settings.bridgeToken }, body: body && JSON.stringify(body)
   }).catch(e => { throw e.name === 'AbortError' ? e : new Error('Your agent is not connected right now.'); });
   // An older bridge that is still running doesn't know these.
-  if (r.status === 404) throw Object.assign(new Error('Reconnect once to finish updating Splodge.'), { old: true });
+  if (r.status === 404) throw Object.assign(new Error('Reconnect once to finish updating Cotools.'), { old: true });
   const data = await r.json();
   if (!r.ok) throw new Error(data.error || `Bridge error ${r.status}`);
   return data;

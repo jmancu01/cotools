@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Globe, MessageSquarePlus, Trash2 } from "lucide-react";
+import { I } from "../../extension/kit.js";
 import { deleteApp, saveApp, type App } from "../../shared/apps";
 import type { Chat } from "./state";
-import { BackButton, ChatRow, ScriptsBanner } from "./Chat";
+import { BackButton, ChatRow, Head, Icon, ScriptsBanner } from "./Chat";
 
 function Switch({
   app,
@@ -18,7 +18,8 @@ function Switch({
       aria-label={app.name}
       aria-checked={app.enabled}
       disabled={busy}
-      className="appSwitch"
+      type="button"
+      className="sw"
       onClick={async () => {
         setBusy(true);
         onError("");
@@ -30,9 +31,7 @@ function Switch({
           setBusy(false);
         }
       }}
-    >
-      <span />
-    </button>
+    />
   );
 }
 
@@ -57,36 +56,53 @@ export function AppsView({
   const [error, setError] = useState("");
   return (
     <>
-      <header>
-        <BackButton onClick={back} title="Back to chat" />
-        Apps
-      </header>
-      <main className="list">
+      <Head
+        title="Apps"
+        left={<BackButton onClick={back} title="Back to chat" />}
+      />
+      <main id="view">
         {!scripts && <ScriptsBanner />}
-        {error && <div role="alert">{error}</div>}
-        {!apps.length && (
-          <div className="empty">
-            <h2>No apps yet</h2>
-            <p>
-              Ask for a change in the chat and say you want to keep it. It is
-              saved here and runs on every visit to that site.
-            </p>
-          </div>
-        )}
-        {apps.map((app) => {
-          const count = chats.filter((c) => c.appId === app.id).length;
-          return (
-            <div className="row appRow" key={app.id}>
-              <button className="title" onClick={() => open(app.id)}>
-                <span>{app.name}</span>
-                <small>
-                  {sites(app)} · {count} {count === 1 ? "chat" : "chats"}
-                </small>
-              </button>
-              <Switch app={app} onError={setError} />
+        <div className="plain">
+          {error && (
+            <div className="err" role="alert">
+              <p>{error}</p>
             </div>
-          );
-        })}
+          )}
+          {!apps.length && (
+            <div className="blank">
+              <h2>No apps yet</h2>
+              <p>
+                Ask for a change in the chat and say you want to keep it. It is
+                saved here and runs on every visit to that site.
+              </p>
+            </div>
+          )}
+          {apps.length > 0 && (
+            <div className="panel-card group">
+              {apps.map((app) => {
+                const count = chats.filter((c) => c.appId === app.id).length;
+                return (
+                  <div className="item" key={app.id}>
+                    <span className="ico">
+                      <Icon html={I.tool} />
+                    </span>
+                    <button
+                      type="button"
+                      className="t"
+                      onClick={() => open(app.id)}
+                    >
+                      <b>{app.name}</b>
+                      <small>
+                        {sites(app)} · {count} {count === 1 ? "chat" : "chats"}
+                      </small>
+                    </button>
+                    <Switch app={app} onError={setError} />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </main>
     </>
   );
@@ -112,72 +128,94 @@ export function AppView({
   const own = chats.filter((c) => c.appId === app.id);
   return (
     <>
-      <header>
-        <BackButton onClick={back} title="Back to apps" />
-        <span className="headerTitle">{app.name}</span>
-        <div className="spacer" />
+      <Head
+        title={app.name}
+        left={<BackButton onClick={back} title="Back to apps" />}
+      >
         <Switch app={app} onError={setError} />
-      </header>
-      <main className="list">
-        {error && <div role="alert">{error}</div>}
-        <p className="site">
-          <Globe size={14} /> {app.matches.join(", ")}
-        </p>
-        <p className="muted">
-          {app.enabled
-            ? "Runs on every visit to these pages."
-            : "Paused. Turn it on to run it again."}{" "}
-          {app.js.trim() && "Script changes apply when the page reloads."}
-        </p>
-        <button className="primary" onClick={newChat}>
-          <MessageSquarePlus />
-          New chat about this app
-        </button>
-        <h2>Chats</h2>
-        {!own.length && <p className="muted">No chats yet.</p>}
-        {own.map((c) => (
-          <ChatRow key={c.id} chat={c} open={openChat} />
-        ))}
-        <details>
-          <summary>Code</summary>
-          {app.css.trim() && (
-            <>
-              <h3>CSS</h3>
-              <pre>{app.css}</pre>
-            </>
+      </Head>
+      <main id="view">
+        <div className="plain">
+          {error && (
+            <div className="err" role="alert">
+              <p>{error}</p>
+            </div>
           )}
-          {app.js.trim() && (
-            <>
-              <h3>JavaScript · {app.runAt.replace("document_", "")}</h3>
-              <pre>{app.js}</pre>
-            </>
+          <p className="note">{app.matches.join(", ")}</p>
+          <p className="note">
+            {app.enabled
+              ? "Runs on every visit to these pages."
+              : "Paused. Turn it on to run it again."}{" "}
+            {app.js.trim() && "Script changes apply when the page reloads."}
+          </p>
+          <button type="button" className="btn wide press gap" onClick={newChat}>
+            New chat about this app
+          </button>
+          <h2>Chats</h2>
+          {!own.length && <p className="note">No chats yet.</p>}
+          {own.length > 0 && (
+            <div className="panel-card group">
+              {own.map((c) => (
+                <ChatRow key={c.id} chat={c} open={openChat} />
+              ))}
+            </div>
           )}
-        </details>
-        {confirm ? (
-          <div className="confirm">
-            Delete this app? Its chats stay in your history.
-            <div>
-              <button onClick={() => setConfirm(false)}>Cancel</button>
+          <details>
+            <summary>Code</summary>
+            {app.css.trim() && (
+              <>
+                <h2>CSS</h2>
+                <pre>{app.css}</pre>
+              </>
+            )}
+            {app.js.trim() && (
+              <>
+                <h2>JavaScript · {app.runAt.replace("document_", "")}</h2>
+                <pre>{app.js}</pre>
+              </>
+            )}
+          </details>
+          {confirm ? (
+            <div className="confirm">
+              <p className="note">
+                Delete this app? Its chats stay in your history.
+              </p>
+              <div className="two-btn">
+                <button
+                  type="button"
+                  className="btn quiet press"
+                  onClick={() => setConfirm(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn press"
+                  onClick={async () => {
+                    try {
+                      await deleteApp(app.id);
+                      removed();
+                    } catch (e) {
+                      setError((e as Error).message);
+                    }
+                  }}
+                >
+                  Delete app
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="panel-card group last">
               <button
-                onClick={async () => {
-                  try {
-                    await deleteApp(app.id);
-                    removed();
-                  } catch (e) {
-                    setError((e as Error).message);
-                  }
-                }}
+                type="button"
+                className="item danger"
+                onClick={() => setConfirm(true)}
               >
                 Delete app
               </button>
             </div>
-          </div>
-        ) : (
-          <button className="danger" onClick={() => setConfirm(true)}>
-            <Trash2 />
-            Delete app
-          </button>
-        )}
+          )}
+        </div>
       </main>
     </>
   );

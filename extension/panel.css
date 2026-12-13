@@ -1,18 +1,18 @@
-/* Splodge's own screens, then the chat, which follows whichever agent is connected. */
+/* Cotools's own screens, then the chat, which follows whichever agent is connected. */
 body{margin:0;height:100vh;overflow:hidden;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
 button:disabled{cursor:default}
 .phead{display:flex;align-items:center;justify-content:space-between;gap:8px;height:48px;padding:0 8px 0 10px;flex:none;background:var(--head,var(--bg));transition:background-color 260ms ease}
-body[data-skin=claude]{--head:#faf9f5}body[data-skin=gpt]{--head:#fff}
-.phead .pills button{height:32px;padding:0 13px}.phead .pills{position:relative}.phead .pills button[aria-current]{background:none;color:var(--ink-2)}
-.lit{position:absolute;inset:0;display:flex;gap:4px;background:var(--solid);color:var(--on-solid);font-size:13px;font-weight:500;pointer-events:none;transition:clip-path 320ms var(--move),opacity 150ms ease}.lit.off{opacity:0}.lit span{display:flex;align-items:center;padding:0 13px}
-.actions{display:flex;align-items:center;gap:2px}.phead .ib{color:var(--ink-2)}.phead .ib[aria-current]{color:var(--ink);background:rgb(0 0 0/.06)}
+/* Once an agent is connected, its look is the whole panel's: every screen is built from these tokens. */
+body[data-skin=claude]{--bg:#faf9f5;--inset:#f0eee6;--ink:#141413;--ink-2:#5e5d59;--line:rgb(31 30 29/.1);--solid:#141413;--solid-hover:#3d3d3a;--sans:"Anthropic Sans","Styrene B",system-ui,sans-serif;--display:"Anthropic Serif","Tiempos Text",ui-serif,"New York",Georgia,serif}
+body[data-skin=gpt]{--bg:#fff;--ink:#0d0d0d;--ink-2:#5d5d5d;--solid:#0d0d0d;--sans:"OpenAI Sans",system-ui,-apple-system,sans-serif;--display:var(--sans)}
+#title{flex:1;min-width:0;font:600 17px/1.3 var(--display);letter-spacing:-.015em}#title:empty{visibility:hidden}
+.actions{display:flex;align-items:center;gap:2px;margin-left:auto}.phead .ib{color:var(--ink-2)}
 #view{flex:1;min-height:0;display:flex;flex-direction:column}
 #warn{display:flex;align-items:center;gap:12px;margin:0 8px 8px;padding:10px 10px 10px 14px;border-radius:14px;background:var(--surface);box-shadow:var(--ring);font-size:13px;line-height:1.4}#warn span{flex:1}
 .muted{color:var(--ink-2);font-size:13px}.link{align-self:center;font-size:13px;color:var(--ink-2);height:40px;padding:0 12px}
 .join{flex:1;overflow:auto;display:flex;flex-direction:column;gap:20px;padding:20px 16px 32px}.join::before,.join::after{content:"";margin:auto}.join .two{padding:0 4px}
 
 .plain{flex:1;overflow:auto;padding:8px 12px 24px}.plain h2{font:600 14px/1.3 var(--display);margin:24px 4px 10px}
-.tools-h{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:0 4px 8px}.tools-h h1{font:600 20px/1.2 var(--display);letter-spacing:-.025em}
 .t{border-radius:6px}.item .t{flex:1;min-width:0;text-align:left}.item .t small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .group .item{width:100%;min-height:56px;text-align:left;position:relative}
 .group .item+.item{border-top:0}.group .item+.item::before{content:"";position:absolute;top:0;left:14px;right:0;height:1px;background:var(--line)}
@@ -54,7 +54,8 @@ dialog{width:calc(100vw - 32px);max-width:420px;border:0;border-radius:22px;padd
 dialog::backdrop{background:rgb(0 0 0/.35);opacity:0;transition:opacity 180ms ease,display 180ms allow-discrete,overlay 180ms allow-discrete}dialog[open]::backdrop{opacity:1}@starting-style{dialog[open]{opacity:0;transform:scale(.97)}dialog[open]::backdrop{opacity:0}}
 dialog h2{font:600 18px/1.3 var(--display);letter-spacing:-.02em;overflow-wrap:anywhere}#approveList{margin:12px 0}#approveList li{padding:10px 0;border-top:1px solid var(--line)}.two-btn{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
 #code pre{margin:0 0 16px;max-height:64vh;overflow:auto;font:12px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin}
-#recents{position:fixed;inset:50px 8px auto auto;margin:0;width:min(280px,calc(100vw - 20px));max-height:60vh;overflow:auto;border:0;border-radius:16px;padding:8px;background:#fff;color:var(--ink);box-shadow:var(--raised);transform-origin:top right}
+#recents{position:fixed;inset:50px auto auto 8px;margin:0;width:min(280px,calc(100vw - 20px));max-height:60vh;overflow:auto;border:0;border-radius:16px;padding:8px;background:#fff;color:var(--ink);box-shadow:var(--raised);transform-origin:top left}
+#recents nav button{display:flex;align-items:center;gap:10px;width:100%;min-height:38px;padding:0 10px;border-radius:9px}#past:not(:empty){margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
 #recents h2{font-size:12px;font-weight:500;color:var(--ink-2);padding:6px 10px}#recents li button{display:block;width:100%;min-height:38px;padding:0 10px;border-radius:9px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#recents [aria-current]{background:#f1f1f1}#recents .link{padding:0 10px}
 #toasts{position:fixed;z-index:3;left:16px;right:16px;top:58px;display:flex;justify-content:center;pointer-events:none}#toasts .toast{height:auto;min-height:40px;padding-block:9px;border-radius:20px;line-height:1.4;transition:opacity 200ms var(--out),transform 200ms var(--out)}#toasts .gone{opacity:0;transform:translateY(-8px)}#view[data-name=tools]~#toasts{top:auto;bottom:20px}@starting-style{#toasts .toast{opacity:0;transform:translateY(-8px)}}
 
@@ -136,7 +137,7 @@ dialog h2{font:600 18px/1.3 var(--display);letter-spacing:-.02em;overflow-wrap:a
 #live [data-tool-block]{animation:rise 260ms var(--out)}[data-fresh=ask]>.turn:last-child{animation:rise 260ms var(--out)}[data-fresh=reply]>.turn:last-child .acts{animation:fade 260ms ease}
 @keyframes rise{from{opacity:0;transform:translateY(10px)}}@keyframes fade{from{opacity:0}}
 .err{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 14px;border-radius:14px;background:#fff;box-shadow:0 0 0 1px rgb(160 40 20/.28);font-size:13px;line-height:1.45}.err p{flex:1;min-width:0;overflow-wrap:anywhere}
-@media(hover:hover) and (pointer:fine){.phead .ib:hover{background:rgb(0 0 0/.05)}#recents li button:hover{background:#f6f6f6}.link:hover{color:var(--ink)}.group button.item:hover{background:var(--inset)}.group button.item:hover .ico{background:var(--surface)}}
+@media(hover:hover) and (pointer:fine){.phead .ib:hover{background:rgb(0 0 0/.05)}#recents :is(nav,li) button:hover{background:#f6f6f6}.link:hover{color:var(--ink)}.group button.item:hover{background:var(--inset)}.group button.item:hover .ico{background:var(--surface)}}
 @media(pointer:coarse){input,select{font-size:16px!important}}
 @media(hover:hover) and (pointer:fine){.trail>.step:hover{color:var(--ink)}}
 @media(prefers-reduced-motion:reduce){.trail .fold{transition:opacity 150ms ease}#api.in{transition:opacity 150ms ease;transform:none!important}.work .spark,.shine,#live [data-tool-block],#messages *{animation:none!important}.shine{color:#73726c!important;background:none}#viewer{transition:opacity 150ms ease;transform:none!important}dialog,#toasts .toast{transition:opacity 150ms ease;transform:none!important}}
@@ -171,5 +172,5 @@ dialog h2{font:600 18px/1.3 var(--display);letter-spacing:-.02em;overflow-wrap:a
 @media(prefers-reduced-motion:reduce){:is(#recents,#more,#models,#toolMenu){transition-property:opacity,display,overlay;transform:none!important}}
 
 /* Keyboard: no movement. Reduced motion: fades only. */
-[data-still] :is(.fold,.lit,.fan i,#viewer,#recents,#more,#models,#toolMenu){transition:none}
-@media(prefers-reduced-motion:reduce){.fold,.lit{transition:opacity 150ms ease}.fan i,#library .ico,#library .ico svg{transition:none}.plus{transition:opacity 150ms ease}#library .row .ico svg,#library .row .plus,#toasts .gone{transform:none!important}}
+[data-still] :is(.fold,.fan i,#viewer,#recents,#more,#models,#toolMenu){transition:none}
+@media(prefers-reduced-motion:reduce){.fold{transition:opacity 150ms ease}.fan i,#library .ico,#library .ico svg{transition:none}.plus{transition:opacity 150ms ease}#library .row .ico svg,#library .row .plus,#toasts .gone{transform:none!important}}

@@ -30,7 +30,7 @@ const env = { ...process.env, TOOLSMITH_PORT: PORT, TOOLSMITH_TOKEN_FILE: path.j
 fs.mkdirSync(path.join(work, 'bin'));
 fs.symlinkSync(path.join(root, 'test/fake-agent.mjs'), path.join(work, 'bin/claude'));
 env.PATH = `${path.join(work, 'bin')}:${env.PATH}`;
-const bridgeFile = path.join(root, 'bridge/splodge.mjs');
+const bridgeFile = path.join(root, 'bridge/cotools.mjs');
 const bridge = spawn(process.execPath, [bridgeFile, 'serve', path.join(work, 'tools')], { env, stdio: 'ignore' });
 const cli = (...args) => new Promise(resolve => spawn(process.execPath, [bridgeFile, ...args], { env, stdio: 'ignore' }).on('close', resolve));
 await sleep(700);

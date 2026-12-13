@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Splodge CLI: lets the extension chat with the Claude Code or Codex on this computer, and serves ./tools to it.
-//   node bridge/splodge.mjs connect <code> [--agent claude|codex]   pair with the extension, then leave the bridge running
-//   node bridge/splodge.mjs serve [folder]                          run the bridge in this terminal
-//   node bridge/splodge.mjs new <name> | status | stop | restart | setup
+// Cotools CLI: lets the extension chat with the Claude Code or Codex on this computer, and serves ./tools to it.
+//   node bridge/cotools.mjs connect <code> [--agent claude|codex]   pair with the extension, then leave the bridge running
+//   node bridge/cotools.mjs serve [folder]                          run the bridge in this terminal
+//   node bridge/cotools.mjs new <name> | status | stop | restart | setup
 import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -85,7 +85,7 @@ function setup() {
 }
 
 async function connect(code) {
-  if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code || '')) fail('Usage: connect <code>  (copy the prompt from Splodge)');
+  if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code || '')) fail('Usage: connect <code>  (copy the prompt from Cotools)');
   // Trust the agent that is running this over the one that was picked on screen.
   const agent = process.env.CLAUDECODE ? 'claude'
     : Object.keys(process.env).some(k => /^CODEX_(SANDBOX|THREAD|SESSION|CI)/.test(k)) ? 'codex' : wanted || 'claude';
@@ -95,15 +95,15 @@ async function connect(code) {
   setup();
   if ((await local('/status'))?.version !== VERSION) await start();
   await local('/allow', { code, agent });
-  console.log('Waiting for Splodge in Chrome…');
+  console.log('Waiting for Cotools in Chrome…');
   for (let i = 0; i < 240; i++) {
     if ((await local('/status'))?.paired === code) {
-      console.log(`Connected. Splodge now uses your ${AGENTS[agent]}. The bridge keeps running in the background; stop it with: node "${self}" stop`);
+      console.log(`Connected. Cotools now uses your ${AGENTS[agent]}. The bridge keeps running in the background; stop it with: node "${self}" stop`);
       process.exit(0);
     }
     await sleep(500);
   }
-  fail('Splodge did not answer. Keep its connect screen open in Chrome, copy the prompt again, and retry.');
+  fail('Cotools did not answer. Keep its connect screen open in Chrome, copy the prompt again, and retry.');
 }
 
 // Starts the bridge in the background, replacing one that is already running.
@@ -144,7 +144,7 @@ function agentCommand(agent, { system, model }) {
 const claudeArgs = ['-p', '--output-format', 'stream-json', '--verbose', '--tools', '', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence'];
 // How Claude Code names a connector's tools: mcp__<server>__<tool>
 const prefix = server => `mcp__${server.replace(/[^\w-]/g, '_')}__`;
-const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'splodge-')); // empty, so there is nothing to read
+const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'cotools-')); // empty, so there is nothing to read
 
 // Claude Code's control protocol: JSON lines both ways over stdin and stdout.
 function control(child) {
@@ -248,7 +248,7 @@ async function describe(account) {
       lines(child.stdout, m => waiting.get(m.id)?.(m.result || {}));
       const write = m => child.stdin.write(JSON.stringify(m) + '\n');
       const call = (method, params = {}) => new Promise(resolve => { waiting.set(++n, resolve); write({ id: n, method, params }); });
-      await call('initialize', { clientInfo: { name: 'splodge', version: '1' } });
+      await call('initialize', { clientInfo: { name: 'cotools', version: '1' } });
       write({ method: 'initialized' });
       const { account: who } = await call('account/read');
       if (who?.type !== 'chatgpt') return base; // an API key here would be billed per use
@@ -287,7 +287,7 @@ async function signIn({ agent, account }, signal) {
 }
 // Only for accounts added here. The computer's own sign-ins are left alone.
 async function signOut(id) {
-  if (!isExtra(id) || !fs.existsSync(extraHome(id))) throw new Error('Only accounts added in Splodge can be removed here.');
+  if (!isExtra(id) || !fs.existsSync(extraHome(id))) throw new Error('Only accounts added in Cotools can be removed here.');
   await new Promise(resolve => {
     const child = spawn(agentOf(id), agentOf(id) === 'claude' ? ['auth', 'logout'] : ['logout'], { env: agentEnv(id), stdio: 'ignore', timeout: 20_000 });
     child.on('error', resolve); child.on('close', resolve);
@@ -474,6 +474,6 @@ function serve(folder) {
   server.on('error', e => fail(e.code === 'EADDRINUSE' ? `Port ${port} is already in use. Is the bridge already running? (status)` : e.message));
   server.listen(port, '127.0.0.1', () => {
     setup();
-    console.log(`Splodge bridge on 127.0.0.1:${port}, watching ${folder}`);
+    console.log(`Cotools bridge on 127.0.0.1:${port}, watching ${folder}`);
   });
 }

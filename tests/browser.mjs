@@ -63,16 +63,28 @@ await once(server, "listening");
 const siteUrl = "http://127.0.0.1:" + server.address().port + "/";
 
 let context;
-const launch = () =>
-  chromium.launchPersistentContext(profile, {
-    channel: "chromium",
+// COTOOLS_CHROME=1 uses the installed Google Chrome, which only loads an
+// unpacked extension over the DevTools protocol.
+const installed = !!process.env.COTOOLS_CHROME;
+const launch = async () => {
+  const context = await chromium.launchPersistentContext(profile, {
+    channel: installed ? "chrome" : "chromium",
     headless: true,
     viewport: { width: 900, height: 700 },
-    args: [
-      "--disable-extensions-except=" + extension,
-      "--load-extension=" + extension,
-    ],
+    ignoreDefaultArgs: installed ? ["--disable-extensions"] : [],
+    args: installed
+      ? ["--enable-unsafe-extension-debugging"]
+      : [
+          "--disable-extensions-except=" + extension,
+          "--load-extension=" + extension,
+        ],
   });
+  if (installed) {
+    const session = await context.browser().newBrowserCDPSession();
+    await session.send("Extensions.loadUnpacked", { path: extension });
+  }
+  return context;
+};
 try {
   install(config);
   context = await launch();
@@ -86,6 +98,16 @@ try {
     await message.fill(text);
     await message.press("Enter");
   }
+  // Apps and history live in the header menu, the picker in the + menu and the
+  // agent in the model menu.
+  const fromMenu = async (page, name) => {
+    await page.getByRole("button", { name: "Menu" }).click();
+    await page.locator("#recents").getByTitle(name).click();
+  };
+  const pickElement = async () => {
+    await button("Add").click();
+    await panel.locator("#more button").click();
+  };
   const done = () => panel.getByTitle("Send message").waitFor();
   const ready = () => panel.locator(".ready").waitFor();
   await panel.goto("chrome-extension://" + id + "/sidepanel.html");
@@ -181,13 +203,13 @@ try {
       present,
     );
   await panel.getByTitle("New chat").click();
-  await button("Select").click();
+  await pickElement();
   await panel.locator(".picking").waitFor();
   await overlay(true);
   await panel.keyboard.press("Escape");
   await panel.locator(".picking").waitFor({ state: "detached" });
   await overlay(false);
-  await button("Select").click();
+  await pickElement();
   await overlay(true);
   const box = await site.locator("#open").boundingBox();
   const x = box.x + box.width / 2;
@@ -246,7 +268,7 @@ try {
     "The picker selects without clicking, adjusts, cancels, groups and highlights.",
   );
 
-  await button("Apps").click();
+  await fromMenu(panel, "Apps");
   await panel.getByText("1 chat").waitFor();
   const toggle = panel.getByRole("switch", { name: "No Shorts" });
   await toggle.click();
@@ -274,6 +296,14 @@ try {
   context = await launch();
   // --load-extension reinstalls the unpacked extension on every launch, so
   // wait until the background has restored the registrations.
+  if (installed) {
+    // Loading it over the protocol again turns "Allow User Scripts" back off.
+    const toggle = await context.newPage();
+    await toggle.goto("chrome://extensions/?id=" + id);
+    const allow = toggle.locator("#allow-user-scripts");
+    if (!(await allow.locator("cr-toggle").isChecked())) await allow.click();
+    await toggle.close();
+  }
   const restarted = await context.newPage();
   await restarted.goto("chrome-extension://" + id + "/sidepanel.html");
   await restarted.waitForFunction(async () =>
@@ -294,7 +324,8 @@ try {
   console.log("Saved apps run after a restart without the bridge.");
 
   await offline.bringToFront();
-  await restarted.getByLabel("AI provider").selectOption("codex");
+  await restarted.getByRole("button", { name: "AI provider" }).click();
+  await restarted.locator("#models").getByText("Codex").click();
   await restarted.locator(".ready").waitFor();
   assert.equal(
     await restarted.getByRole("status").getAttribute("title"),
@@ -306,7 +337,7 @@ try {
   await restarted.getByText(/Codex saw image\/jpeg, text/).waitFor();
   console.log("Codex uses the browser tools.");
 
-  await restarted.getByTitle("Apps").click();
+  await fromMenu(restarted, "Apps");
   await restarted.getByRole("button", { name: /No Shorts v2/ }).click();
   await restarted.getByRole("button", { name: "Delete app" }).click();
   await restarted.getByRole("button", { name: "Delete app" }).click();
@@ -317,7 +348,7 @@ try {
     ),
   );
   await restarted.getByTitle("Back to chat").click();
-  await restarted.getByTitle("Chat history").click();
+  await fromMenu(restarted, "Chat history");
   await restarted.getByRole("button", { name: /Hide shorts/ }).waitFor();
   console.log("Deleting an app removes it and keeps its chats.");
 } finally {

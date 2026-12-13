@@ -1,19 +1,19 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Splodge</title>
+<title>Cotools</title>
 <link rel="stylesheet" href="kit.css">
 <link rel="stylesheet" href="connect.css">
 <link rel="stylesheet" href="panel.css">
-<header class="phead" id="top"><nav class="pills" aria-label="Splodge"><button type="button" data-view="create">Create</button><button type="button" data-view="tools">Tools</button><span class="lit" aria-hidden="true"><span>Create</span><span>Tools</span></span></nav>
-  <div class="actions"><button type="button" class="btn small press" id="newTool" data-new hidden>New tool</button><button type="button" class="ib" id="chats" popovertarget="recents" aria-label="Recent chats"></button><button type="button" class="ib" id="newChat" data-new aria-label="New chat"></button><button type="button" class="ib" data-view="settings" aria-label="Settings"></button></div></header>
-<p id="warn" hidden><span>Splodge can’t change pages yet. Turn on “Allow User Scripts”.</span><button type="button" class="btn small press" id="allow">Open settings</button></p>
+<header class="phead" id="top"><button type="button" class="ib" id="chats" popovertarget="recents" aria-label="Menu"></button><button type="button" class="ib" id="home" data-view="create" aria-label="Back to chat" hidden></button><h1 id="title"></h1>
+  <div class="actions"><button type="button" class="btn small press" id="newTool" data-new hidden>New tool</button><button type="button" class="ib" id="newChat" data-new aria-label="New chat"></button></div></header>
+<p id="warn" hidden><span>Cotools can’t change pages yet. Turn on “Allow User Scripts”.</span><button type="button" class="btn small press" id="allow">Open settings</button></p>
 <main id="view"></main>
 <section id="viewer" hidden>
   <header class="phead"><button type="button" class="ib" id="back" aria-label="Back"></button><h1 id="viewerName"></h1><button type="button" class="ib" id="viewerEdit" aria-label="Change this tool in chat"></button></header>
   <div id="stage"></div>
 </section>
-<div id="recents" popover></div>
+<div id="recents" popover><nav aria-label="Cotools"><button type="button" data-view="tools">Tools</button><button type="button" data-view="settings">Settings</button></nav><div id="past"></div></div>
 <dialog id="approve" aria-labelledby="approveTitle">
   <h2 id="approveTitle"><span id="approveName"></span> wants to</h2>
   <ul id="approveList"></ul>

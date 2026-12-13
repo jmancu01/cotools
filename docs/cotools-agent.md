@@ -1,6 +1,6 @@
 # Cotools browser agent (Juan's build)
 
-The WXT extension in `entrypoints/`, `host/`, `page/` and `shared/`. It is not yet ported into Splodge, the main UI in [the README](../README.md).
+The WXT extension in `entrypoints/`, `host/`, `page/` and `shared/`. It wears the UI of [the README](../README.md).
 
 Chat with Claude Code or Codex from Chrome's side panel to look at, understand and change any site. The agent sees the active tab, inspects and runs JavaScript in it, checks its work with screenshots and observed changes and, when you want a change to stay, saves it as an app that Chrome runs on every visit.
 
@@ -18,7 +18,7 @@ npm run setup
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Click **Load unpacked**. Press **Cmd+Shift+G** in the file picker and paste the absolute path ending in `.output/chrome-mv3` printed by setup.
 3. Open the Cotools **Details** page and turn on **Allow User Scripts**. Cotools uses it to run code on pages and to keep your apps.
-4. Pin Cotools and click its toolbar icon to open the side panel. Choose Claude Code or Codex below the message box. A green dot means the CLI reports a signed-in account.
+4. Pin Cotools and click its toolbar icon to open the side panel. Choose Claude Code or Codex in the model menu under the message box. It says Offline when the CLI reports no signed-in account.
 
 If `~/.claude/settings.json` has an `allowedMcpServers` list, add `{"serverName": "cotools"}` to it. Otherwise Claude Code blocks the browser tools. Setup prints a warning when the entry is missing.
 
@@ -27,12 +27,12 @@ After code changes, run `npm run setup` again and reload Cotools on the extensio
 ## Use it
 
 - **Chat.** Ask anything about the page or describe a change, for example “Quiero YouTube sin Shorts, que se mantenga siempre.” The agent takes a screenshot, inspects the page, applies the change and takes another screenshot to verify it. Changes stay temporary until you ask to keep them.
-- **Select.** Click **Select** below the message box and point at something on the page. Hover shows the element, its size and how many similar elements exist; ↑ and ↓ pick the parent or child, Esc cancels, and the selecting click never reaches the page. Each selection becomes a chip. **+N** applies your message to every similar element, hovering a chip outlines the element again, and the agent receives the selectors with your message.
+- **Select.** Click **+** under the message box, then **Pick something on the page**, and point at something on the page. Hover shows the element, its size and how many similar elements exist; ↑ and ↓ pick the parent or child, Esc cancels, and the selecting click never reaches the page. Each selection becomes a chip. **+N** applies your message to every similar element, hovering a chip outlines the element again, and the agent receives the selectors with your message.
 - **Investigate a site.** Ask how something works or how to rebuild it. The agent clicks through it while recording exactly what changes, reports observed behavior, hypotheses and unknowns, and can check a rebuilt version against the original. See [Inspect and replicate a site's behavior](inspection.md).
 - **Keep a change.** Say “keep it”, “always” or similar. The agent saves an app with CSS and JavaScript for the site's URL patterns, reloads the page and checks the result again. The chat becomes one of the app's chats.
-- **Apps.** Lists your apps with a switch to turn each one on or off. Styles change immediately in open tabs. Script changes apply when the page reloads.
+- **Apps.** In the menu at the top left. Lists your apps with a switch to turn each one on or off. Styles change immediately in open tabs. Script changes apply when the page reloads.
 - **An app's chats.** Open an app to see the chats that built it, continue one, or start **New chat about this app** to change it. The agent reads the app's code and updates it in place. **Code** shows the saved CSS and JavaScript.
-- **History** reopens any chat with the CLI that created it. Switching CLIs starts a new chat.
+- **Chat history**, in the same menu, reopens any chat with the CLI that created it. Switching CLIs starts a new chat.
 
 ## How it works
 
@@ -57,6 +57,8 @@ npm run typecheck
 npm test
 npx playwright install chromium --no-shell
 npm run test:browser
+# or, with the installed Google Chrome and no download
+COTOOLS_CHROME=1 npm run test:browser
 ```
 
 The browser test loads the extension in a temporary Chromium profile, turns on user scripts, and uses test CLIs that call the real MCP server. It covers screenshots, JavaScript in both worlds, syntax errors, saving and verifying an app, listing controls, inspecting, observing a flow and verifying a replica, the picker, app switches and chats, a restart without the bridge, and Codex.

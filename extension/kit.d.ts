@@ -1,0 +1,6 @@
+export const I: Record<
+  "check" | "chip" | "clock" | "code" | "copy" | "down" | "edit" | "left" | "page" | "plus" | "right" | "side" | "spark" | "stop" | "text" | "tool" | "up" | "x",
+  string
+>;
+export const claudeMark: (size: number) => string;
+export const gptMark: (size: number) => string;

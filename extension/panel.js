@@ -174,11 +174,11 @@ const surfaceText = t => {
 // ---------- views ----------
 function render() {
   const connected = isConnected(S.settings) && !S.reconnect;
-  document.body.dataset.skin = connected && S.view === 'create' ? skin() : '';
+  document.body.dataset.skin = connected ? skin() : '';
   $('#top').hidden = !connected;
-  for (const b of document.querySelectorAll('#top [data-view]')) b.dataset.view === S.view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  lightPill();
-  $('#chats').hidden = S.view !== 'create' || !S.chats.length;
+  $('#chats').hidden = S.view !== 'create';
+  $('#home').hidden = S.view === 'create';
+  $('#title').textContent = { tools: 'Tools', settings: 'Settings' }[S.view] || '';
   $('#newChat').hidden = S.view !== 'create' || !S.chat.messages.length;
   $('#newTool').hidden = !connected || S.view !== 'tools' || !Object.keys(S.tools).length;
   $('#warn').hidden = S.userScripts || !connected;
@@ -201,13 +201,6 @@ function render() {
   if (was && was !== S.view) ease(view.firstElementChild, { opacity: 0, transform: `translateX(${Math.sign(VIEWS.indexOf(S.view) - VIEWS.indexOf(was)) * 10}px)` });
 }
 const VIEWS = ['join', 'create', 'tools', 'settings'];
-// The black pill is a second, lit copy of the tabs, cut to the current one, so the text turns white exactly where the pill is.
-function lightPill() {
-  const nav = $('#top .pills'), b = nav.querySelector('[aria-current]'), lit = nav.querySelector('.lit');
-  lit.classList.toggle('off', !b);
-  if (b?.offsetWidth) lit.style.clipPath = `inset(0 ${nav.clientWidth - b.offsetLeft - b.offsetWidth}px 0 ${b.offsetLeft}px round 99px)`;
-}
-
 const hello = () => {
   const h = new Date().getHours();
   return `${h < 5 || h >= 18 ? 'Good evening' : h < 12 ? 'Good morning' : 'Good afternoon'}${S.settings.name ? ', ' + esc(S.settings.name) : ''}`;
@@ -517,7 +510,7 @@ function settingsView() {
   const mine = s.apiProvider === open;
   const fields = open && open !== 'builtin' ? `<div class="panel-card group">${field('apiKey', 'API key', 'password', mine && s.apiKey, 'Paste your key')}
       ${field('model', 'Model', 'text', mine && s.apiModel, open === 'openai' ? 'Required' : 'Default')}${open === 'openai' ? field('baseUrl', 'Base URL', 'url', mine && s.baseUrl, 'api.openai.com/v1') : ''}</div>` : '';
-  return `<div class="plain"><div class="tools-h"><h1>Settings</h1></div>
+  return `<div class="plain">
     <h2>Accounts</h2><div class="panel-card group">${!s.bridgeToken ? row('data-reconnect', I.plug, 'Connect Claude or ChatGPT', 'Use the plan you already pay for', I.right)
       : accounts ? accounts.map(account).join('') + adding : agent('claude-code', APP.claude, 'Claude plan', claudeMark(18)) + agent('codex', APP.codex, 'ChatGPT plan', gptMark(18))}</div>
     <p class="note">Chats run on this computer, on the plan you already pay for.</p>
@@ -752,7 +745,7 @@ function grow() {
   if (t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 168) + 'px'; }
 }
 const on = {
-  view: b => { $('#models').hidePopover(); S.view = b.dataset.view; S.api = null; S.adding = false; render(); if (S.view === 'settings') refreshAccounts(); },
+  view: b => { $('#models').hidePopover(); $('#recents').hidePopover(); S.view = b.dataset.view; S.api = null; S.adding = false; render(); if (S.view === 'settings') refreshAccounts(); },
   new: () => startChat(),
   stop: () => S.busy?.controller.abort(),
   pick: () => { $('#more').hidePopover(); pickElement(); },
@@ -878,7 +871,7 @@ $('#view').addEventListener('submit', async e => {
   toast('Saved');
 });
 $('#recents').addEventListener('beforetoggle', e => {
-  if (e.newState === 'open') $('#recents').innerHTML = `<h2>Recent chats</h2><ul>${unique(S.chats, c => c.title.toLowerCase(), c => c.id === S.chat.id).map(c => `<li><button type="button" data-chat="${esc(c.id)}"${c.id === S.chat.id ? ' aria-current="true"' : ''}>${esc(c.title)}</button></li>`).join('')}</ul><button type="button" class="link" data-clear-chats>Clear all</button>`;
+  if (e.newState === 'open') $('#past').innerHTML = !S.chats.length ? '' : `<h2>Recent chats</h2><ul>${unique(S.chats, c => c.title.toLowerCase(), c => c.id === S.chat.id).map(c => `<li><button type="button" data-chat="${esc(c.id)}"${c.id === S.chat.id ? ' aria-current="true"' : ''}>${esc(c.title)}</button></li>`).join('')}</ul><button type="button" class="link" data-clear-chats>Clear all</button>`;
 });
 $('#more').addEventListener('beforetoggle', e => { if (e.newState === 'open') loadConnectors(); });
 $('#models').addEventListener('beforetoggle', e => { if (e.newState === 'open') { modelsMenu(); refreshAccounts(); } });
@@ -938,7 +931,8 @@ setInterval(async () => {
 }, 1000);
 
 async function init() {
-  for (const [id, icon] of [['#chats', I.side], ['#newChat', I.edit], ['#top [data-view=settings]', I.gear], ['#back', I.left], ['#viewerEdit', I.edit]]) $(id).innerHTML = icon;
+  for (const [id, icon] of [['#chats', I.side], ['#home', I.left], ['#newChat', I.edit], ['#back', I.left], ['#viewerEdit', I.edit]]) $(id).innerHTML = icon;
+  for (const [view, icon] of [['tools', I.tool], ['settings', I.gear]]) $(`#recents [data-view=${view}]`).insertAdjacentHTML('afterbegin', icon);
   const stored = await local.get(['chats', 'currentChat', 'accounts', 'builtin', 'logos', 'favicons']);
   Object.assign(logos, stored.logos);
   Object.assign(favicons, stored.favicons);
