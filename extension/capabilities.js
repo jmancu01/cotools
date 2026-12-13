@@ -11,7 +11,7 @@ export const CAPABILITIES = {
   alarms: 'Run on a schedule',
   contextMenus: 'Add right-click menu items',
   commands: 'React to keyboard shortcuts (Alt+Shift+1 to 4)',
-  omnibox: 'React to "ts ..." typed in the address bar',
+  omnibox: 'React to "tansy ..." typed in the address bar',
   declarativeNetRequest: 'Block, redirect or modify network requests',
   webRequest: 'Watch network requests',
   webNavigation: 'Watch page navigation',
