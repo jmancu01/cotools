@@ -10,7 +10,8 @@ import {
   saveSettings,
   mountConnect,
 } from "../../extension/connect.js";
-import { claudeMark, gptMark, I } from "../../extension/kit.js";
+import { claudeMark, gptMark, vercelMark, I } from "../../extension/kit.js";
+import { ModelSelect } from "./ModelSelect";
 import { BackButton, Head, Icon, providerName } from "./Chat";
 import type { Selection } from "./state";
 import {
@@ -75,6 +76,11 @@ export function apiName(api: NonNullable<Selection["api"]>, s?: Settings) {
   return api === "openai" && /\/\/([^/]*\.)?openrouter\.ai(\/|:|$)/.test(s?.baseUrl ?? "")
     ? "OpenRouter"
     : apiNames[api];
+}
+// The Gateway's key is OpenAI-compatible, but it is Vercel's to the person who added it.
+export function apiMark(api: NonNullable<Selection["api"]>, size: number, s?: Settings) {
+  if (api === "anthropic") return claudeMark(size);
+  return isGateway(s?.baseUrl) ? vercelMark(size) : gptMark(size);
 }
 export function label(s: Selection, settings?: Settings) {
   return s.api ? apiName(s.api, settings) : providerName[s.provider];
@@ -294,7 +300,7 @@ export function ModelMenu({
                   className="mark"
                   aria-hidden="true"
                   dangerouslySetInnerHTML={{
-                    __html: api === "anthropic" ? claudeMark(14) : gptMark(14),
+                    __html: apiMark(api, 14, settings),
                   }}
                 />
                 <span>
@@ -396,11 +402,15 @@ export function Connectors({
   );
 }
 
-function mark(kind: Provider | NonNullable<Selection["api"]>) {
+function mark(kind: Provider | NonNullable<Selection["api"]> | "gateway", s?: Settings) {
   const html =
-    kind === "claude" || kind === "anthropic"
+    kind === "claude"
       ? claudeMark(18)
-        : gptMark(18);
+      : kind === "codex"
+        ? gptMark(18)
+        : kind === "gateway"
+          ? vercelMark(18)
+          : apiMark(kind, 18, s);
   return (
     <span className="ico">
       <Icon html={html} />
@@ -482,6 +492,96 @@ export function SettingsView({
     if (form)
       document.getElementById("api")?.scrollIntoView({ block: "nearest" });
   }, [form]);
+  const keyForm = api && (
+    <form
+      id="api"
+      key={form}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        const get = (k: string) => String(data.get(k) ?? "").trim();
+        const baseUrl =
+          form === "gateway" ? GATEWAY.baseUrl : get("baseUrl");
+        if (baseUrl) {
+          const url = new URL(baseUrl);
+          if (
+            url.username ||
+            url.password ||
+            !(
+              url.protocol === "https:" ||
+              (url.protocol === "http:" &&
+                ["127.0.0.1", "localhost", "[::1]"].includes(
+                  url.hostname,
+                ))
+            )
+          )
+            return report("Use HTTPS or a local server.");
+        }
+        if (!get("apiKey"))
+          return report("Enter an API key.");
+        if (api === "openai" && !get("model"))
+          return report("Enter a model name.");
+        choose(
+          { provider: api === "anthropic" ? "claude" : "codex", api },
+          {
+            ...settings,
+            apiProvider: api,
+            apiKey: get("apiKey"),
+            apiModel: get("model"),
+            baseUrl,
+          },
+        );
+        setForm(undefined);
+        setAdding(false);
+      }}
+    >
+        <div className="fields">
+          <label className="item">
+            <span>API key</span>
+            <input
+              name="apiKey"
+            placeholder="Paste your key"
+              type="password"
+              autoFocus
+              required
+              autoComplete="off"
+              defaultValue={activeApi ? settings.apiKey : ""}
+            />
+          </label>
+          {form === "gateway" ? (
+            <label className="item">
+              <span>Model</span>
+              <ModelSelect
+                url={GATEWAY.baseUrl}
+                initial={(activeApi && settings.apiModel) || GATEWAY.model}
+              />
+            </label>
+          ) : (
+            <label className="item">
+              <span>Model</span>
+              <input
+                name="model"
+                placeholder={api === "openai" ? "Model name" : "Optional"}
+                required={api === "openai"}
+                defaultValue={activeApi ? settings.apiModel : ""}
+              />
+            </label>
+          )}
+          {form === "openai" && (
+            <label className="item">
+              <span>Base URL</span>
+              <input
+                name="baseUrl"
+                type="url"
+                placeholder="https://api.openai.com/v1"
+                defaultValue={activeApi ? settings.baseUrl : ""}
+              />
+            </label>
+          )}
+        </div>
+      <button className="btn wide press">Save and use</button>
+    </form>
+  );
   return (
     <>
       <Head
@@ -522,38 +622,58 @@ export function SettingsView({
                 </button>
               ))}
             {keyed && (
-              <button
-                type="button"
-                className="item"
-                aria-pressed={selected.api === keyed}
-                onClick={() =>
-                  choose({
-                    provider: keyed === "anthropic" ? "claude" : "codex",
-                    api: keyed,
-                  })
+              <div className="keyed">
+                <button
+                  type="button"
+                  className="item"
+                  aria-pressed={selected.api === keyed}
+                  onClick={() =>
+                    choose({
+                      provider: keyed === "anthropic" ? "claude" : "codex",
+                      api: keyed,
+                    })
+                  }
+                >
+                  {mark(keyed, settings)}
+                  <span className="t">
+                    <b>{apiName(keyed, settings)}</b>
+                    <small>{settings.apiModel || "API key"}</small>
+                  </span>
+                  {selected.api === keyed && <Icon html={I.check} />}
+                </button>
+                {selected.api === keyed && (
+                <button
+                  type="button"
+                  className="remove"
+                  aria-label="Remove API key"
+                  onClick={() =>
+                  choose(
+                    { provider: selected.provider },
+                    {
+                      ...settings,
+                      apiKey: undefined,
+                      apiModel: undefined,
+                      apiProvider: undefined,
+                      baseUrl: undefined,
+                    },
+                  )
                 }
-              >
-                {mark(keyed)}
-                <span className="t">
-                  <b>{apiName(keyed, settings)}</b>
-                  <small>{settings.apiModel || "API key"}</small>
-                </span>
-                {selected.api === keyed && <Icon html={I.check} />}
-              </button>
+                >
+                  Remove
+                </button>
+                )}
+              </div>
             )}
             {sources.loading && !sources.accounts.length && (
               <p className="item">Checking accounts…</p>
             )}
             {sources.error && (
-              <button className="item" onClick={() => void sources.refresh()}>
-                <span className="ico">
-                  <Icon html={I.retry} />
-                </span>
-                <span className="t">
-                  <b>Try again</b>
-                  <small>{sources.error}</small>
-                </span>
-              </button>
+              <p className="offline" title={sources.error}>
+                <span>{keyed ? "Claude Code and Codex are unavailable." : sources.error}</span>
+                <button type="button" onClick={() => void sources.refresh()}>
+                  Retry
+                </button>
+              </p>
             )}
             {working ? (
               <button className="item" onClick={() => working.abort()}>
@@ -586,6 +706,7 @@ export function SettingsView({
                   return (
                     <button
                       type="button"
+                      className="choice"
                       key={p}
                       disabled={missing}
                       title={missing ? "Install the CLI, then run Setup" : undefined}
@@ -598,105 +719,22 @@ export function SettingsView({
                   );
                 })}
                 {(["gateway", "anthropic", "openai"] as const).map((p) => (
-                  <button
-                    type="button"
-                    key={p}
-                    aria-expanded={form === p}
-                    onClick={() => setForm(form === p ? undefined : p)}
-                  >
-                    {mark(p === "gateway" ? "openai" : p)}
-                    <span>
-                      {p === "gateway" ? "Vercel AI Gateway" : apiNames[p]}
-                    </span>
-                  </button>
+                  <div className="option" key={p} data-open={form === p || undefined}>
+                    <button
+                      type="button"
+                      className="choice"
+                      aria-expanded={form === p}
+                      onClick={() => setForm(form === p ? undefined : p)}
+                    >
+                      {mark(p)}
+                      <span>
+                        {p === "gateway" ? "Vercel AI Gateway" : apiNames[p]}
+                      </span>
+                    </button>
+                    {form === p && keyForm}
+                  </div>
                 ))}
               </div>
-            )}
-            {adding && api && (
-              <form
-                id="api"
-                key={form}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const data = new FormData(e.currentTarget);
-                  const get = (k: string) => String(data.get(k) ?? "").trim();
-                  const baseUrl =
-                    form === "gateway" ? GATEWAY.baseUrl : get("baseUrl");
-                  if (baseUrl) {
-                    const url = new URL(baseUrl);
-                    if (
-                      url.username ||
-                      url.password ||
-                      !(
-                        url.protocol === "https:" ||
-                        (url.protocol === "http:" &&
-                          ["127.0.0.1", "localhost", "[::1]"].includes(
-                            url.hostname,
-                          ))
-                      )
-                    )
-                      return report("Use HTTPS or a local server.");
-                  }
-                  if (!get("apiKey"))
-                    return report("Enter an API key.");
-                  if (api === "openai" && !get("model"))
-                    return report("Enter a model name.");
-                  choose(
-                    { provider: api === "anthropic" ? "claude" : "codex", api },
-                    {
-                      ...settings,
-                      apiProvider: api,
-                      apiKey: get("apiKey"),
-                      apiModel: get("model"),
-                      baseUrl,
-                    },
-                  );
-                  setForm(undefined);
-                  setAdding(false);
-                  report("Saved");
-                }}
-              >
-                  <div className="fields">
-                    <label className="item">
-                      <span>API key</span>
-                      <input
-                        name="apiKey"
-                      placeholder="Paste your key"
-                        type="password"
-                        required
-                        autoComplete="off"
-                        defaultValue={activeApi ? settings.apiKey : ""}
-                      />
-                    </label>
-                    <label className="item">
-                      <span>Model</span>
-                      <input
-                        name="model"
-                      placeholder={api === "openai" ? "Model name" : "Optional"}
-                        required={api === "openai"}
-                        defaultValue={
-                          activeApi
-                            ? settings.apiModel
-                            : form === "gateway"
-                              ? GATEWAY.model
-                              : ""
-                        }
-                      />
-                    </label>
-                    {form === "openai" && (
-                      <label className="item">
-                        <span>Base URL</span>
-                        <input
-                          name="baseUrl"
-                          type="url"
-                          placeholder="https://api.openai.com/v1"
-                          defaultValue={activeApi ? settings.baseUrl : ""}
-                        />
-                      </label>
-                    )}
-                  </div>
-                <button className="btn wide press">Save and use</button>
-              </form>
             )}
             {extra && (
               <button
@@ -704,26 +742,6 @@ export function SettingsView({
                 onClick={() => void remove(extra)}
               >
                 Remove account
-              </button>
-            )}
-            {keyed && selected.api === keyed && (
-              <button
-                type="button"
-                className="item danger"
-                onClick={() =>
-                  choose(
-                    { provider: selected.provider },
-                    {
-                      ...settings,
-                      apiKey: undefined,
-                      apiModel: undefined,
-                      apiProvider: undefined,
-                      baseUrl: undefined,
-                    },
-                  )
-                }
-              >
-                Remove API key
               </button>
             )}
           </div>

@@ -25,3 +25,4 @@ export const I: Record<
 >;
 export const claudeMark: (size: number) => string;
 export const gptMark: (size: number) => string;
+export const vercelMark: (size: number) => string;

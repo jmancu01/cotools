@@ -411,10 +411,12 @@ export function RepairSettings({ app }: { app: App }) {
           <option value="never">Manual only</option>
         </select>
       </label>
-      <p className="note">
-        Automatic repairs share app code and check results with your AI and
-        reload the active tab while the panel is open.
-      </p>
+      {item.pref.mode === "always" && (
+        <p className="note">
+          Automatic repairs share app code and check results with your AI and
+          reload the active tab while the panel is open.
+        </p>
+      )}
     </>
   );
 }
