@@ -58,14 +58,20 @@ export function fromSettings(s: Settings): Selection {
   return { provider, account: s.account ?? provider, model: s.model };
 }
 export { applied } from "../../shared/chat/settings";
-// Adding an API key is not offered yet. Keys saved earlier keep working.
-const API_KEYS: boolean = false;
 export const apiNames = {
   anthropic: "Anthropic API",
   openai: "OpenAI API",
 };
-// An OpenAI-compatible key pointed at OpenRouter is called what it is.
+// Vercel AI Gateway speaks the OpenAI protocol, so it is saved as an OpenAI-compatible key.
+const GATEWAY = {
+  baseUrl: "https://ai-gateway.vercel.sh/v1",
+  // Cheap, reads images, and open to Vercel's free tier, which refuses Claude.
+  model: "openai/gpt-5-mini",
+};
+const isGateway = (url = "") => /\/\/ai-gateway\.vercel\.sh(\/|:|$)/.test(url);
+// An OpenAI-compatible key pointed somewhere else is called what it is.
 export function apiName(api: NonNullable<Selection["api"]>, s?: Settings) {
+  if (api === "openai" && isGateway(s?.baseUrl)) return "Vercel AI Gateway";
   return api === "openai" && /\/\/([^/]*\.)?openrouter\.ai(\/|:|$)/.test(s?.baseUrl ?? "")
     ? "OpenRouter"
     : apiNames[api];
@@ -419,7 +425,9 @@ export function SettingsView({
   back: () => void;
 }) {
   const { report } = useLibrary();
-  const [api, setApi] = useState<Selection["api"]>();
+  // The form being filled in: a provider, or the Gateway's shortcut for an OpenAI-compatible key.
+  const [form, setForm] = useState<"anthropic" | "openai" | "gateway">();
+  const api = form === "gateway" ? "openai" : form;
   const [adding, setAdding] = useState(false);
   const [pair, setPair] = useState(false);
   const [working, setWorking] = useState<AbortController>();
@@ -467,11 +475,13 @@ export function SettingsView({
       report(e);
     }
   }
-  const activeApi = api === settings.apiProvider;
+  const activeApi =
+    api === settings.apiProvider &&
+    (form === "gateway") === isGateway(settings.baseUrl);
   useEffect(() => {
-    if (api)
+    if (form)
       document.getElementById("api")?.scrollIntoView({ block: "nearest" });
-  }, [api]);
+  }, [form]);
   return (
     <>
       <Head
@@ -556,7 +566,7 @@ export function SettingsView({
                 aria-expanded={adding}
                 onClick={() => {
                   setAdding(!adding);
-                  setApi(undefined);
+                  setForm(undefined);
                 }}
               >
                 <span className="ico">
@@ -587,17 +597,17 @@ export function SettingsView({
                     </button>
                   );
                 })}
-                {(["anthropic", "openai"] as const).map((p) => (
+                {(["gateway", "anthropic", "openai"] as const).map((p) => (
                   <button
                     type="button"
                     key={p}
-                    disabled={!API_KEYS}
-                    aria-expanded={API_KEYS ? api === p : undefined}
-                    onClick={() => setApi(api === p ? undefined : p)}
+                    aria-expanded={form === p}
+                    onClick={() => setForm(form === p ? undefined : p)}
                   >
-                    {mark(p)}
-                    <span>{apiNames[p]}</span>
-                    {!API_KEYS && <small>Soon</small>}
+                    {mark(p === "gateway" ? "openai" : p)}
+                    <span>
+                      {p === "gateway" ? "Vercel AI Gateway" : apiNames[p]}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -605,12 +615,13 @@ export function SettingsView({
             {adding && api && (
               <form
                 id="api"
-                key={api}
+                key={form}
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const form = new FormData(e.currentTarget);
-                  const get = (k: string) => String(form.get(k) ?? "").trim();
-                  const baseUrl = get("baseUrl");
+                  const data = new FormData(e.currentTarget);
+                  const get = (k: string) => String(data.get(k) ?? "").trim();
+                  const baseUrl =
+                    form === "gateway" ? GATEWAY.baseUrl : get("baseUrl");
                   if (baseUrl) {
                     const url = new URL(baseUrl);
                     if (
@@ -640,7 +651,7 @@ export function SettingsView({
                       baseUrl,
                     },
                   );
-                  setApi(undefined);
+                  setForm(undefined);
                   setAdding(false);
                   report("Saved");
                 }}
@@ -663,10 +674,16 @@ export function SettingsView({
                         name="model"
                       placeholder={api === "openai" ? "Model name" : "Optional"}
                         required={api === "openai"}
-                        defaultValue={activeApi ? settings.apiModel : ""}
+                        defaultValue={
+                          activeApi
+                            ? settings.apiModel
+                            : form === "gateway"
+                              ? GATEWAY.model
+                              : ""
+                        }
                       />
                     </label>
-                    {api === "openai" && (
+                    {form === "openai" && (
                       <label className="item">
                         <span>Base URL</span>
                         <input
