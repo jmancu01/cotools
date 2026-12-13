@@ -568,6 +568,38 @@ try {
     name: "Repair options",
   });
   await repairOptions.waitFor({ timeout: 12000 });
+  // The chat about the app hands the failure to its own agent, which knows
+  // whether the edit changed what the check should expect. It asks only
+  // while the agent is idle, so Fix it can always start.
+  await restarted.getByTitle("Back to apps").click();
+  await restarted.getByTitle("Back to chat").click();
+  const fixIt = repairOptions.getByRole("button", {
+    name: "Fix it",
+    exact: true,
+  });
+  await fixIt.waitFor();
+  assert.equal(
+    await repairOptions.getByRole("button", { name: "Yes" }).count(),
+    0,
+  );
+  const reply = restarted.getByRole("textbox", { name: "Message" });
+  await reply.fill("Wait");
+  await reply.press("Enter");
+  await repairOptions.waitFor({ state: "detached" });
+  await restarted.getByTitle("Stop response").click();
+  await fixIt.waitFor({ timeout: 12000 });
+  assert.equal(await fixIt.isEnabled(), true);
+  await fixIt.click();
+  await restarted
+    .getByText(/fails on this page: "Hide Shorts" \(shorts\): Failed · 2 of/)
+    .waitFor();
+  await restarted.getByText("Resumed", { exact: true }).last().waitFor();
+  // The fake agent changed nothing, so the same failure is offered again.
+  await fixIt.waitFor({ timeout: 12000 });
+  await fromMenu(restarted, "Apps");
+  await restarted
+    .getByRole("button", { name: "No Shorts v2", exact: true })
+    .click();
   await repairOptions.getByRole("button", { name: "No", exact: true }).click();
   await repairOptions.getByText("Repair with AI", { exact: true }).waitFor();
   await offline.reload();

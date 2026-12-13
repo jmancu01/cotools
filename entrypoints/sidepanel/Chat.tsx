@@ -369,7 +369,7 @@ export function ChatView({
   const needsSetup = status === "offline" && !options.settings.provider && !app && !state.chats.length;
   const alerts = (
     <>
-      <RepairNotice />
+      <RepairNotice fix={(text) => void send(text, [])} />
       {storageError && (
         <div className="err" role="alert">
           <p>Chrome could not save this conversation.</p>

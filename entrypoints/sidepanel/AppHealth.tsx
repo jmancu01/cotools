@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { CatalogApp } from "../../shared/catalog";
+import { siteKey, type CatalogApp } from "../../shared/catalog";
 import { checkSdkApp } from "./tool-store";
 import type { App, Feature } from "../../shared/apps";
 import {
@@ -33,6 +33,10 @@ type HealthState = {
   items: Item[];
   tabId?: number;
   ready: boolean;
+  busy: boolean;
+  blocked?: string;
+  // The app key of the chat on screen.
+  editing?: string;
   working?: string;
   notice?: { appId: string; message: string };
   choose: (item: Item, choice: Choice) => void;
@@ -61,12 +65,29 @@ export function HealthProvider({
   const [working, setWorking] = useState<string>();
   const [notice, setNotice] = useState<HealthState["notice"]>();
   const task = useRef<AbortController | null>(null);
-  const ready =
-    scripts &&
-    !state.api &&
-    !state.running &&
-    state.status === "ready" &&
-    !working;
+  // A repair reloads the tab and uses the native host, so it waits for an
+  // idle, connected native agent.
+  const blocked = state.running
+    ? "Available when the current reply finishes."
+    : state.api
+      ? "Choose Claude Code or Codex to repair with AI."
+      : state.status === "connecting"
+        ? "Connecting to your AI…"
+        : state.status !== "ready"
+          ? "Reconnect your AI to repair."
+          : undefined;
+  const ready = scripts && !blocked && !working;
+  const editing = state.chats.find((c) => c.id === state.active)?.appKeys[0];
+  const wasRunning = useRef(!!state.running);
+  useEffect(() => {
+    // The agent's reloads can fail checks mid-turn. Resample the page when
+    // the turn ends so a deferred prompt reflects the page as it was left.
+    if (wasRunning.current && !state.running && tabId && scripts)
+      void browser.runtime
+        .sendMessage({ to: "app-monitor", tabId })
+        .catch(() => {});
+    wasRunning.current = !!state.running;
+  }, [state.running]);
   useEffect(() => {
     let rev = 0;
     const key = tabId && healthKey(tabId);
@@ -174,6 +195,9 @@ export function HealthProvider({
         items,
         tabId,
         ready,
+        busy: !!state.running,
+        blocked,
+        editing,
         working,
         notice,
         choose: launch,
@@ -209,9 +233,40 @@ export function FeatureStatus({
   );
 }
 
-export function RepairNotice({ app }: { app?: App }) {
-  const { items, ready, working, notice, choose, clear, stop } = useHealth();
+// The chat's own agent decides whether a failing check still matches what the
+// user asked for. An unattended repair cannot know that and keeps the checks.
+function fixRequest(app: App, report: Report) {
+  const problems = report.results
+    .filter((r) => r.status === "failed")
+    .map((r) => {
+      const name = app.features.find((f) => f.id === r.id)?.name ?? r.id;
+      return `"${name}" (${r.id}): ${describeEvidence(r)}`;
+    });
+  if (report.runtimeError) problems.unshift("its JavaScript throws an error");
+  return `"${app.name}" fails on this page: ${problems.join("; ")}. Decide whether each failing check still describes what I asked for. If it does, fix the app and keep the check. If my request changed or removed that behavior, update or remove the check in the same edit. Then verify the result.`;
+}
+
+export function RepairNotice({
+  app,
+  fix,
+}: {
+  app?: App;
+  fix?: (text: string) => void;
+}) {
+  const {
+    items,
+    ready,
+    busy,
+    blocked,
+    editing,
+    working,
+    notice,
+    choose,
+    clear,
+    stop,
+  } = useHealth();
   const relevant = app ? items.filter((item) => item.app.id === app.id) : items;
+  const own = (i: Item) => !app && !!fix && siteKey(i.app.id) === editing;
   if (notice && relevant.some((i) => i.app.id === notice.appId))
     return (
       <div className="health-note" role="status">
@@ -232,6 +287,9 @@ export function RepairNotice({ app }: { app?: App }) {
       </div>
     ) : null;
   }
+  // The chat asks after the reply, when its buttons can start. The app's
+  // settings keep showing the problem with the reason it has to wait.
+  if (busy && !app) return null;
   const item = relevant.find(
     (i) =>
       i.report &&
@@ -244,13 +302,47 @@ export function RepairNotice({ app }: { app?: App }) {
   const names = item.app.features
     .filter((f) => failed.some((r) => r.id === f.id))
     .map((f) => f.name);
+  const title = (
+    <strong>
+      {item.app.name} ·{" "}
+      {report.runtimeError ? "Script error" : names.join(", ")}
+    </strong>
+  );
+  if (own(item))
+    return (
+      <div className="health-note" role="group" aria-label="Repair options">
+        {title}
+        <p>
+          Fails on this page. Ask the agent to fix the app, or to update the
+          check if your request changed this behavior?
+        </p>
+        <div data-ui="row">
+          <button
+            type="button"
+            data-ui="button"
+            data-size="small"
+            disabled={!ready}
+            onClick={() => fix!(fixRequest(item.app, report))}
+          >
+            Fix it
+          </button>
+          <button
+            type="button"
+            data-ui="button"
+            data-size="small"
+            data-variant="ghost"
+            onClick={() => choose(item, "no")}
+          >
+            No
+          </button>
+        </div>
+        {blocked && <small>{blocked}</small>}
+      </div>
+    );
   const ask = decision(report, pref) === "ask";
   return (
     <div className="health-note" role="group" aria-label="Repair options">
-      <strong>
-        {item.app.name} ·{" "}
-        {report.runtimeError ? "Script error" : names.join(", ")}
-      </strong>
+      {title}
       <p>
         {ask ? "Repair with AI?" : "Needs attention."} This shares app code and
         check results and reloads this tab.
@@ -289,7 +381,7 @@ export function RepairNotice({ app }: { app?: App }) {
           </>
         )}
       </div>
-      {!ready && <small>Requires an idle, connected browser agent.</small>}
+      {blocked && <small>{blocked}</small>}
     </div>
   );
 }
