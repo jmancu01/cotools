@@ -378,7 +378,10 @@ if(!process.env.REAL){
     await panel.until(`chrome.storage.local.get('settings').then(({ settings }) => settings.baseUrl === 'https://ai-gateway.vercel.sh/v1')`);
     await clickIn('[title="Back to chat"]');
     await panel.until(`document.querySelector('.model span')?.textContent==='Vercel AI Gateway'`);
+    const before = await modelDocument.ev(`__sent.length`);
     await type('Hello');
+    // The panel can still look idle right after Enter, so wait for the request itself.
+    await modelDocument.until(`__sent.length > ${before}`);
     await idle();
     const sent = await modelDocument.ev(`__sent.at(-1)`);
     expect(sent.url === 'https://ai-gateway.vercel.sh/v1/chat/completions' && sent.body.model === 'openai/gpt-5-mini' && sent.headers.authorization === 'Bearer gateway-key', sent.url + ' ' + sent.body.model);
