@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Splodge</title>
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="connect.css">
+<link rel="stylesheet" href="panel.css">
+<header class="phead" id="top"><nav class="pills" aria-label="Splodge"><button type="button" data-view="create">Create</button><button type="button" data-view="tools">Tools</button><span class="lit" aria-hidden="true"><span>Create</span><span>Tools</span></span></nav>
+  <div class="actions"><button type="button" class="btn small press" id="newTool" data-new hidden>New tool</button><button type="button" class="ib" id="chats" popovertarget="recents" aria-label="Recent chats"></button><button type="button" class="ib" id="newChat" data-new aria-label="New chat"></button><button type="button" class="ib" data-view="settings" aria-label="Settings"></button></div></header>
+<p id="warn" hidden><span>Splodge can’t change pages yet. Turn on “Allow User Scripts”.</span><button type="button" class="btn small press" id="allow">Open settings</button></p>
+<main id="view"></main>
+<section id="viewer" hidden>
+  <header class="phead"><button type="button" class="ib" id="back" aria-label="Back"></button><h1 id="viewerName"></h1><button type="button" class="ib" id="viewerEdit" aria-label="Change this tool in chat"></button></header>
+  <div id="stage"></div>
+</section>
+<div id="recents" popover></div>
+<dialog id="approve" aria-labelledby="approveTitle">
+  <h2 id="approveTitle"><span id="approveName"></span> wants to</h2>
+  <ul id="approveList"></ul>
+  <p class="muted">Only allow this for tools you trust.</p>
+  <form method="dialog" class="two-btn"><button value="no" class="btn quiet press">Cancel</button><button value="yes" class="btn press">Allow and run</button></form>
+</dialog>
+<dialog id="code" aria-label="Tool code"><pre></pre><form method="dialog"><button class="btn wide press">Close</button></form></dialog>
+<div id="more" popover></div>
+<div id="models" popover></div>
+<div id="toolMenu" popover></div>
+<div id="toasts" role="status"></div>
+<script src="ui/ui.js"></script>
+<script type="module" src="panel.js"></script>

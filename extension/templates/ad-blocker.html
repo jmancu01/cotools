@@ -1,0 +1,23 @@
+<!-- toolsmith {"name":"Ad blocker","description":"Blocks the big ad networks on every website and hides the gaps they leave","icon":"shield","surface":"page","ui":false,"runAt":"document_start","capabilities":["declarativeNetRequest"]} -->
+<script>
+const style = document.createElement('style');
+style.textContent = `
+  ins.adsbygoogle, [id^="google_ads_"], [id^="div-gpt-ad"], [id^="taboola-"], .OUTBRAIN, amp-ad,
+  iframe[src*="doubleclick.net"], iframe[src*="googlesyndication.com"],
+  ytd-ad-slot-renderer, ytd-rich-item-renderer:has(ytd-ad-slot-renderer), #masthead-ad { display: none !important; }`;
+document.documentElement.append(style);
+tk.onCleanup(() => style.remove());
+
+const RULE = 70001;
+const domains = ['doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'adservice.google.com', 'amazon-adsystem.com',
+  'adnxs.com', 'adsrvr.org', 'rubiconproject.com', 'pubmatic.com', 'openx.net', 'criteo.com', 'criteo.net', 'casalemedia.com',
+  'indexww.com', 'taboola.com', 'outbrain.com', 'smartadserver.com', 'adform.net', 'bidswitch.net', '3lift.com', 'sharethrough.com',
+  'teads.tv', 'media.net', 'yieldmo.com', 'sovrn.com', 'lijit.com', 'contextweb.com', 'gumgum.com', '33across.com', 'advertising.com',
+  'adroll.com', 'moatads.com', 'doubleverify.com', 'adsafeprotected.com', 'serving-sys.com', 'flashtalking.com', 'zedo.com',
+  'propellerads.com', 'popads.net', 'mgid.com', 'revcontent.com', 'carbonads.com', 'buysellads.com', 'smaato.net', 'inmobi.com', 'applovin.com'];
+const rules = await chrome.declarativeNetRequest.getDynamicRules();
+if (!rules.some(r => r.id === RULE)) await chrome.declarativeNetRequest.updateDynamicRules({
+  removeRuleIds: [RULE],
+  addRules: [{ id: RULE, priority: 1, action: { type: 'block' }, condition: { requestDomains: domains, domainType: 'thirdParty' } }]
+});
+</script>

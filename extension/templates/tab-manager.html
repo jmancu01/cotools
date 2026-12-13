@@ -1,0 +1,37 @@
+<!-- toolsmith {"name":"Tab manager","description":"Search, switch to and close open tabs","icon":"tabs","surface":"panel","capabilities":["tabs","windows"]} -->
+<style>.go { display: block; min-width: 0; text-align: start; }</style>
+<div data-ui="stack" data-gap="large">
+  <div data-ui="search"><input type="search" id="q" placeholder="Search tabs"></div>
+  <ul data-ui="list" data-removable id="list"><li data-ui="item"><div><i data-ui="skeleton" style="width:60%"></i></div></li></ul>
+</div>
+<script>
+const list = root.querySelector('#list'), q = root.querySelector('#q');
+const render = async () => {
+  const tabs = await chrome.tabs.query({}), text = q.value.toLowerCase();
+  const rows = tabs.filter(t => ((t.title || '') + t.url).toLowerCase().includes(text)).map(t => {
+    const row = document.createElement('li'), go = document.createElement('button');
+    row.dataset.ui = 'item';
+    go.className = 'go'; go.dataset.part = 'go'; go.dataset.grow = '';
+    const title = document.createElement('b'), site = document.createElement('small');
+    title.textContent = t.title || t.url;
+    site.textContent = t.url?.startsWith('http') ? new URL(t.url).host : 'Chrome';
+    go.append(title, site);
+    go.addEventListener('click', async () => { await chrome.windows.update(t.windowId, { focused: true }); await chrome.tabs.update(t.id, { active: true }); });
+    row.addEventListener('remove', () => {
+      chrome.tabs.remove(t.id);
+      if (t.url?.startsWith('http')) tk.toast('Tab closed', { action: 'Undo', onAction: () => chrome.tabs.create({ url: t.url, active: false }) });
+    });
+    row.append(go);
+    return row;
+  });
+  if (rows.length) return list.replaceChildren(...rows);
+  const none = document.createElement('li');
+  none.dataset.ui = 'empty';
+  none.textContent = 'No tabs match that search';
+  list.replaceChildren(none);
+};
+q.addEventListener('input', render);
+chrome.tabs.onUpdated.addListener(render);
+chrome.tabs.onRemoved.addListener(() => setTimeout(render, 300));
+render();
+</script>

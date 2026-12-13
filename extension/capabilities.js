@@ -1,0 +1,36 @@
+// What a tool can ask for. Each key is a chrome.* namespace or a special power.
+export const CAPABILITIES = {
+  tabs: 'See, open, close and screenshot tabs',
+  windows: 'Manage browser windows',
+  tabGroups: 'Manage tab groups',
+  bookmarks: 'Read and change bookmarks',
+  history: 'Read and change browsing history',
+  downloads: 'Start and manage downloads',
+  notifications: 'Show desktop notifications',
+  cookies: 'Read and change cookies, including logged-in sessions',
+  alarms: 'Run on a schedule',
+  contextMenus: 'Add right-click menu items',
+  commands: 'React to keyboard shortcuts (Alt+Shift+1 to 4)',
+  omnibox: 'React to "ts ..." typed in the address bar',
+  declarativeNetRequest: 'Block, redirect or modify network requests',
+  webRequest: 'Watch network requests',
+  webNavigation: 'Watch page navigation',
+  sessions: 'Restore recently closed tabs',
+  topSites: 'See your most visited sites',
+  readingList: 'Read and change the reading list',
+  tts: 'Speak text aloud',
+  idle: 'Know when you are away',
+  power: 'Keep the computer awake',
+  search: 'Run searches',
+  system: 'Read CPU, memory and display info',
+  network: 'Send and receive data from any website',
+  ai: 'Call your AI provider (may cost money)',
+  pages: 'Run code inside any open page'
+};
+
+export const EVENTS = [
+  'tabs.onCreated', 'tabs.onUpdated', 'tabs.onActivated', 'tabs.onRemoved', 'windows.onFocusChanged',
+  'tabGroups.onUpdated', 'bookmarks.onCreated', 'bookmarks.onRemoved', 'history.onVisited',
+  'downloads.onCreated', 'downloads.onChanged', 'cookies.onChanged', 'idle.onStateChanged',
+  'webNavigation.onCompleted', 'webRequest.onCompleted', 'readingList.onEntryAdded'
+];

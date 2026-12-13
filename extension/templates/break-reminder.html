@@ -1,0 +1,8 @@
+<!-- toolsmith {"name":"Break reminder","description":"A nudge to stand up every 30 minutes","icon":"clock","surface":"background","capabilities":["alarms","notifications"]} -->
+<script>
+chrome.alarms.onAlarm.addListener(a => {
+  if (a.name === 'break') chrome.notifications.create({ title: 'Time for a break', message: 'Stand up and look away from the screen.' });
+});
+await chrome.alarms.create('break', { periodInMinutes: 30 });
+tk.log('info', 'Break reminder set');
+</script>
