@@ -66,6 +66,7 @@ export async function execute({
     await buildTool({
       id,
       chat: history,
+      references: item.references,
       generate: chat.api ? generate : undefined,
       text,
       picks,
@@ -100,7 +101,7 @@ export async function execute({
         provider: chat.provider,
         account: chat.account,
         model: chat.model,
-        prompt: contextBlock(tab, scope, picks) + (text || imagesOnly),
+        prompt: contextBlock(tab, scope, picks, item.references) + (text || imagesOnly),
         ...(images.length ? { images } : {}),
         system: systemPrompt,
         sessionId: chat.sessionId,

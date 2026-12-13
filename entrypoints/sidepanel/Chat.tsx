@@ -1,3 +1,5 @@
+import { ContextPicker, References, SiteLinks } from "./Context";
+import type { Reference } from "../../shared/chat/references";
 import type { Connection } from "../../shared/chat/client";
 import {
   useEffect,
@@ -370,6 +372,7 @@ function pageIcon(url: string) {
 }
 
 export type ComposerDraft = {
+  references: Reference[];
   text: string;
   images: Image[];
   attachment: boolean;
@@ -432,6 +435,7 @@ export function ChatView({
     retry?: boolean,
     images?: Image[],
     now?: boolean,
+    references?: Reference[],
   ) => Promise<boolean>;
   stop: () => void;
   reconnect: () => void;
@@ -441,6 +445,7 @@ export function ChatView({
     sources: Sources;
     chatConnection: Connection;
     prefill: string;
+    composerKey: string;
     drafts: Map<string, ComposerDraft>;
     writing: string;
     page: { tabId: number; host: string; url: string } | null;
@@ -470,8 +475,16 @@ export function ChatView({
   const host = targetHost(target?.url);
   const queueing = busy || queue.items.length > 0;
   const restricted = state.access === "restricted";
-  const saved = chat && options.drafts.get(chat.id);
+  const saved = options.drafts.get(options.composerKey);
   const [draft, setDraft] = useState(saved?.text ?? options.prefill);
+  const [choosing, setChoosing] = useState(false);
+  const [references, setReferences] = useState<Reference[]>(saved?.references ?? []);
+  function attach(item: Reference) {
+    close("more");
+    setReferences(list => list.some(r => r.kind === item.kind && r.label === item.label && r.text === item.text)
+      ? list : [...list, item]);
+    input.current?.focus();
+  }
   const [menuOpens, setMenuOpens] = useState(0);
   const { approval, page } = options;
   const activeModel = state.api
@@ -505,10 +518,10 @@ export function ChatView({
   const [away, setAway] = useState(false);
   const [images, setImages] = useState<Image[]>(saved?.images ?? []);
   useLayoutEffect(() => {
-    if (chat) options.drafts.set(chat.id, {
-      text: draft, images, attachment: options.attachment, connectors: options.connectors,
+    options.drafts.set(options.composerKey, {
+      text: draft, images, references, attachment: options.attachment, connectors: options.connectors,
     });
-  }, [chat?.id, draft, images, options.attachment, options.connectors, options.drafts]);
+  }, [options.composerKey, draft, images, references, options.attachment, options.connectors, options.drafts]);
   const [dropping, setDropping] = useState(false);
   const chooser = useRef<HTMLInputElement>(null);
   const [fileError, setFileError] = useState("");
@@ -630,13 +643,21 @@ export function ChatView({
   function retry() {
     const last = chat?.messages.findLast((m) => m.role === "user");
     if (last?.role === "user")
-      void send(last.text, last.picks ?? [], true, last.images);
+      void send(last.text, last.picks ?? [], true, last.images, false, last.references);
   }
   const written = !!draft.trim() || images.length > 0;
   async function submit(now = false) {
     if (picking || !written || status !== "ready") return;
     follow.current = true;
-    if (await send(draft.trim(), picks, false, images, now)) {
+    if (await send(draft.trim(), picks, false, images, now, references)) {
+      // A tab switch can unmount the composer before the worker acknowledges.
+      const cached = options.drafts.get(options.composerKey);
+      if (cached) {
+        if (cached.text === draft) cached.text = "";
+        cached.images = cached.images.filter(image => !images.includes(image));
+        cached.references = cached.references.filter(r => !references.includes(r));
+      }
+      setReferences(list => list.filter(r => !references.includes(r)));
       setDraft(current => current === draft ? "" : current);
       setImages(current => current.filter(image => !images.includes(image)));
       setFileError("");
@@ -652,6 +673,7 @@ export function ChatView({
     if (!await queue.remove(item.id)) return;
     setDraft((d) => [item.text, d].filter(Boolean).join("\n"));
     setImages((list) => [...item.images, ...list]);
+    setReferences(list => [...(item.references ?? []), ...list]);
     setPicks(item.target?.tabId === page?.tabId && item.target?.url === page?.url ? item.picks : []);
     input.current?.focus();
   }
@@ -739,6 +761,7 @@ export function ChatView({
       {!restricted && page && target && target.tabId !== page.tabId && (
         <p className="next-tab" title={page.url}>Next message goes to {page.host}</p>
       )}
+      <References items={references} remove={i => setReferences(list => list.filter((_, j) => i !== j))} />
       {images.length > 0 && (
         <Thumbs
           images={images}
@@ -1070,6 +1093,7 @@ export function ChatView({
                     if (m.role === "user")
                       return (
                         <div key={i} className="turn user">
+                          {m.references && <References items={m.references} />}
                           {m.images && <Thumbs images={m.images} />}
                           {m.text && (
                             <p
@@ -1096,6 +1120,7 @@ export function ChatView({
                               onClick={() => {
                                 setDraft(m.text);
                                 setImages(m.images ?? []);
+                                setReferences(m.references ?? []);
                                 input.current?.focus();
                               }}
                             >
@@ -1269,6 +1294,7 @@ export function ChatView({
               </h1>
               {alerts}
               {composer}
+              {page && !app && <SiteLinks page={page} chats={state.chats} open={openChat} attach={attach} />}
             </div>
           )}
         </div>
@@ -1278,9 +1304,21 @@ export function ChatView({
         popover="auto"
         onBeforeToggle={(e) => {
           if (e.newState === "open") setMenuOpens((n) => n + 1);
+          else setChoosing(false);
         }}
       >
+        {choosing ? (
+          <ContextPicker chats={state.chats.filter(c => c.id !== state.active)}
+            windowId={windowId} back={() => setChoosing(false)} attach={attach} />
+        ) : <>
         <ul>
+          <li>
+            <button type="button" onClick={() => setChoosing(true)}>
+              <Icon html={I.clock} />
+              <span>Add context</span>
+              <Icon html={I.right} />
+            </button>
+          </li>
           <li>
             <button
               type="button"
@@ -1325,6 +1363,7 @@ export function ChatView({
               change={restricted ? options.setConnectors : undefined}
             />
           )}
+        </>}
       </div>
       {dropping && <div className="dropzone">Drop images to attach</div>}
       <ModelMenu

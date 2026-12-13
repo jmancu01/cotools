@@ -1,3 +1,4 @@
+import { tabKey } from "./navigation";
 import {
   channel,
   postUpdate,
@@ -39,7 +40,6 @@ export function registerChats() {
   const jobs = new Map<string, Job>();
   const panels = new Set<Port>();
   const grants = new Map<string, Set<string>>();
-  const tabs = new Map<number, string>();
   let write = historyWriter([]);
   let failed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -66,7 +66,6 @@ export function registerChats() {
       changed: state.chats.filter((c) => !old.has(c)),
       live: Array.from(jobs, ([id, job]) => [id, job.live]),
       failed,
-      tabs: panel ? [...tabs] : undefined,
     };
     if (panel) post(panel, message);
     else broadcast(message);
@@ -179,6 +178,7 @@ export function registerChats() {
       type: "start",
       id,
       prompt: text,
+      references: item.references,
       picks,
       images,
       target,
@@ -285,7 +285,6 @@ export function registerChats() {
     const chat = state.chats.find((c) => c.id === id);
     if ((draft && chat) || (!draft && !chat))
       throw new Error("This chat changed. Reopen it before sending.");
-    if (item.target?.url) tabs.set(item.target.tabId, id);
     const last = chat?.messages.at(-1);
     const paused =
       command.queuedBehind &&
@@ -359,18 +358,16 @@ export function registerChats() {
     if (state.chats === previous) return;
     if (command.type === "remove") {
       grants.delete(command.id);
-      for (const [tab, id] of tabs) if (id === command.id) tabs.delete(tab);
     }
     if (command.type === "clear") {
       grants.clear();
-      tabs.clear();
     }
     sync(undefined, previous);
     await flush();
   }
 
   browser.tabs.onRemoved.addListener((id) => {
-    tabs.delete(id);
+    void browser.storage.session.remove(tabKey(id));
   });
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || !ready || !changes[catalogKey]) return;

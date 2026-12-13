@@ -71,7 +71,6 @@ export type Update =
       changed: Chat[];
       live: [string, Live][];
       initial: boolean;
-      tabs?: [number, string][];
       failed: boolean;
     };
 

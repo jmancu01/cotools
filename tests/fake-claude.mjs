@@ -58,6 +58,11 @@ if (args[0] === "--version") {
   }
   let reply;
   if (prompt === "Hold videos" || prompt === "Hold flow") {
+    if (prompt === "Hold flow") {
+      assert(!resume);
+      assert(context.includes("User: Hold videos"));
+      assert(!context.includes("Keep this draft"));
+    }
     const result = await use("run_js", {
       code: `new Promise(resolve => {
         document.addEventListener("release", () => resolve(document.title), {once:true});
