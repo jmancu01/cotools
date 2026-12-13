@@ -38,12 +38,17 @@ function ConsentDialog({
     ref.current?.showModal();
   }, []);
   const deleting = "name" in request;
+  // Close before unmounting, so focus returns to what opened the dialog.
+  function done(allow: boolean) {
+    ref.current?.close();
+    answer(allow);
+  }
   return (
     <dialog
       ref={ref}
       id="app-consent"
       aria-labelledby="app-consent-title"
-      onCancel={() => answer(false)}
+      onCancel={() => done(false)}
     >
       <h2 id="app-consent-title">
         {deleting ? "Delete app?" : "Allow site access?"}
@@ -66,12 +71,12 @@ function ConsentDialog({
         </>
       )}
       <div className="two-btn">
-        <button className="btn quiet" onClick={() => answer(false)}>
+        <button className="btn quiet" onClick={() => done(false)}>
           Cancel
         </button>
         <button
           className={deleting ? "btn danger" : "btn"}
-          onClick={() => answer(true)}
+          onClick={() => done(true)}
         >
           {deleting ? "Delete app" : "Allow and save"}
         </button>

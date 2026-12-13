@@ -25,7 +25,7 @@ const GRID = '<rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5
 const KEY = '<circle cx="7.5" cy="16.5" r="4.5"/><path d="M10.7 13.3 20 4M17 7l3 3M14.3 9.7l2.3 2.3"/>';
 // A card heading with its mark, and one row per other way to start.
 const lead = (mark, title, text) => `<div class="lead"><span class="mark">${mark}</span><div><h2>${title}</h2><p>${text}</p></div></div>`;
-const way = (attr, mark, title, detail) => `<button type="button" data-ui="item" data-${attr}><span data-part="tile">${mark}</span><div><b>${title}</b><small>${detail}</small></div><span data-part="reveal">${ic('right')}</span></button>`;
+const way = (attr, mark, title, detail, soon) => `<button type="button" data-ui="item" data-${attr}${soon ? ' disabled' : ''}><span data-part="tile">${mark}</span><div><b>${title}</b><small>${detail}</small></div>${soon ? '<small>Soon</small>' : `<span data-part="reveal">${ic('right')}</span>`}</button>`;
 
 function show(step, bold, rest, title, body) {
   const n = { connect: 1, allow: 2, done: 3 }[step];
@@ -63,7 +63,7 @@ async function start() {
     '<p class="label">Other ways to start</p>' +
     `<div data-ui="list" data-variant="flat" class="ways">
       ${way('apps', svg(GRID, 18, 1.7), 'Browse apps and templates', 'Ready to use, no setup needed')}
-      ${way('models', svg(KEY, 18, 1.7), 'Use an API key', 'Anthropic or OpenAI')}
+      ${way('models', svg(KEY, 18, 1.7), 'Use an API key', 'Anthropic or OpenAI', true)}
       ${nano ? way('nano', googleMark(18), ...nano) : ''}
     </div>`);
 }

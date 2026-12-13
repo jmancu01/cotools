@@ -28,7 +28,7 @@ export function mountConnect(box, { onCopy = () => {} } = {}) {
   box.innerHTML = `<div class="panel-card"><div class="box-in">
     <ol class="steps"><li>Open Terminal in the Tansy folder.</li><li>Run this command with this panel open.</li></ol>
     ${sp.prompt('')}${sp.copyButton('Copy command')}
-    <p class="status" role="status">Syncs HTML files from the tools folder on this computer.</p></div></div>`;
+    <p class="status" role="status">Sync HTML apps from a folder on this computer.</p></div></div>`;
   const card = box.firstElementChild;
   const copy = card.querySelector('[data-copy]'), status = card.querySelector('.status');
   copy.disabled = true;

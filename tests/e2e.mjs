@@ -249,17 +249,13 @@ if(!process.env.REAL){
   await check('an API chat uses the builder, then selecting a CLI starts a separate chat',async()=>{
     await clickIn('[title=Settings]');
     await panel.until('!!document.querySelector("#view .plain")');
-    await panel.ev(`[...document.querySelectorAll('.item b')].find(b=>b.textContent==='Add account or key').click()`);
+    await panel.ev(`[...document.querySelectorAll('.item b')].find(b=>b.textContent==='Add account').click()`);
     await panel.until(`!!document.querySelector('.choices')`);
-    await panel.ev(`[...document.querySelectorAll('.choices button')].find(b=>b.querySelector('span:not(.ico):not(.i)').textContent==='OpenAI API').click()`);
-    await panel.until('!!document.querySelector("#api")');
-    await panel.ev(`(() => {
-      const form=document.querySelector('#api');
-      form.elements.apiKey.value='test-only';
-      form.elements.model.value='local-model';
-      form.elements.baseUrl.value='${SITE}v1';
-      form.requestSubmit();
-    })()`);
+    expect(await panel.ev(`[...document.querySelectorAll('.choices button')].filter(b=>b.textContent.includes('API')).every(b=>b.disabled&&b.textContent.includes('Soon'))`),'API keys should not be offered yet');
+    // A key saved earlier keeps working.
+    await panel.ev(`chrome.storage.local.get('settings').then(({settings})=>chrome.storage.local.set({settings:{...settings,apiProvider:'openai',apiKey:'test-only',apiModel:'local-model',baseUrl:'${SITE}v1'}}))`);
+    await panel.until(`[...document.querySelectorAll('.item small')].some(s=>s.textContent==='local-model')`);
+    await panel.ev(`[...document.querySelectorAll('.item small')].find(s=>s.textContent==='local-model').closest('button').click()`);
     await panel.until(`chrome.storage.local.get("settings").then(({settings})=>settings.provider==="openai")`);
     await clickIn('[title="Back to chat"]');
     await type('Local question');
@@ -267,7 +263,6 @@ if(!process.env.REAL){
     expect(await panel.ev(`document.querySelector('.say')?.textContent.includes('From the local API')`),'API response missing');
     expect(apiRequest?.model==='local-model'&&apiRequest.messages.length===2,'another conversation was shared');
     await clickIn('.model');
-    await button('Claude');
     await model('Opus 5.5');
     await panel.until(`document.querySelector('.ready .model span')?.textContent==='Opus 5.5'`);
   });

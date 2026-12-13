@@ -18,7 +18,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%}
 #card .label::after{content:"";flex:1;height:1px;background:var(--line)}
 #card .ways{margin:-4px -8px -6px}
 #card .ways small{white-space:normal}
-#card .ways>[data-ui=item]:active{background:var(--fill)}
+#card .ways>[data-ui=item]:disabled{opacity:.45;background:none;cursor:default}
+#card .ways>[data-ui=item]:disabled>[data-part=tile]{transform:none}
+#card .ways>[data-ui=item]:not(:disabled):active{background:var(--fill)}
 #card .ways>[data-ui=item]:active>[data-part=tile]{transform:scale(.94)}
 #card .pair{display:flex;gap:1px}
 #card .prompt{min-width:0}
