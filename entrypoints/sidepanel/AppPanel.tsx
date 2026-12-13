@@ -105,8 +105,12 @@ export function AppPanel({
           <RepairSettings app={app} />
         </>
       )}
-      <details>
-        <summary>Chats · {chats.length}</summary>
+      <details data-ui="accordion" name={"app-" + key}>
+        <summary>
+          <span>Chats</span>
+          <small>{chats.length}</small>
+        </summary>
+        <div>
         {chats.length > 0 && (
           <div data-ui="list" data-variant="flat">
             {chats.map((c) => (
@@ -125,9 +129,13 @@ export function AppPanel({
         >
           <Icon html={I.plus} /> New chat
         </button>
+        </div>
       </details>
-      <details>
-        <summary>Code</summary>
+      <details data-ui="accordion" name={"app-" + key}>
+        <summary>
+          <span>Code</span>
+        </summary>
+        <div>
         {app.kind === "html" ? (
           <pre>{app.html}</pre>
         ) : (
@@ -138,6 +146,7 @@ export function AppPanel({
             {app.js.trim() && <pre aria-label="JavaScript">{app.js}</pre>}
           </>
         )}
+        </div>
       </details>
       {!synced &&
         (confirm ? (

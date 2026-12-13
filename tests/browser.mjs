@@ -675,7 +675,7 @@ try {
       ),
   );
   await button("Mark videos").click();
-  await panel.locator(".app-panel summary", { hasText: "Chats · 0" }).waitFor();
+  await panel.locator(".app-panel summary", { hasText: /Chats\s*0/ }).waitFor();
   await fromMenu(panel, "Apps");
   await panel.getByRole("heading", { name: "Templates" }).waitFor();
   await panel.locator('[data-run="mark-videos"][aria-checked=true]').waitFor();

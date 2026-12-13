@@ -151,10 +151,10 @@
 .app-panel {
   display: grid;
   gap: 2px;
-  max-height: min(42vh, 320px);
+  max-height: min(52vh, 420px);
   overflow-y: auto;
   margin-top: 6px;
-  padding: 0 6px 8px;
+  padding: 0 6px 4px;
   border-bottom: 1px solid rgb(127 127 127 / 0.18);
   font-size: 13px;
   text-align: start;
@@ -182,15 +182,48 @@
   display: inline;
   margin-inline-start: var(--s2);
 }
-.app-panel summary {
-  min-height: 28px;
-  align-content: center;
+.app-panel details {
+  margin: 0;
+  border-top: 1px solid rgb(127 127 127 / 0.14);
+  border-bottom: 0;
+}
+.app-panel details + details {
+  margin-top: -2px;
+}
+.ui .app-panel details[data-ui="accordion"] > summary {
+  min-height: 34px;
+  justify-content: flex-start;
+  gap: 6px;
+  border-radius: 6px;
+}
+.app-panel summary small {
   color: var(--ink-2);
-  cursor: pointer;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.ui .app-panel details[data-ui="accordion"] > summary::after {
+  margin-inline-start: auto;
+}
+.ui .app-panel details[data-ui="accordion"] > summary:focus-visible {
+  outline-offset: -2px;
+}
+.ui .app-panel details[data-ui="accordion"] > :not(summary) {
+  padding-bottom: 8px;
 }
 .app-panel pre {
-  max-height: 160px;
+  max-height: 180px;
+  margin: 0 0 4px;
+  padding: 8px 10px;
   overflow: auto;
+  border-radius: 8px;
+  background: var(--inset);
+  font: 12px/1.6 var(--mono);
+  white-space: pre-wrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui .app-panel details[data-ui="accordion"]::details-content {
+    transition: none;
+  }
 }
 .app-panel :is(button[data-ui="button"], summary) {
   font-size: 13px;
@@ -203,7 +236,7 @@
 }
 .app-panel [data-ui="item"] {
   min-height: 0;
-  padding-block: 4px;
+  padding: 5px 0;
 }
 .app-panel [data-ui="item"] b {
   font-size: 13px;
@@ -212,11 +245,16 @@
 .app-panel [data-ui="item"] small {
   font-size: 12px;
 }
-.app-panel details > :is([data-ui="button"], pre, .note) {
-  margin-block: 2px;
-}
 .ui .app-panel > :is(.app-delete) {
-  margin-inline-start: -8px;
+  margin: 0;
+  padding-inline: 0;
+  border-top: 0;
+}
+.ui .app-panel [data-ui="list"],
+.ui .app-panel [data-ui="list"] > [data-ui="item"] {
+  margin-inline: 0;
+  padding-inline: 0;
+  color: var(--ink);
 }
 .ui .app-delete[data-ui="button"] {
   justify-self: start;
@@ -583,9 +621,7 @@ summary {
 .settings #api .btn { min-height: 36px; margin: 0; border-radius: 10px; }
 .settings .keyed { display: flex; align-items: center; gap: 4px; }
 .settings .keyed .item { flex: 1; min-width: 0; }
-.settings .remove, .settings .offline button { padding: 4px 8px; border-radius: 8px; font-size: 12px; color: var(--ink-2); }
-.settings .offline { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 4px 2px 4px 44px; font-size: 12px; color: var(--ink-2); }
-.settings .offline button { flex: none; color: var(--ink); font-weight: 500; }
+.settings .remove { padding: 4px 8px; border-radius: 8px; font-size: 12px; color: var(--ink-2); }
 .settings #api select, .settings #api ::picker(select) { appearance: base-select; }
 .settings #api select { width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink); font: 400 13px/1.4 var(--sans); }
 .settings #api select:focus-visible { outline: 2px solid var(--ink); outline-offset: -1px; }
