@@ -37,7 +37,7 @@ pnpm run setup
 
 Run `pnpm run setup` again after updating, then reload Tansy in Chrome. The command builds the extension and installs the matching local host. Remove that host with `pnpm uninstall:host`.
 
-The new native host is `com.tansy.bridge` and the MCP server is `tansy`. If you use a Claude MCP allowlist, include `tansy`. The previous Cotools host can stay installed during the transition.
+The new native host is `com.tansy.bridge` and the MCP server is `tansy`. If you use a Claude MCP allowlist, include `tansy`.
 
 **Storage upgrade.** On first use in the same Chrome profile, Tansy combines the old `apps` and `tools` collections into one versioned catalog. It preserves IDs, chat links, prior versions, approvals and app data. The old collections are removed after the new catalog is saved. Earlier builds cannot read this layout. Keep the existing extension installed when updating.
 
