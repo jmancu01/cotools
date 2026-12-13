@@ -126,6 +126,7 @@ export async function pageTools(context, panel, bridge) {
     await color("rgb(255, 238, 170)");
     await panel.getByTitle("Page tools").click();
     await panel.getByTitle("Remove tool").click();
+    await button("Delete app").click();
     await color("rgba(0, 0, 0, 0)");
     await site.reload();
     await color("rgba(0, 0, 0, 0)");

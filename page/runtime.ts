@@ -1,25 +1,5 @@
+import { control } from "../sdk/controls";
 import type { Tool } from "../shared/tools";
-
-const controlTag = "cotools-control";
-function control(text: string, click?: () => void) {
-  const host = document.createElement(controlTag);
-  const root = host.attachShadow({ mode: "closed" });
-  const item = document.createElement(click ? "button" : "span");
-  item.textContent = text;
-  item.style.cssText =
-    "display:inline-block;cursor:" +
-    (click ? "pointer" : "default") +
-    ";margin:4px;padding:5px 10px;border-radius:8px;border:0;color:#fff;background:#3949e5;font:600 13px/1.4 system-ui;white-space:nowrap";
-  if (click) {
-    item.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.isTrusted) click();
-    });
-  }
-  root.append(item);
-  return { host, item };
-}
 
 // Store opaque item keys instead of page text or URLs.
 function identity(element: Element) {
@@ -37,7 +17,11 @@ function identity(element: Element) {
   return (hash >>> 0).toString(36);
 }
 
-export function apply(tool: Tool, hidden: string[], preview: boolean) {
+export function apply(
+  tool: Extract<Tool, { target: object }>,
+  hidden: string[],
+  preview: boolean,
+) {
   const { selector } = tool.target;
   const actions = tool.plan.actions;
   const badge = actions.find((a) => a.kind === "badge");

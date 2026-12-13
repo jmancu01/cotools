@@ -1,4 +1,5 @@
-// Only the picker can choose a selector. Only the extension can choose an origin.
+import type { Theme, Component } from "../sdk/theme";
+// Selectors come from the picker or SDK. Only the extension chooses the origin.
 export type Target = { selector: string; tag: string; count: number };
 export type Selection = { single: Target; similar?: Target };
 export type Action =
@@ -7,14 +8,41 @@ export type Action =
   | { kind: "size"; value: number }
   | { kind: "badge" | "dismiss"; value: string };
 export type Plan = { name: string; actions: Action[] };
-export type Tool = { id: string; origin: string; target: Target; plan: Plan };
+export type Definition =
+  { target: Target; plan: Plan } | { target: null; plan: Theme };
+export type Revision = Definition & { version: number; savedAt?: number };
+export type Tool = Definition & {
+  id: string;
+  origin: string;
+  enabled?: boolean;
+  version?: number;
+  savedAt?: number;
+  history?: Revision[];
+};
+export function revise(
+  previous: Tool | undefined,
+  next: Tool,
+  savedAt = Date.now(),
+): Tool {
+  const history = previous?.history?.slice(-8) ?? [];
+  if (previous) {
+    const { history: _, id, origin, enabled, ...snapshot } = previous;
+    history.push({ ...snapshot, version: previous.version ?? 1 });
+  }
+  return {
+    ...next,
+    version: previous ? (previous.version ?? 1) + 1 : 1,
+    savedAt,
+    history,
+  };
+}
 export type PageCommand =
   { kind: "pick" } | { kind: "preview"; tool: Tool } | { kind: "reset" };
 export type PageEvent =
   | { kind: "ready"; origin: string }
   | { kind: "picked"; selection: Selection }
   | { kind: "cancelled" }
-  | { kind: "preview"; count: number }
+  | { kind: "preview"; count: number; matched?: Component[] }
   | { kind: "error"; message: string };
 
 export const channel = "cotools-page-v1";
@@ -58,7 +86,7 @@ function label(input: unknown, max: number) {
 }
 export function parsePlan(text: string): Plan {
   const invalid = new Error(
-    "Claude returned an invalid tool. Try a simpler request.",
+    "The agent returned an invalid tool. Try a simpler request.",
   );
   if (text.length > 4096) throw invalid;
   let raw;

@@ -1,9 +1,10 @@
+import { defineTheme, defineTool } from "../sdk/index";
+import { applyTheme, matchingComponents } from "../page/theme";
 import { pick } from "../page/picker";
 import { apply } from "../page/runtime";
 import {
   channel,
   siteKey,
-  parsePlan,
   type PageCommand,
   type PageEvent,
   type Tool,
@@ -21,9 +22,10 @@ export default defineUnlistedScript(() => {
   let revision = 0;
   async function render() {
     const token = ++revision;
-    const tools = preview
-      ? [...saved.filter((t) => t.id !== preview?.id), preview]
-      : saved;
+    const tools = saved.filter(
+      (t) => t.enabled !== false && t.id !== preview?.id,
+    );
+    if (preview) tools.push(preview);
     const hidden = await browser.storage.local.get(
       tools.map((t) => "hidden:" + t.id),
     );
@@ -32,14 +34,23 @@ export default defineUnlistedScript(() => {
     cleanup = [];
     for (const tool of tools) {
       if (tool.origin !== location.origin) continue;
-      const plan = parsePlan(JSON.stringify(tool.plan));
-      cleanup.push(
-        apply(
-          { ...tool, plan },
-          (hidden["hidden:" + tool.id] as string[]) ?? [],
-          tool === preview,
-        ),
-      );
+      try {
+        if (tool.target === null) {
+          cleanup.push(applyTheme(defineTheme(tool.plan)));
+          continue;
+        }
+        const plan = defineTool(tool.plan);
+        cleanup.push(
+          apply(
+            { ...tool, plan },
+            (hidden["hidden:" + tool.id] as string[]) ?? [],
+            tool === preview,
+          ),
+        );
+      } catch (error) {
+        if (tool === preview) throw error;
+        console.warn("Cotools skipped an invalid saved app.");
+      }
     }
   }
   function reset() {
@@ -76,18 +87,26 @@ export default defineUnlistedScript(() => {
       } else if (cmd.kind === "preview") {
         try {
           if (cmd.tool.origin !== location.origin) throw new Error();
-          const count = document.querySelectorAll(
-            cmd.tool.target.selector,
-          ).length;
+          const matched =
+            cmd.tool.target === null
+              ? matchingComponents(defineTheme(cmd.tool.plan))
+              : undefined;
+          const count =
+            cmd.tool.target === null
+              ? matched!.length
+              : document.querySelectorAll(cmd.tool.target.selector).length;
           if (!count || count > 500) throw new Error();
           preview = cmd.tool;
           await render();
-          post({ kind: "preview", count });
+          post({ kind: "preview", count, matched });
         } catch {
           reset();
           post({
             kind: "error",
-            message: "The selection changed. Pick the element again.",
+            message:
+              cmd.tool.target === null
+                ? "No matching components on this page. Try a different theme."
+                : "The selection changed. Pick the element again.",
           });
         }
       }

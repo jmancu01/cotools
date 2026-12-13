@@ -385,3 +385,162 @@ button.primary:hover,
   vertical-align: middle;
   margin-right: 6px;
 }
+.controls select {
+  font: inherit;
+  border: 0;
+  color: var(--ink);
+  background: white;
+  cursor: pointer;
+  max-width: 110px;
+}
+.myApps {
+  font-size: 13px;
+  letter-spacing: -0.2px;
+  gap: 5px;
+  color: var(--primary);
+}
+@media (max-width: 329px) {
+  .myApps span {
+    display: none;
+  }
+  header {
+    gap: 3px;
+    padding-inline: 10px;
+  }
+}
+.title small {
+  margin-left: auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.secondary {
+  border: 1px solid var(--line);
+  font-weight: 600;
+  padding: 11px;
+}
+.builder .site {
+  margin-top: 10px;
+}
+.siteHeader,
+.appActions,
+.themeLabel,
+.confirm div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.siteHeader {
+  margin-bottom: 7px;
+  color: var(--muted);
+}
+.siteHeader button,
+.appActions button:last-child {
+  margin-left: auto;
+}
+.siteHeader button {
+  font-size: 12px;
+  white-space: nowrap;
+  padding: 5px;
+}
+.siteHeader button:hover,
+.appActions button:last-child:hover,
+.confirm button:last-child {
+  color: #a33618;
+}
+.appRow {
+  padding-bottom: 10px;
+}
+.appActions {
+  gap: 2px;
+  color: var(--muted);
+  margin-left: -6px;
+}
+.appActions button {
+  padding: 6px;
+  gap: 5px;
+}
+.appActions svg,
+.versions svg {
+  height: 15px;
+  width: 15px;
+}
+.appSwitch {
+  padding: 3px;
+  background: #939ab3;
+  border-radius: 20px;
+  width: 36px;
+  flex-shrink: 0;
+  justify-content: flex-start;
+}
+.appSwitch:hover {
+  background: #747e9e;
+}
+.appSwitch[aria-checked="true"] {
+  background: var(--primary);
+  justify-content: flex-end;
+}
+.appSwitch span {
+  background: white;
+  border-radius: 50%;
+  width: 15px;
+  height: 15px;
+}
+.versions,
+.confirm,
+.emptyApps {
+  padding: 14px;
+  background: var(--wash);
+  border-radius: 12px;
+  margin-top: 9px;
+  font-size: 13px;
+}
+.confirm div {
+  justify-content: flex-end;
+}
+.versions button,
+.themeLabel {
+  color: var(--primary);
+}
+.emptyApps h2 {
+  margin: 4px 0 9px;
+  font-size: 17px;
+}
+.builder input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 450;
+  margin-top: 5px;
+}
+.builder .themeRules {
+  list-style: none;
+  padding: 0;
+}
+.themeRules li {
+  border-top: 1px solid var(--line);
+  padding: 7px 0;
+}
+.themeRules strong {
+  text-transform: capitalize;
+  font-size: 13px;
+}
+.themeRules small > span {
+  display: inline-block;
+  margin-right: 7px;
+}
+
+.rulesDetail summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 600;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.rulesDetail[open] summary {
+  border-bottom: 0;
+}

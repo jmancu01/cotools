@@ -1,11 +1,13 @@
-import type { Event } from "../../shared/protocol";
+import type { Event, Provider } from "../../shared/protocol";
 
 export type Chat = {
   id: string;
+  provider?: Provider;
   sessionId?: string;
   messages: { role: "user" | "assistant"; text: string }[];
 };
 export type State = {
+  provider: Provider;
   chats: Chat[];
   active?: string;
   busy: boolean;
@@ -13,10 +15,15 @@ export type State = {
   version?: string;
   error?: string;
 };
-export const initial: State = { chats: [], busy: false, status: "connecting" };
+export const initial: State = {
+  provider: "claude",
+  chats: [],
+  busy: false,
+  status: "connecting",
+};
 type Action =
   | Event
-  | { type: "select"; id?: string }
+  | { type: "select"; id?: string; provider?: Provider }
   | { type: "remove"; id: string }
   | { type: "start"; id: string; prompt: string }
   | { type: "connecting" | "offline" };
@@ -54,14 +61,25 @@ export function reducer(state: State, action: Action): State {
         status: action.signedIn ? "ready" : "offline",
         error: action.signedIn
           ? undefined
-          : "Sign in with claude auth login in Terminal, then reconnect.",
+          : action.provider === "codex"
+            ? "Run codex login in Terminal, then reconnect."
+            : "Sign in with claude auth login in Terminal, then reconnect.",
       };
-    case "select":
+    case "select": {
+      const provider = action.id
+        ? (state.chats.find((c) => c.id === action.id)?.provider ?? "claude")
+        : (action.provider ?? state.provider);
       return {
         ...state,
         active: action.id,
-        error: state.status === "ready" ? undefined : state.error,
+        provider,
+        status: provider !== state.provider ? "connecting" : state.status,
+        error:
+          provider !== state.provider || state.status === "ready"
+            ? undefined
+            : state.error,
       };
+    }
     case "remove":
       return {
         ...state,
@@ -76,6 +94,7 @@ export function reducer(state: State, action: Action): State {
         error: undefined,
         chats: update({
           id: action.id,
+          provider: state.provider,
           sessionId: chat?.sessionId,
           messages: [
             ...(chat?.messages ?? []),

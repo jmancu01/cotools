@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
+import { providerName } from "./generate";
 import { Builder } from "./Builder";
 import { createRoot } from "react-dom/client";
 import Markdown from "react-markdown";
@@ -12,12 +13,13 @@ import {
   X,
   Terminal,
   MousePointer2,
-  Braces,
-  PanelsTopLeft,
+  Palette,
+  LayoutGrid,
 } from "lucide-react";
 import {
   hostName,
   maxPrompt,
+  type Provider,
   type Request,
   type Event,
 } from "../../shared/protocol";
@@ -25,21 +27,10 @@ import { initial, reducer, type State } from "./state";
 import "@fontsource-variable/dm-sans/index.css";
 import "./style.css";
 
-const ideas = [
-  {
-    icon: PanelsTopLeft,
-    label: "Brainstorm a tab organizer",
-    prompt: "Suggest three ways to organize my open tabs by project.",
-  },
-  {
-    icon: Braces,
-    label: "Explain a code snippet",
-    prompt: "Explain this snippet step by step:\n",
-  },
-];
-
 function App({ saved }: { saved: State }) {
-  const [builder, setBuilder] = useState<"pick" | "list" | null>(null);
+  const [builder, setBuilder] = useState<"pick" | "list" | "theme" | null>(
+    null,
+  );
   const [state, dispatch] = useReducer(reducer, saved);
   const [draft, setDraft] = useState("");
   const [history, setHistory] = useState(false);
@@ -51,7 +42,7 @@ function App({ saved }: { saved: State }) {
   const log = useRef<HTMLElement>(null);
   const follow = useRef(true);
   const savedTurn = useRef<string | undefined>(undefined);
-  const { chats, active, status, busy, error } = state;
+  const { provider, chats, active, status, busy, error } = state;
   const chat = chats.find((c) => c.id === active);
   const ready = status === "ready";
 
@@ -62,7 +53,16 @@ function App({ saved }: { saved: State }) {
       const p = browser.runtime.connectNative(hostName);
       port.current = p;
       p.onMessage.addListener((event: Event) => {
-        if (port.current === p) dispatch(event);
+        if (port.current !== p) return;
+        if (
+          event.type === "status" &&
+          (event.provider ?? "claude") !== provider
+        )
+          dispatch({
+            type: "error",
+            message: "Update the bridge with npm run setup.",
+          });
+        else dispatch(event);
       });
       p.onDisconnect.addListener(() => {
         void browser.runtime.lastError;
@@ -71,7 +71,7 @@ function App({ saved }: { saved: State }) {
           dispatch({ type: "offline" });
         }
       });
-      p.postMessage({ type: "status" } satisfies Request);
+      p.postMessage({ type: "status", provider } satisfies Request);
     } catch {
       dispatch({ type: "offline" });
     }
@@ -79,17 +79,19 @@ function App({ saved }: { saved: State }) {
   useEffect(() => {
     connect();
     return () => port.current?.disconnect();
-  }, []);
+  }, [provider]);
   useEffect(() => {
     // Save the session even when the first delta arrives in the same React render.
     const turn = busy ? active + "/" + chat?.sessionId : undefined;
     if (busy && savedTurn.current === turn) return;
     savedTurn.current = turn;
-    void browser.storage.local.set({ chats, active: active ?? null }).then(
-      () => setStorageError(false),
-      () => setStorageError(true),
-    );
-  }, [chats, active, busy]);
+    void browser.storage.local
+      .set({ provider, chats, active: active ?? null })
+      .then(
+        () => setStorageError(false),
+        () => setStorageError(true),
+      );
+  }, [chats, active, busy, provider]);
   useEffect(() => {
     if (follow.current && log.current)
       log.current.scrollTop = log.current.scrollHeight;
@@ -109,6 +111,7 @@ function App({ saved }: { saved: State }) {
     try {
       port.current.postMessage({
         type: "send",
+        provider,
         prompt,
         sessionId: chat?.sessionId,
       } satisfies Request);
@@ -128,7 +131,11 @@ function App({ saved }: { saved: State }) {
   }
   if (builder)
     return (
-      <Builder autoPick={builder === "pick"} close={() => setBuilder(null)} />
+      <Builder
+        provider={provider}
+        initial={builder}
+        close={() => setBuilder(null)}
+      />
     );
   return (
     <>
@@ -138,10 +145,12 @@ function App({ saved }: { saved: State }) {
         <div className="spacer" />
         <button
           title="Page tools"
+          aria-label="My Apps"
+          className="myApps"
           disabled={busy}
           onClick={() => setBuilder("list")}
         >
-          <MousePointer2 />
+          <LayoutGrid /> <span>My Apps</span>
         </button>
         <button
           title={history ? "Close history" : "Chat history"}
@@ -159,13 +168,14 @@ function App({ saved }: { saved: State }) {
           <h2>Recent chats</h2>
           <p>
             {chats.length
-              ? "Removing a chat here keeps its Claude Code session."
+              ? "Removing a chat here keeps its local CLI session."
               : "Your last 10 chats will appear here."}
           </p>
           {chats.map((c) => (
             <div className="row" key={c.id}>
               <button className="title" onClick={() => select(c.id)}>
                 <span>{c.messages[0]?.text}</span>
+                <small>{providerName[c.provider ?? "claude"]}</small>
               </button>
               <button
                 title="Remove from history"
@@ -196,7 +206,7 @@ function App({ saved }: { saved: State }) {
                       <>
                         <strong className="author">
                           <Terminal size={15} />
-                          Claude Code
+                          {providerName[provider]}
                         </strong>
                         {m.text ? (
                           <Markdown
@@ -223,26 +233,23 @@ function App({ saved }: { saved: State }) {
                 <img src="/mark.svg" width="48" alt="" />
                 <h1>What should we build?</h1>
                 <p>
-                  Pick an element to change a page, or start a conversation with
-                  Claude Code.
+                  Customize a site or change a single element. Preview your app
+                  before saving it.
                 </p>
-                <button className="primary" onClick={() => setBuilder("pick")}>
+                <button className="primary" onClick={() => setBuilder("theme")}>
+                  <Palette />
+                  Design a site theme
+                </button>
+                <button onClick={() => setBuilder("pick")}>
                   <MousePointer2 />
                   Select an element
+                  <CornerUpLeft className="hint" />
                 </button>
-                {ideas.map(({ icon: Icon, label, prompt }) => (
-                  <button
-                    key={label}
-                    onClick={() => {
-                      setDraft(prompt);
-                      input.current?.focus();
-                    }}
-                  >
-                    <Icon />
-                    {label}
-                    <CornerUpLeft className="hint" size={14} />
-                  </button>
-                ))}
+                <button onClick={() => setBuilder("list")}>
+                  <LayoutGrid />
+                  My Apps
+                  <CornerUpLeft className="hint" />
+                </button>
               </section>
             )}
           </main>
@@ -263,7 +270,7 @@ function App({ saved }: { saved: State }) {
                 rows={2}
                 ref={input}
                 aria-label="Message"
-                placeholder="Message Claude Code…"
+                placeholder={"Message " + providerName[provider] + "…"}
                 maxLength={maxPrompt}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
@@ -281,11 +288,23 @@ function App({ saved }: { saved: State }) {
               <div className="controls">
                 <span className={status} title={state.version} role="status">
                   <i />
-                  {ready
-                    ? "Claude Code"
-                    : status === "connecting"
-                      ? "Connecting…"
-                      : "Offline"}
+                  <select
+                    aria-label="AI provider"
+                    value={provider}
+                    disabled={busy}
+                    onChange={(e) => {
+                      dispatch({
+                        type: "select",
+                        provider: e.target.value as Provider,
+                      });
+                      follow.current = true;
+                    }}
+                  >
+                    <option value="claude">Claude Code</option>
+                    <option value="codex">Codex</option>
+                  </select>
+                  {!ready &&
+                    (status === "connecting" ? "Connecting…" : "Offline")}
                 </span>
                 {busy ? (
                   <button
@@ -314,7 +333,8 @@ function App({ saved }: { saved: State }) {
   );
 }
 async function mount() {
-  const { chats, active } = await browser.storage.local.get([
+  const { chats, active, provider } = await browser.storage.local.get([
+    "provider",
     "chats",
     "active",
   ]);
@@ -322,6 +342,12 @@ async function mount() {
     <App
       saved={{
         ...initial,
+        provider:
+          (Array.isArray(chats) && chats.some((c) => c.id === active)
+            ? chats.find((c) => c.id === active)?.provider
+            : provider) === "codex"
+            ? "codex"
+            : "claude",
         chats: Array.isArray(chats) ? chats : [],
         active: typeof active === "string" ? active : undefined,
       }}

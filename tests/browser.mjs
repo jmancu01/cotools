@@ -1,3 +1,4 @@
+import { siteThemes } from "./site-themes.mjs";
 import { pageTools } from "./page-tools.mjs";
 import assert from "node:assert/strict";
 import {
@@ -18,7 +19,7 @@ const extension = join(directory, "extension");
 cpSync(resolve(".output/chrome-mv3"), extension, { recursive: true });
 const manifestPath = join(extension, "manifest.json");
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-manifest.host_permissions = ["https://shop.test/*"];
+manifest.host_permissions = ["https://shop.test/*", "https://x.com/*"];
 writeFileSync(manifestPath, JSON.stringify(manifest));
 const id = extensionId(
   JSON.parse(readFileSync(join(extension, "manifest.json"))).key,
@@ -27,20 +28,23 @@ const profile = join(directory, "profile");
 const config = {
   support: join(directory, "Cotools"),
   hosts: join(profile, "NativeMessagingHosts"),
+  codex: resolve("tests/fake-codex.mjs"),
   claude: resolve("tests/fake-claude.mjs"),
 };
 let context;
 try {
   install(config);
-  context = await chromium.launchPersistentContext(profile, {
-    channel: "chromium",
-    headless: true,
-    viewport: { width: 370, height: 740 },
-    args: [
-      "--disable-extensions-except=" + extension,
-      "--load-extension=" + extension,
-    ],
-  });
+  const launch = () =>
+    chromium.launchPersistentContext(profile, {
+      channel: "chromium",
+      headless: true,
+      viewport: { width: 370, height: 740 },
+      args: [
+        "--disable-extensions-except=" + extension,
+        "--load-extension=" + extension,
+      ],
+    });
+  context = await launch();
   const page = await context.newPage();
   page.setDefaultTimeout(6000);
   page.on("pageerror", (error) => console.error(error.message));
@@ -104,8 +108,44 @@ try {
   console.log(
     "Extension chat, resume, cancel, errors, close during streaming, history and reconnect passed.",
   );
+  const provider = page.getByLabel("AI provider");
+  await provider.selectOption("codex");
+  await ready();
+  assert.equal(
+    await page.getByRole("status").getAttribute("title"),
+    "codex-cli test",
+  );
+  await send("Test Codex");
+  await page
+    .locator(".assistant")
+    .getByText("Test Codex", { exact: true })
+    .waitFor();
+  await done();
+  await page.reload();
+  await ready();
+  assert.equal(await provider.inputValue(), "codex");
+  await send("Again");
+  await page.getByText("Resumed", { exact: true }).waitFor();
+  await done();
+  await page.getByTitle("Chat history").click();
+  await page.locator(".title").filter({ hasText: "Hi" }).first().click();
+  await ready();
+  assert.equal(await provider.inputValue(), "claude");
+  await page.getByTitle("New chat").click();
+  console.log("Provider switching, isolation and Codex resume passed.");
   await pageTools(context, page, (enabled) =>
     install({ ...config, uninstall: !enabled }),
+  );
+  await siteThemes(
+    context,
+    page,
+    async () => {
+      await context.close();
+      install({ ...config, uninstall: true });
+      context = await launch();
+      return context;
+    },
+    () => install(config),
   );
 } finally {
   await context?.close();

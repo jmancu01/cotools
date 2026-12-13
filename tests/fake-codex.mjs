@@ -56,7 +56,19 @@ else if (args[0] === "login") {
       item: {
         type: "agent_message",
         phase: "final_answer",
-        text: resume < 0 ? prompt : "Resumed",
+        text: prompt.startsWith("Design one Cotools site theme.")
+          ? JSON.stringify({
+              name: "Codex theme",
+              rules: [
+                {
+                  component: "header",
+                  style: { "background-color": "#11cc44" },
+                },
+              ],
+            })
+          : resume < 0
+            ? prompt
+            : "Resumed",
       },
     });
     write({ type: "turn.completed" });

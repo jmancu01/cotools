@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
-  MousePointer2,
-  Trash2,
-  Pencil,
+  Palette,
   Check,
   Undo2,
   ScanLine,
@@ -17,8 +15,12 @@ import {
   type Selection,
   type Tool,
 } from "../../shared/tools";
-import { listTools, saveTool, removeTool } from "../../shared/sites";
-import { generate } from "./generate";
+import { saveTool } from "../../shared/sites";
+import { twitterRetro } from "../../sdk/twitter-retro";
+import { Library } from "./Library";
+import type { Provider } from "../../shared/protocol";
+import type { Component } from "../../sdk/theme";
+import { generate, providerName } from "./generate";
 
 function describe(action: Action) {
   switch (action.kind) {
@@ -52,10 +54,12 @@ type Stage =
   | "saving";
 export function Builder({
   close,
-  autoPick,
+  initial,
+  provider,
 }: {
   close: () => void;
-  autoPick: boolean;
+  initial: "pick" | "theme" | "list";
+  provider: Provider;
 }) {
   const [stage, setStage] = useState<Stage>("idle");
   const [origin, setOrigin] = useState("");
@@ -63,7 +67,9 @@ export function Builder({
   const [group, setGroup] = useState(false);
   const [request, setRequest] = useState("");
   const [tool, setTool] = useState<Tool>();
-  const [saved, setSaved] = useState<Tool[]>([]);
+  const [theme, setTheme] = useState(false);
+  const [matched, setMatched] = useState<Component[]>([]);
+  const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [count, setCount] = useState(0);
@@ -73,14 +79,9 @@ export function Builder({
   const pending = useRef<AbortController | undefined>(undefined);
   const attempt = useRef(0);
   const stopWatching = useRef<(() => void) | undefined>(undefined);
-  const target = group ? selection?.similar : selection?.single;
+  const target = theme ? null : group ? selection?.similar : selection?.single;
   const preview = stage === "preview";
   const locked = stage === "generating" || stage === "saving";
-  function refresh() {
-    void listTools().then(setSaved, () =>
-      setError("Could not load your tools."),
-    );
-  }
   function disconnect() {
     attempt.current++;
     stopWatching.current?.();
@@ -93,6 +94,9 @@ export function Builder({
   function reset() {
     disconnect();
     setSelection(undefined);
+    setTheme(false);
+    setName("");
+    setMatched([]);
     setTool(undefined);
     setGroup(false);
     setRequest("");
@@ -104,7 +108,7 @@ export function Builder({
     if (!port.current) throw new Error("Page disconnected.");
     port.current.postMessage(command);
   }
-  async function start(edit?: Tool) {
+  async function start(edit?: Tool, wholeSite = false) {
     reset();
     const token = attempt.current;
     setStage("connecting");
@@ -155,8 +159,13 @@ export function Builder({
                 setError("Open " + edit.origin + " to edit this tool.");
                 return;
               }
-              setSelection({ single: edit.target });
-              setTool(edit);
+              if (edit.target) setSelection({ single: edit.target });
+              else setTheme(true);
+              setName(edit.plan.name);
+              setTool({ ...edit, version: edit.version ?? 1 });
+              setStage("selected");
+            } else if (wholeSite) {
+              setTheme(true);
               setStage("selected");
             } else {
               setStage("picking");
@@ -172,6 +181,7 @@ export function Builder({
             break;
           case "preview":
             setCount(event.count);
+            setMatched(event.matched ?? []);
             setStage("preview");
             break;
           case "error":
@@ -190,33 +200,38 @@ export function Builder({
     }
   }
   useEffect(() => {
-    refresh();
-    if (autoPick) void start();
+    if (initial !== "list") void start(undefined, initial === "theme");
     return disconnect;
   }, []);
+  function showPreview(next: Tool) {
+    setName(name.trim() || next.plan.name);
+    setTool(next);
+    setError("");
+    post({ kind: "preview", tool: next });
+    setRequest("");
+  }
   async function build() {
-    if (!target || !request.trim() || locked) return;
+    if (target === undefined || !request.trim() || locked) return;
     setStage("generating");
     setError("");
     const abort = new AbortController();
     pending.current = abort;
     try {
-      const plan = await generate(
+      const definition = await generate(
         target,
         request.trim(),
-        tool?.plan,
+        tool,
         abort.signal,
+        provider,
       );
       if (abort.signal.aborted) return;
       const next = {
         origin,
-        target,
-        plan,
+        ...definition,
         id: tool?.id ?? crypto.randomUUID(),
+        version: tool?.version,
       };
-      setTool(next);
-      post({ kind: "preview", tool: next });
-      setRequest("");
+      showPreview(next);
     } catch (e) {
       if (abort.signal.aborted) return;
       setError((e as Error).message);
@@ -228,9 +243,13 @@ export function Builder({
     setStage("saving");
     setError("");
     try {
-      await saveTool(tool);
+      if (!name.trim() || /[<>\u0000-\u001f]/.test(name))
+        throw new Error("Enter a plain text app name.");
+      const named = structuredClone(tool);
+      named.plan.name = name.trim();
+      await saveTool(named);
       reset();
-      refresh();
+
       setNotice(
         "Saved on " +
           new URL(tool.origin).host +
@@ -251,7 +270,7 @@ export function Builder({
         >
           <ArrowLeft />
         </button>
-        Page tools
+        My Apps
       </header>
       <main className="builder">
         {notice && (
@@ -262,45 +281,10 @@ export function Builder({
         )}
         {error && <div role="alert">{error}</div>}
         {stage === "idle" ? (
-          <>
-            <h1>Make this page yours</h1>
-            <p>
-              Select something on the page and describe a change. Try it before
-              saving it for the site.
-            </p>
-            <button className="primary" onClick={() => start()}>
-              <MousePointer2 />
-              Select an element
-            </button>
-            {saved.length > 0 && (
-              <section>
-                <h2>Saved tools</h2>
-                {saved.map((item) => (
-                  <div className="row" key={item.id}>
-                    <div className="toolName">
-                      <strong>{item.plan.name}</strong>
-                      <small>{item.origin}</small>
-                    </div>
-                    <button title="Edit tool" onClick={() => start(item)}>
-                      <Pencil />
-                    </button>
-                    <button
-                      title="Remove tool"
-                      onClick={() =>
-                        void removeTool(item).then(refresh, () => {
-                          refresh();
-                          setError("Could not finish removing the tool.");
-                        })
-                      }
-                    >
-                      <Trash2 />
-                    </button>
-                  </div>
-                ))}
-              </section>
-            )}
-          </>
-        ) : stage === "picking" || stage === "connecting" ? (
+          <Library start={start} />
+        ) : stage === "connecting" ? (
+          <p>Connecting to this page…</p>
+        ) : stage === "picking" ? (
           <>
             <ScanLine size={38} />
             <h1>Pick an element</h1>
@@ -311,44 +295,116 @@ export function Builder({
             <button onClick={reset}>Cancel selection</button>
           </>
         ) : (
-          target && (
+          target !== undefined && (
             <>
               <small>{origin}</small>
-              <h2>{tool?.plan.name ?? "Customize your selection"}</h2>
-              <div className="target">
-                <code>&lt;{target.tag}&gt;</code>
-                {selection?.similar && !preview ? (
-                  <select
-                    aria-label="Apply to"
-                    disabled={locked}
-                    value={group ? "similar" : "one"}
-                    onChange={(e) => setGroup(e.target.value === "similar")}
-                  >
-                    <option value="one">This element</option>
-                    <option value="similar">
-                      All {selection.similar.count} similar elements
-                    </option>
-                  </select>
-                ) : (
-                  <span>{preview ? count : target.count} matched</span>
-                )}
-              </div>
-              {tool && (
-                <ul className="actions">
-                  {tool.plan.actions.map((a) => (
-                    <li key={a.kind}>{describe(a)}</li>
-                  ))}
-                </ul>
+              <h2>
+                {preview
+                  ? "Review your app"
+                  : (tool?.plan.name ??
+                    (theme
+                      ? "Design a site theme"
+                      : "Customize your selection"))}
+              </h2>
+              {preview && (
+                <label>
+                  App name
+                  <input
+                    aria-label="App name"
+                    maxLength={60}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </label>
+              )}
+              {target === null ? (
+                <div className="themeLabel">
+                  <Palette size={16} />
+                  {preview
+                    ? count +
+                      (count === 1
+                        ? " matching component"
+                        : " matching components")
+                    : "Whole site"}
+                </div>
+              ) : (
+                <div className="target">
+                  <code>&lt;{target.tag}&gt;</code>
+                  {selection?.similar && !preview ? (
+                    <select
+                      aria-label="Apply to"
+                      disabled={locked}
+                      value={group ? "similar" : "one"}
+                      onChange={(e) => setGroup(e.target.value === "similar")}
+                    >
+                      <option value="one">This element</option>
+                      <option value="similar">
+                        All {selection.similar.count} similar elements
+                      </option>
+                    </select>
+                  ) : (
+                    <span>{preview ? count : target.count} matched</span>
+                  )}
+                </div>
+              )}
+              {tool?.target === null ? (
+                <details className="rulesDetail" key={stage}>
+                  <summary>
+                    Review {tool.plan.rules.length} style changes
+                    {preview && matched.length < tool.plan.rules.length
+                      ? " · " +
+                        (tool.plan.rules.length - matched.length) +
+                        " unmatched"
+                      : ""}
+                  </summary>
+                  <ul className="themeRules">
+                    {tool.plan.rules.map(({ component, style }) => (
+                      <li key={component}>
+                        <strong>{component}</strong>
+                        {preview && !matched.includes(component) && (
+                          <small>Not present on this page</small>
+                        )}
+                        <small>
+                          {Object.entries(style).map(([k, v]) => (
+                            <span key={k}>
+                              {typeof v === "string" && v.startsWith("#") && (
+                                <span
+                                  className="swatch"
+                                  style={{ backgroundColor: v }}
+                                />
+                              )}
+                              {k} {v}
+                              {typeof v === "number" ? "px" : ""}{" "}
+                            </span>
+                          ))}
+                        </small>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : (
+                tool && (
+                  <ul className="actions">
+                    {tool.plan.actions.map((a) => (
+                      <li key={a.kind}>{describe(a)}</li>
+                    ))}
+                  </ul>
+                )
               )}
               {preview || stage === "saving" ? (
                 <>
                   <p>
-                    Previewing on this page. Save to run this tool automatically
-                    on {origin}.{" "}
-                    {tool?.plan.actions.some((a) => a.kind === "dismiss") &&
+                    Save to run this app automatically on {origin}, even with
+                    the panel closed.{" "}
+                    {tool?.target &&
+                      tool.plan.actions.some((a) => a.kind === "dismiss") &&
                       "Dismissals made during preview are temporary."}
                   </p>
-                  <button className="primary" disabled={locked} onClick={save}>
+                  <button
+                    className="primary"
+                    disabled={locked || !name.trim()}
+                    onClick={save}
+                  >
                     <Check />
                     Save on this site
                   </button>
@@ -375,13 +431,18 @@ export function Builder({
                     autoFocus
                     maxLength={3000}
                     disabled={locked}
-                    placeholder="Add a button to dismiss each product…"
+                    placeholder={
+                      theme
+                        ? "Give this site a light blue header, classic typography and rounded buttons…"
+                        : "Add a button to dismiss each product…"
+                    }
                     value={request}
                     onChange={(e) => setRequest(e.target.value)}
                   />
                   <p>
-                    Change colors, size or weight, add badges, hide items or
-                    make them dismissible.
+                    {theme
+                      ? "Describe the layout, fonts, colors and components you want to change together."
+                      : "Change colors, size or weight, add badges, hide items or make them dismissible."}
                   </p>
                   {locked ? (
                     <button
@@ -402,9 +463,26 @@ export function Builder({
                       Generate preview
                     </button>
                   )}
+                  {theme && !tool && !locked && origin === "https://x.com" && (
+                    <button
+                      className="secondary"
+                      onClick={() =>
+                        showPreview({
+                          id: crypto.randomUUID(),
+                          origin,
+                          target: null,
+                          plan: twitterRetro,
+                        })
+                      }
+                    >
+                      <Palette />
+                      Preview Twitter Retro
+                    </button>
+                  )}
                   <small>
-                    Claude receives your request, the tag, match count and any
-                    previous plan. Page text and URLs stay in Chrome.
+                    {providerName[provider]} receives your request
+                    {theme ? "" : ", tag and match count"} and any previous
+                    plan. Page text and URLs stay in Chrome.
                   </small>
                 </>
               )}

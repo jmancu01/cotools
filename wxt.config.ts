@@ -6,7 +6,7 @@ export default defineConfig({
   manifest: {
     name: "Cotools",
     description:
-      "Create and preview site-specific tools from the Chrome side panel with your local Claude Code CLI.",
+      "Design site themes and page tools with Claude Code or Codex. Save them in Chrome and run them locally on future visits.",
     key: readFileSync("extension-key.txt", "utf8").trim(),
     minimum_chrome_version: "116",
     permissions: [

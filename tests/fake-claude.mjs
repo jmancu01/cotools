@@ -19,26 +19,54 @@ if (args[0] === "--version") {
   if (prompt === "Fail") process.exit(1);
   const builder = prompt.startsWith("Design one Cotools page tool.");
   if (builder) assert(!/SECRET_PRODUCT|shop.test|private-class/.test(prompt));
-  const reply = builder
-    ? JSON.stringify(
-        prompt.includes("Hide heading")
-          ? { name: "Hide heading", actions: [{ kind: "hide" }] }
-          : prompt.includes("unsafe")
-            ? { name: "Bad", actions: [{ kind: "code", value: "alert(1)" }] }
-            : {
-                name: "Product controls",
-                actions: [
-                  {
-                    kind: "background",
-                    value: prompt.includes("green") ? "#aaffcc" : "#ffeeaa",
-                  },
-                  { kind: "dismiss", value: "Dismiss" },
-                ],
-              },
-      )
-    : resume
-      ? "Resumed conversation"
-      : "Hello 🌊";
+  const theme = prompt.startsWith("Design one Cotools site theme.");
+  if (theme) {
+    assert(!/SECRET_POST|x\.com|private-class/.test(prompt));
+    if (prompt.includes("darker"))
+      assert(prompt.includes('"background-color":"#aaddff"'));
+  }
+  const reply = theme
+    ? JSON.stringify({
+        name: "Twitter Retro",
+        rules: [
+          {
+            component: "header",
+            style: {
+              "background-color": prompt.includes("darker")
+                ? "#335577"
+                : "#aaddff",
+            },
+          },
+          { component: "navigation", style: { padding: 10 } },
+          { component: "timeline", style: { "max-width": 640 } },
+          { component: "posts", style: { "background-color": "#ffeedd" } },
+          { component: "text", style: { "font-family": "classic" } },
+          { component: "buttons", style: { "border-radius": 20 } },
+          { component: "logo", style: { icon: "bird" } },
+          { component: "grok", style: { display: "none" } },
+          { component: "premium", style: { display: "none" } },
+        ],
+      })
+    : builder
+      ? JSON.stringify(
+          prompt.includes("Hide heading")
+            ? { name: "Hide heading", actions: [{ kind: "hide" }] }
+            : prompt.includes("unsafe")
+              ? { name: "Bad", actions: [{ kind: "code", value: "alert(1)" }] }
+              : {
+                  name: "Product controls",
+                  actions: [
+                    {
+                      kind: "background",
+                      value: prompt.includes("green") ? "#aaffcc" : "#ffeeaa",
+                    },
+                    { kind: "dismiss", value: "Dismiss" },
+                  ],
+                },
+        )
+      : resume
+        ? "Resumed conversation"
+        : "Hello 🌊";
   write({
     type: "stream_event",
     event: { delta: { type: "text_delta", text: reply } },

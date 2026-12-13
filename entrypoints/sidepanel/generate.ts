@@ -1,19 +1,32 @@
-import { hostName, type Request, type Event } from "../../shared/protocol";
+import {
+  hostName,
+  type Request,
+  type Event,
+  type Provider,
+} from "../../shared/protocol";
 import {
   buildPrompt,
   parsePlan,
-  type Plan,
+  type Tool,
   type Target,
+  type Definition,
 } from "../../shared/tools";
+import { themePrompt, parseTheme, maxThemeLength } from "../../sdk/theme";
 
-// Use a fresh session so page tools never inherit the chat transcript.
+export const providerName = { claude: "Claude Code", codex: "Codex" };
+
+// A separate session prevents the generator from inheriting a chat transcript.
 export function generate(
-  target: Target,
+  target: Target | null,
   request: string,
-  current: Plan | undefined,
+  current: Tool | undefined,
   signal: AbortSignal,
+  provider: Provider,
 ) {
-  return new Promise<Plan>((resolve, reject) => {
+  const prompt = target
+    ? buildPrompt(target, request, current?.target ? current.plan : undefined)
+    : themePrompt(request, current?.target === null ? current.plan : undefined);
+  return new Promise<Definition>((resolve, reject) => {
     const port = browser.runtime.connectNative(hostName);
     let text = "";
     function fail(message: string) {
@@ -32,22 +45,31 @@ export function generate(
     port.onMessage.addListener((event: Event) => {
       switch (event.type) {
         case "status":
+          if ((event.provider ?? "claude") !== provider)
+            return fail("Update the bridge with npm run setup.");
           if (!event.signedIn)
-            return fail("Sign in to Claude Code in Terminal first.");
+            return fail(
+              "Sign in to " + providerName[provider] + " in Terminal first.",
+            );
           port.postMessage({
             type: "send",
-            prompt: buildPrompt(target, request, current),
+            provider,
+            prompt,
           } satisfies Request);
           break;
         case "delta":
           text += event.text;
-          if (text.length > 4096)
+          if (text.length > (target ? 4096 : maxThemeLength))
             fail("The response was too long. Try a simpler change.");
           break;
         case "done":
           port.disconnect();
           try {
-            resolve(parsePlan(text));
+            resolve(
+              target
+                ? { target, plan: parsePlan(text) }
+                : { target: null, plan: parseTheme(text) },
+            );
           } catch (e) {
             reject(e);
           }
@@ -59,6 +81,6 @@ export function generate(
           fail("Generation stopped.");
       }
     });
-    port.postMessage({ type: "status" } satisfies Request);
+    port.postMessage({ type: "status", provider } satisfies Request);
   });
 }
