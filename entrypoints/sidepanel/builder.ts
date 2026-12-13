@@ -1,3 +1,4 @@
+import { pageControls } from "./tools";
 import { complete, decide } from "../../extension/ai.js";
 import {
   systemPrompt,
@@ -5,7 +6,6 @@ import {
   connectorPrompt,
   proseOf,
 } from "../../extension/prompt.js";
-import { readPage } from "../../extension/page.js";
 import { parseTool } from "../../extension/parse.js";
 import { siteNotes } from "../../extension/sites.js";
 import { describePicks, type Picked } from "../../shared/inspection";
@@ -57,7 +57,7 @@ export async function buildTool(options: Options) {
   const context = [];
   if (tool) context.push(`<current_tool>\n${tool.html}\n</current_tool>`);
   if (page) {
-    const outline = await readPage(page);
+    const outline = await pageControls(page.tabId);
     signal.throwIfAborted();
     dispatch({ type: "activity", name: "Read " + page.host });
     context.push(

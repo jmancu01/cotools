@@ -18,13 +18,12 @@ import {
   sameAccount,
 } from "./state";
 import { historyWriter } from "./history";
-import { runTool, type ToolContext } from "./tools";
+import { runTool, currentPage, type ToolContext } from "./tools";
 import { contextBlock, systemPrompt } from "./prompt";
-import { ChatView, HistoryView } from "./Chat";
+import { ChatView } from "./Chat";
 import { AppView, AppsView } from "./Apps";
 import { getSettings, saveSettings } from "../../extension/connect.js";
 import { decide } from "../../extension/ai.js";
-import { currentPage } from "../../extension/page.js";
 import { buildTool, grantKey, type Attachment, type Approval } from "./builder";
 import {
   SettingsView,
@@ -54,7 +53,7 @@ import "./style.css";
 
 type View =
   | { screen: "chat" }
-  | { screen: "history" | "settings" }
+  | { screen: "settings" }
   | { screen: "apps" }
   | { screen: "app"; key: string };
 
@@ -561,22 +560,6 @@ function Root({
             back={back}
           />
         );
-      case "history":
-        return (
-          <HistoryView
-            chats={state.chats}
-            back={() => setView({ screen: "chat" })}
-            open={(id) => openChat(id)}
-            remove={(id) => {
-              grants.current.delete(id);
-              dispatch({ type: "remove", id });
-            }}
-            clear={() => {
-              grants.current.clear();
-              dispatch({ type: "clear" });
-            }}
-          />
-        );
       case "apps":
         return (
           <AppsView
@@ -660,7 +643,14 @@ function Root({
             setProvider={choose}
             openApps={() => setView({ screen: "apps" })}
             openApp={(key) => setView({ screen: "app", key })}
-            openHistory={() => setView({ screen: "history" })}
+            removeChat={(id) => {
+              grants.current.delete(id);
+              dispatch({ type: "remove", id });
+            }}
+            clearChats={() => {
+              grants.current.clear();
+              dispatch({ type: "clear" });
+            }}
             openChat={openChat}
             newChat={() => openChat()}
           />

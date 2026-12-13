@@ -973,3 +973,28 @@ export async function runTool(
     };
   }
 }
+
+// The tab the panel is working with: its address and title, for web pages only.
+export async function currentPage(windowId: number) {
+  const [tab] = await browser.tabs.query({ active: true, windowId });
+  if (
+    !tab?.id ||
+    !/^https?:/.test(tab.url || "") ||
+    /^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)/.test(tab.url!)
+  )
+    return null;
+  const u = new URL(tab.url!);
+  return { tabId: tab.id, title: tab.title || u.hostname, host: u.host, url: u.origin + u.pathname };
+}
+
+// What the restricted builder sees of the page (it has no tools of its own), from the same inspector the
+// browser agent uses: an outline of the page with selectors, then the visible controls.
+export async function pageControls(tabId: number) {
+  const read = async (name: string, input: Record<string, unknown>) => {
+    const reply = await runTool(name, input, { tabId, onSaved: () => {} });
+    const said = reply.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
+    if (reply.isError) throw new Error(said);
+    return said;
+  };
+  return (await read("inspect", { selector: "body", limit: 150 })) + "\n\n" + (await read("list_controls", { limit: 60 }));
+}

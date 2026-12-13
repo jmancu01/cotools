@@ -627,9 +627,14 @@ try {
   await restarted.getByText("No apps yet").waitFor();
   await offline.waitForFunction(() => !document.body.dataset.videos);
   await restarted.getByTitle("Back to chat").click();
-  await fromMenu(restarted, "Chat history");
-  await restarted.getByRole("button", { name: /Hide shorts/ }).waitFor();
-  console.log("Deleting an app removes it and keeps its chats.");
+  // Chats live in the menu: open it, find the chat, then remove one from history.
+  await restarted.getByRole("button", { name: "Menu" }).click();
+  const past = restarted.locator("#past");
+  await past.getByRole("button", { name: "Hide shorts", exact: true }).waitFor();
+  const before = await past.locator("li").count();
+  await past.locator("li").last().getByTitle("Remove from history").click();
+  assert.equal(await past.locator("li").count(), before - 1);
+  console.log("Deleting an app removes it and keeps its chats, which are in the menu.");
 
   // Upgrade a real profile with colliding legacy IDs, version history, a
   // paused site, an SDK permission, private data and both chat formats.

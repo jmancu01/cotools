@@ -46,6 +46,8 @@ export type InspectResult = {
     width: number;
     height: number;
     visible: boolean;
+    // Its id, when the name shows a label instead, so a selector is still at hand.
+    id?: string;
   }[];
   truncated: boolean;
 };
@@ -279,7 +281,7 @@ export function formatInspect(r: InspectResult) {
     ...r.tree.map(
       (n) =>
         "  ".repeat(Math.min(n.depth, 12)) +
-        `${n.name} ${n.width}×${n.height}${n.visible ? "" : " (hidden)"}`,
+        `${n.name}${n.id ? " #" + n.id : ""} ${n.width}×${n.height}${n.visible ? "" : " (hidden)"}`,
     ),
   );
   return lines.join("\n");

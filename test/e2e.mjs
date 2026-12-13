@@ -151,7 +151,7 @@ await check('the folder pairs independently and a wrong code does not pair',asyn
   expect(!r.token,'got a token');
   await clickIn('[title=Settings]');
   await panel.until('!!document.querySelector("#view .plain")');
-  await button('Connect folder');
+  await panel.ev(`[...document.querySelectorAll('button')].find(b=>b.querySelector('b')?.textContent==='Connect folder').click()`);
   const code=(await panel.until(`document.querySelector('.prompt')?.textContent`)).match(/connect ([A-Z0-9]{4}-[A-Z0-9]{4})/)[1];
   const result=await cli('connect',code);
   expect(result.code===0,result.out);
@@ -168,7 +168,7 @@ if(!process.env.REAL){
     await idle();
     expect(await panel.ev(`document.querySelector('.say strong')?.textContent === 'Test shop' && !document.querySelector('.say img')`),'bad markdown');
     const sent=fs.readFileSync(seen,'utf8');
-    expect(sent.includes('div#ad')&&sent.includes('Price: 250 dollars')&&sent.includes('What is this page?'),'missing page context');
+    expect(sent.includes('#ad')&&sent.includes('Price: 250 dollars')&&sent.includes('What is this page?'),'missing page context');
   });
   await check('Stop ends a reply and keeps what was written', async()=>{
     await type('Answer slowly');

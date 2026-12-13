@@ -234,7 +234,8 @@ export function ChatView({
   setProvider,
   openApps,
   openApp,
-  openHistory,
+  removeChat,
+  clearChats,
   openChat,
   newChat,
 }: {
@@ -264,7 +265,8 @@ export function ChatView({
   };
   openApps: () => void;
   openApp: (id: string) => void;
-  openHistory: () => void;
+  removeChat: (id: string) => void;
+  clearChats: () => void;
   openChat: (id: string) => void;
   newChat: () => void;
 }) {
@@ -512,7 +514,8 @@ export function ChatView({
           title={state.version}
           role="status"
         >
-          {status !== "ready" && (
+          {/* Offline is said once: by the message above when there is one. */}
+          {(status === "connecting" || (status === "offline" && !error)) && (
             <small>{status === "connecting" ? "Connecting…" : "Offline"}</small>
           )}
           <button
@@ -561,7 +564,6 @@ export function ChatView({
   return (
     <>
       <Head
-        title="Tansy"
         left={
           <button
             type="button"
@@ -598,16 +600,13 @@ export function ChatView({
             <Icon html={I.gear} />
             Settings
           </button>
-          <button type="button" title="Chat history" onClick={openHistory}>
-            <Icon html={I.clock} />
-            Chat history
-          </button>
         </nav>
+        {/* The one chat history: every chat, newest first, in the menu. */}
         {state.chats.length > 0 && (
           <div id="past">
-            <h2>Recent chats</h2>
+            <h2>Chats</h2>
             <ul>
-              {state.chats.slice(0, 8).map((c) => (
+              {state.chats.map((c) => (
                 <li key={c.id}>
                   <button
                     type="button"
@@ -620,9 +619,22 @@ export function ChatView({
                   >
                     {c.title}
                   </button>
+                  <button
+                    type="button"
+                    className="ib"
+                    title="Remove from history"
+                    aria-label={"Remove " + c.title + " from history"}
+                    disabled={busy}
+                    onClick={() => removeChat(c.id)}
+                  >
+                    <Icon html={I.x} />
+                  </button>
                 </li>
               ))}
             </ul>
+            <button type="button" className="link" disabled={busy} onClick={() => { close("recents"); clearChats(); }}>
+              Clear all
+            </button>
           </div>
         )}
       </div>
@@ -803,29 +815,16 @@ export function ChatView({
           ) : (
             <div className="empty">
               <h1 className="greet">
-                <span>{app ? "Edit " + app.name : hello()}</span>
+                <span>
+                  {app
+                    ? "Edit " + app.name
+                    : page
+                      ? "What should change on this page?"
+                      : hello()}
+                </span>
               </h1>
               {alerts}
               {composer}
-              <p className="hint">
-                {restricted
-                  ? "Preview apps for a website, the side panel or the background before running them."
-                  : app?.kind === "site"
-                    ? "The agent updates this app, reloads the page and checks the result."
-                    : app
-                      ? "Describe your changes. Review the updated app here."
-                      : "Site changes save automatically. Ask for a preview to try one temporarily."}
-              </p>
-              {!restricted && (
-                <p className="fine">
-                  The agent can run local commands without asking.
-                </p>
-              )}
-              {!app && !draft && (
-                <button type="button" className="link" onClick={openApps}>
-                  Browse apps and templates
-                </button>
-              )}
               {!restricted && !app && page && !draft && (
                 <button
                   type="button"
@@ -934,69 +933,6 @@ export function ScriptsBanner() {
         Open extension details
       </button>
     </div>
-  );
-}
-
-export function HistoryView({
-  chats,
-  back,
-  open,
-  remove,
-  clear,
-}: {
-  chats: Chat[];
-  back: () => void;
-  open: (id: string) => void;
-  remove: (id: string) => void;
-  clear: () => void;
-}) {
-  const { apps } = useLibrary();
-  const [confirming, confirmClear] = useState(false);
-  return (
-    <>
-      <Head
-        title="Chat history"
-        left={<BackButton onClick={back} title="Back to chat" />}
-      />
-      <main id="view">
-        <div className="plain">
-          {!chats.length && (
-            <p className="note">Your chats will appear here.</p>
-          )}
-          {chats.length > 0 && (
-            <div className="panel-card group">
-              {chats.map((c) => (
-                <ChatRow
-                  key={c.id}
-                  chat={c}
-                  app={apps[c.appKeys[0] ?? ""]}
-                  open={open}
-                  remove={remove}
-                />
-              ))}
-            </div>
-          )}
-          {chats.length > 0 &&
-            (confirming ? (
-              <div className="two-btn">
-                <button
-                  className="btn quiet"
-                  onClick={() => confirmClear(false)}
-                >
-                  Cancel
-                </button>
-                <button className="btn danger" onClick={clear}>
-                  Delete all chats
-                </button>
-              </div>
-            ) : (
-              <button className="link" onClick={() => confirmClear(true)}>
-                Clear chat history
-              </button>
-            ))}
-        </div>
-      </main>
-    </>
   );
 }
 
