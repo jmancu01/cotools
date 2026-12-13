@@ -25,6 +25,8 @@ const runtimeFiles = [
   "capabilities.js",
   "native.js",
   "brand.js",
+  "host-version.js",
+  "installer.js",
   "builtin.js",
   "chat.js",
   "vendor/ai-sdk.js",
@@ -39,6 +41,14 @@ export default defineConfig({
   modules: ["@wxt-dev/module-react"],
   hooks: {
     "build:publicAssets"(_wxt, files) {
+      // The connector that onboarding hands to the user. See extension/installer.js.
+      for (const [relativeDest, source] of Object.entries({
+        "host/main.mjs": "dist/main.mjs",
+        "host/mcp.mjs": "dist/mcp.mjs",
+        "host/install.mjs": "scripts/install.mjs",
+      })) {
+        files.push({ relativeDest, absoluteSrc: resolve(source) });
+      }
       for (const relativeDest of runtimeFiles) {
         files.push({
           relativeDest,

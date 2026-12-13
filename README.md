@@ -21,6 +21,8 @@ pnpm run setup
 3. In Tansy **Details**, enable **Allow User Scripts**. Pin Tansy and open its side panel.
 4. Select an account or model under the message box. **Menu → Settings** also lets you manage accounts and reopen setup.
 
+Users without the repository install the connector from onboarding: **Download connector**, then run the shown `sh` command. It needs Node.js 22 or later.
+
 Run `pnpm run setup` again after updating, then reload Tansy in Chrome. The command builds the extension and installs the matching local host. Remove that host with `pnpm uninstall:host`.
 
 The new native host is `com.tansy.bridge` and the MCP server is `tansy`. If you use a Claude MCP allowlist, include `tansy`. The previous Cotools host can stay installed during the transition.

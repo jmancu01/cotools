@@ -9,7 +9,7 @@
   "scripts": {
     "postinstall": "wxt prepare",
     "build:host": "esbuild host/main.ts host/mcp.ts --bundle --platform=node --format=esm --target=node22 --outdir=dist --out-extension:.js=.mjs",
-    "build": "pnpm build:sdk && wxt build && pnpm build:host",
+    "build": "pnpm build:sdk && pnpm build:host && wxt build",
     "setup": "pnpm build && node scripts/install.mjs",
     "uninstall:host": "node scripts/install.mjs --uninstall",
     "typecheck": "wxt prepare && tsc --noEmit",

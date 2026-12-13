@@ -390,7 +390,7 @@ export function SettingsView({
                   <b>{a.email || providerName[a.agent]}</b>
                   <small>
                     {!a.installed
-                      ? "Install the CLI and run setup"
+                      ? "Install the CLI, then run Setup"
                       : a.signedIn
                         ? [a.plan, providerName[a.agent]]
                             .filter(Boolean)

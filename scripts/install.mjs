@@ -135,7 +135,8 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
       ? "Tansy host removed."
       : "Registered " +
           origin +
-          "\nLoad unpacked from " +
-          resolve(".output/chrome-mv3"),
+          (existsSync(".output/chrome-mv3")
+            ? "\nLoad unpacked from " + resolve(".output/chrome-mv3")
+            : ""),
   );
 }

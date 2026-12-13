@@ -49,7 +49,13 @@ export type Request =
   | ({ type: "toolResult"; id: string } & ToolReply);
 
 export type Event =
-  | { type: "status"; provider: Provider; version: string; signedIn: boolean }
+  | {
+      type: "status";
+      provider: Provider;
+      version: string;
+      signedIn: boolean;
+      host?: number;
+    }
   | { type: "session"; id: string }
   | { type: "delta"; text: string }
   // A tool the agent started, shown in the chat as progress.

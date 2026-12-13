@@ -58,9 +58,10 @@ await check('known sites get their own first prompt, and onboarding starts with 
 const chrome = await launch(path.join(root, '.output/chrome-mv3'));
 console.log('Welcome');
 const welcome = await chrome.open(`chrome-extension://${chrome.extensionId}/welcome.html`);
-await check('a missing native host offers setup and model settings without a pairing code', async () => {
+await check('a missing connector offers a download and model settings without a pairing code', async () => {
   await welcome.until(`!!document.querySelector('[data-retry]')`);
-  same(await welcome.ev(`document.querySelector('.prompt').textContent`), 'pnpm run setup');
+  expect(await welcome.ev(`/^sh ~\\/Downloads\\/tansy-connect-[0-9a-f]{8}\\.sh$/.test(document.querySelector('.prompt').textContent)`), 'missing install command');
+  expect(await welcome.ev(`!!document.querySelector('[data-download]')`), 'missing download');
   expect(await welcome.ev(`!!document.querySelector('[data-models]')`), 'missing model settings');
   await welcome.shot(path.join(shots, 'setup.png'));
 });
@@ -73,7 +74,7 @@ await check('switching agents ignores stale status and handles a signed-out CLI'
       return {
         onMessage: { addListener(fn) { reply = fn; } }, onDisconnect: { addListener() {} }, disconnect() {},
         postMessage({ type, provider }) {
-          if (type === 'status') replies[provider] = signedIn => reply({ type, provider, signedIn, version: 'test' });
+          if (type === 'status') replies[provider] = signedIn => reply({ type, provider, signedIn, version: 'test', host: 2 });
         }
       };
     };

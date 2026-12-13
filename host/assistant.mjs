@@ -188,7 +188,7 @@ export async function assist(request, binaries, emit, signal) {
     const binary = binaries[agentOf(account)];
     if (!binary)
       throw new Error(
-        `${AGENTS[agentOf(account)]} is not installed. Run pnpm run setup.`,
+        `${AGENTS[agentOf(account)]} is not installed. Open Setup and permissions in Settings.`,
       );
     const env = agentEnv(account);
     const cwd = scratch();
