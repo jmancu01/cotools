@@ -35,7 +35,7 @@ The new native host is `com.tansy.bridge` and the MCP server is `tansy`. If you 
 
 The extension keeps the original browser agent's ID. An older unpacked extension loaded from `extension/` has separate Chrome storage. Save copies of any HTML you need from its Code view before removing it. Files in a synced folder can be paired again. The unified build does not import another extension's chats, keys or approvals.
 
-For HTML apps only, `pnpm build` works without installing the host. Adding an Anthropic or OpenAI-compatible API key is not offered yet; keys saved earlier keep working and are stored in the local Chrome profile. API calls may incur charges.
+For HTML apps only, `pnpm build` works without installing the host. Configure a Vercel AI Gateway, Anthropic or OpenAI-compatible API key. Keys are stored in the local Chrome profile. API calls may incur charges.
 
 ## Access and execution
 

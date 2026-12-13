@@ -251,11 +251,15 @@ if(!process.env.REAL){
     await panel.until('!!document.querySelector("#view .plain")');
     await panel.ev(`[...document.querySelectorAll('.item b')].find(b=>b.textContent==='Add account').click()`);
     await panel.until(`!!document.querySelector('.choices')`);
-    expect(await panel.ev(`[...document.querySelectorAll('.choices button')].filter(b=>b.textContent.includes('API')).every(b=>b.disabled&&b.textContent.includes('Soon'))`),'API keys should not be offered yet');
-    // A key saved earlier keeps working.
-    await panel.ev(`chrome.storage.local.get('settings').then(({settings})=>chrome.storage.local.set({settings:{...settings,apiProvider:'openai',apiKey:'test-only',apiModel:'local-model',baseUrl:'${SITE}v1'}}))`);
-    await panel.until(`[...document.querySelectorAll('.item small')].some(s=>s.textContent==='local-model')`);
-    await panel.ev(`[...document.querySelectorAll('.item small')].find(s=>s.textContent==='local-model').closest('button').click()`);
+    await panel.ev(`[...document.querySelectorAll('.choices button')].find(b=>b.querySelector('span:not(.ico):not(.i)').textContent==='OpenAI API').click()`);
+    await panel.until('!!document.querySelector("#api")');
+    await panel.ev(`(() => {
+      const form=document.querySelector('#api');
+      form.elements.apiKey.value='test-only';
+      form.elements.model.value='local-model';
+      form.elements.baseUrl.value='${SITE}v1';
+      form.requestSubmit();
+    })()`);
     await panel.until(`chrome.storage.local.get("settings").then(({settings})=>settings.provider==="openai")`);
     await clickIn('[title="Back to chat"]');
     await type('Local question');
@@ -269,10 +273,10 @@ if(!process.env.REAL){
   console.log('API keys');
   // The providers' replies are stubbed inside the panel, so no key or paid call is needed.
   await panel.ev(`window.__sent = []; window.__fetch = window.fetch; window.fetch = async (url, init) => {
-    if (!/api\.(anthropic|openai)\.com/.test(url)) return __fetch(url, init);
+    if (!/api\.(anthropic|openai)\.com|ai-gateway\.vercel\.sh/.test(url)) return __fetch(url, init);
     __sent.push({ url: String(url), headers: Object.fromEntries(new Headers(init.headers)), body: JSON.parse(init.body) });
     const events = list => new Response(list.map(([name, data]) => (name ? 'event: ' + name + String.fromCharCode(10) : '') + 'data: ' + (typeof data === 'string' ? data : JSON.stringify(data)) + String.fromCharCode(10, 10)).join(''), { headers: { 'content-type': 'text/event-stream' } });
-    if (url.includes('openai')) return events([['', { id: '1', choices: [{ index: 0, delta: { role: 'assistant', content: 'From the OpenAI key.' } }] }], ['', { id: '1', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }], ['', '[DONE]']]);
+    if (url.includes('openai') || url.includes('ai-gateway')) return events([['', { id: '1', choices: [{ index: 0, delta: { role: 'assistant', content: 'From the OpenAI key.' } }] }], ['', { id: '1', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }], ['', '[DONE]']]);
     const stop = window.__stop || 'end_turn';
     return events([['message_start', { type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } } }],
       ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }], ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'From the Anthropic key.' } }], ['content_block_stop', { type: 'content_block_stop', index: 0 }],
@@ -306,6 +310,23 @@ if(!process.env.REAL){
     expect(await lastSaid() === 'From the OpenAI key.', await panel.ev(`document.querySelector('.log').textContent`));
     const sent = await panel.ev(`__sent.at(-1)`);
     expect(sent.url.endsWith('/chat/completions') && sent.body.model === 'test-model' && sent.headers.authorization === 'Bearer test-key', sent.url);
+  });
+  await check('the Vercel AI Gateway form saves its address and model, and chats', async () => {
+    await clickIn('[title=Settings]');
+    await panel.until('!!document.querySelector("#view .plain")');
+    await panel.ev(`[...document.querySelectorAll('.item b')].find(b=>b.textContent==='Add account').click()`);
+    await panel.until(`!!document.querySelector('.choices')`);
+    await panel.ev(`[...document.querySelectorAll('.choices button')].find(b=>b.textContent.includes('Vercel AI Gateway')).click()`);
+    await panel.until('!!document.querySelector("#api")');
+    expect(await panel.ev(`!document.querySelector('#api [name=baseUrl]') && document.querySelector('#api [name=model]').value === 'openai/gpt-5-mini'`), 'gateway form');
+    await panel.ev(`(() => { const form = document.querySelector('#api'); form.elements.apiKey.value = 'gateway-key'; form.requestSubmit(); })()`);
+    await panel.until(`chrome.storage.local.get('settings').then(({ settings }) => settings.baseUrl === 'https://ai-gateway.vercel.sh/v1')`);
+    await clickIn('[title="Back to chat"]');
+    await panel.until(`document.querySelector('.model span')?.textContent==='Vercel AI Gateway'`);
+    await type('Hello');
+    await idle();
+    const sent = await panel.ev(`__sent.at(-1)`);
+    expect(sent.url === 'https://ai-gateway.vercel.sh/v1/chat/completions' && sent.body.model === 'openai/gpt-5-mini' && sent.headers.authorization === 'Bearer gateway-key', sent.url + ' ' + sent.body.model);
   });
   await panel.ev(`window.fetch = __fetch; chrome.storage.local.set({ settings: ${JSON.stringify(before)} })`);
   await panel.until(`document.querySelector('.ready .model span')?.textContent==='Opus 5.5'`);
