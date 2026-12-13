@@ -53,16 +53,13 @@ export function AppUndo({ app, busy }: { app: CatalogApp; busy: boolean }) {
     <>
       <button
         type="button"
-        data-ui="button"
-        data-size="small"
-        data-variant="ghost"
+        className="ib"
         aria-label={`${action} to v${app.previous.version}`}
         disabled={busy || pending}
         onClick={() => void restore()}
-        title={`Restore version ${app.previous.version} without AI`}
+        title={`${action} to version ${app.previous.version} without AI`}
       >
-        <Arrow size={15} aria-hidden="true" />
-        {action}
+        <Arrow size={17} aria-hidden="true" />
       </button>
       {error && (
         <span className="err" role="alert">

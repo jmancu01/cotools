@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 import { RepairNotice } from "./AppHealth";
@@ -80,13 +81,30 @@ function Running({
   );
 }
 
+function AppSwitch({ app }: { app: CatalogApp }) {
+  const { running, run, stop } = useLibrary();
+  const key = appKey(app);
+  const on = !!running[key];
+  return (
+    <button
+      type="button"
+      className="sw"
+      role="switch"
+      aria-checked={on}
+      aria-label={app.name}
+      title={on ? "Turn off" : "Turn on"}
+      onClick={() => void (on ? stop(key) : run(key))}
+    />
+  );
+}
+
 export function Head({
   title,
   tabs,
   left,
   children,
 }: {
-  title?: string;
+  title?: ReactNode;
   tabs?: ReactNode;
   left: ReactNode;
   children?: ReactNode;
@@ -731,33 +749,6 @@ export function ChatView({
         void submit();
       }}
     >
-      {app && (
-        <div
-          className="app-bar"
-          onKeyDown={(e) => {
-            if (e.key === "Escape") setDetails(false);
-          }}
-        >
-          <div className="revision">
-            <button
-              type="button"
-              className="scope"
-              data-ui="chip"
-              aria-expanded={details}
-              onClick={() => setDetails(!details)}
-            >
-              <Icon html={I.tool} />
-              <span>{app.name}</span>
-              <small>
-                {app.kind === "site" && !app.enabled && "Paused · "}v{app.version}
-              </small>
-              <Icon html={I.down} />
-            </button>
-            <AppUndo app={app} busy={busy} />
-          </div>
-          {details && appPanel}
-        </div>
-      )}
       {!restricted && page && target && target.tabId !== page.tabId && (
         <p className="next-tab" title={page.url}>Next message goes to {page.host}</p>
       )}
@@ -962,10 +953,38 @@ export function ChatView({
   });
   // The chat on screen needs no pill when it is the only one working.
   const switching = atWork.length > 1 || atWork.some((c) => c.id !== state.active);
+  const title = options.waiting.length ? "Awaiting approval" : chat?.title;
+  const appState =
+    app && `${app.kind === "site" && !app.enabled ? "Paused · " : ""}v${app.version}`;
+  const escape = (e: ReactKeyboardEvent) => {
+    if (e.key === "Escape") setDetails(false);
+  };
+  // The app this chat edits: its name opens the controls below the header.
+  const appButton = app && (
+    <button
+      type="button"
+      className="scope"
+      aria-expanded={details}
+      aria-label={switching ? app.name + " settings" : undefined}
+      title={[title, app.name, appState].filter(Boolean).join(" · ")}
+      onClick={() => setDetails(!details)}
+      onKeyDown={escape}
+    >
+      {switching ? (
+        <Icon html={I.tool} />
+      ) : (
+        <span>
+          <b>{title || app.name}</b>
+          <small>{title ? `${app.name} · ${appState}` : appState}</small>
+        </span>
+      )}
+      <Icon html={I.down} />
+    </button>
+  );
   return (
     <>
       <Head
-        title={options.waiting.length ? "Awaiting approval" : chat?.title}
+        title={appButton || title}
         tabs={
           switching && (
             <Running
@@ -988,6 +1007,17 @@ export function ChatView({
           </button>
         }
       >
+        {switching && appButton}
+        {/* Shown on hover or focus, and always while the app is paused. */}
+        {app && (
+          <span
+            className="app-actions"
+            data-show={details || (app.kind === "site" && !app.enabled) || undefined}
+          >
+            <AppUndo app={app} busy={busy} />
+            {app.surface !== "panel" && <AppSwitch app={app} />}
+          </span>
+        )}
         {(filled || app) && (
           <button
             type="button"
@@ -1068,6 +1098,11 @@ export function ChatView({
           </button>
         </nav>
       </div>
+      {app && details && (
+        <div className="app-bar" onKeyDown={escape}>
+          {appPanel}
+        </div>
+      )}
       <main id="view">
         {!scripts && <ScriptsBanner />}
         <div className="chat">
