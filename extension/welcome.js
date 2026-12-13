@@ -1,4 +1,4 @@
-import { sp, esc, ic, claudeMark, gptMark } from './brand.js';
+import { sp, esc, ic, svg, claudeMark, gptMark, googleMark } from './brand.js';
 import { liquidLogo } from './logo.js';
 import { getSettings, saveSettings, APP } from './connect.js';
 import { AGENTS, accountOf, nativeStatus, signIn } from './ai.js';
@@ -21,6 +21,11 @@ const button = (label, attr, variant = 'primary') => `<button type="button" data
 const waiting = text => `<p data-ui="status" data-live role="status">${text}</p>`;
 const change = '<button type="button" data-ui="button" data-variant="ghost" data-size="small" data-change>Change model</button>';
 const modelNames = { anthropic: 'Anthropic API', openai: 'OpenAI API', builtin: 'Gemini Nano' };
+const GRID = '<rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8"/>';
+const KEY = '<circle cx="7.5" cy="16.5" r="4.5"/><path d="M10.7 13.3 20 4M17 7l3 3M14.3 9.7l2.3 2.3"/>';
+// A card heading with its mark, and one row per other way to start.
+const lead = (mark, title, text) => `<div class="lead"><span class="mark">${mark}</span><div><h2>${title}</h2><p>${text}</p></div></div>`;
+const way = (attr, mark, title, detail) => `<button type="button" data-ui="item" data-${attr}><span data-part="tile">${mark}</span><div><b>${title}</b><small>${detail}</small></div><span data-part="reveal">${ic('right')}</span></button>`;
 
 function show(step, bold, rest, title, body) {
   const n = { connect: 1, allow: 2, done: 3 }[step];
@@ -45,21 +50,22 @@ async function start() {
   const signal = reset();
   const status = await builtinStatus();
   if (signal.aborted) return;
-  const supported = status !== 'unavailable';
-  const actions = {
-    available: 'Use Gemini Nano',
-    downloadable: 'Download Gemini Nano',
-    downloading: 'Continue download',
-  };
+  // Gemini Nano is the free fallback: it runs on this computer, but its apps are simpler than an agent's.
+  const nano = {
+    available: ['Use Gemini Nano', 'Free and on this computer. Simpler results.'],
+    downloadable: ['Download Gemini Nano', 'Free one-time download. Simpler results.'],
+    downloading: ['Continue Gemini Nano download', 'Free and on this computer. Simpler results.'],
+  }[status];
   show('connect', 'Make the browser yours.', 'Build a small app or try one that’s ready to use.',
-    supported ? '<h2>Start free with Chrome</h2>' : '<h2>Start with a template</h2>',
-    (supported
-      ? `<p>Gemini Nano runs on this computer without an account or subscription.${status === 'available' ? '' : ' Chrome downloads the model once. This may take a few minutes.'}</p>
-         ${button(actions[status], 'nano')}`
-      : '<p>Gemini Nano isn’t available in this browser. You can still use ready-made apps for free.</p>') +
-    button('Browse apps and templates', 'apps', supported ? 'secondary' : 'primary') +
-    button('Connect Claude Code or Codex', 'connect', 'ghost') +
-    button('Use an API key', 'models', 'ghost'));
+    lead(`<span class="pair">${claudeMark(14)}${gptMark(14)}</span>`, 'Connect your agent',
+      'Use Claude Code or Codex with the subscription you already have. Best results for apps and website changes.'),
+    button('Connect Claude Code or Codex', 'connect') +
+    '<p class="label">Other ways to start</p>' +
+    `<div data-ui="list" data-variant="flat" class="ways">
+      ${way('apps', svg(GRID, 18, 1.7), 'Browse apps and templates', 'Ready to use, no setup needed')}
+      ${way('models', svg(KEY, 18, 1.7), 'Use an API key', 'Anthropic or OpenAI')}
+      ${nano ? way('nano', googleMark(18), ...nano) : ''}
+    </div>`);
 }
 
 async function useNano() {
