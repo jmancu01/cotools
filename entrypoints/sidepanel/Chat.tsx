@@ -17,6 +17,7 @@ import {
   label,
   type Settings,
   type Sources,
+  apiMark,
 } from "./settings";
 import { useLibrary, ToolPreview, Writing } from "./library";
 import type { Approval } from "./builder";
@@ -36,19 +37,62 @@ export const Icon = ({ html }: { html: string }) => (
   <span className="i" aria-hidden dangerouslySetInnerHTML={{ __html: html }} />
 );
 
+// Chats working at once: one pill each, to see them and switch between them.
+function Running({
+  chats,
+  active,
+  waiting,
+  open,
+}: {
+  chats: { id: string; title: string; url?: string }[];
+  active?: string;
+  waiting: string[];
+  open: (id: string) => void;
+}) {
+  return (
+    <nav className="running" aria-label="Running chats">
+      {chats.map((c) => {
+        const host = targetHost(c.url);
+        const asking = waiting.includes(c.id);
+        const about = [c.title, host, asking ? "Awaiting approval" : "Running"]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <button
+            key={c.id}
+            type="button"
+            className="press"
+            title={about}
+            aria-label={about}
+            aria-current={c.id === active || undefined}
+            data-waiting={asking || undefined}
+            onClick={() => open(c.id)}
+          >
+            {host ? <img src={pageIcon(c.url!)} alt="" /> : <Icon html={I.spark} />}
+            <span>{c.title || host}</span>
+            <i aria-hidden />
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
 export function Head({
   title,
+  tabs,
   left,
   children,
 }: {
   title?: string;
+  tabs?: ReactNode;
   left: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <header className="phead" data-ui="header">
       {left}
-      <h1 id="title">{title}</h1>
+      {tabs || <h1 id="title">{title}</h1>}
       <div className="actions" data-part="actions">
         {children}
       </div>
@@ -320,6 +364,11 @@ function targetHost(url?: string) {
   return url && URL.canParse(url) ? new URL(url).host : "";
 }
 
+// Chrome's cached icon for the page, so nothing is fetched from the site.
+function pageIcon(url: string) {
+  return `${browser.runtime.getURL("/")}_favicon/?pageUrl=${encodeURIComponent(url)}&size=32`;
+}
+
 export type ComposerDraft = {
   text: string;
   images: Image[];
@@ -357,7 +406,9 @@ export function ChatView({
   reconnect,
   setProvider,
   openApps,
-  openApp,
+  details,
+  setDetails,
+  appPanel,
   removeChat,
   clearChats,
   openChat,
@@ -403,7 +454,9 @@ export function ChatView({
     settingsView: () => void;
   };
   openApps: () => void;
-  openApp: (id: string) => void;
+  details: boolean;
+  setDetails: (open: boolean) => void;
+  appPanel?: ReactNode;
   removeChat: (id: string) => void;
   clearChats: () => void;
   openChat: (id: string) => void;
@@ -607,7 +660,10 @@ export function ChatView({
   const needsSetup = status === "offline" && !options.settings.provider && !app && !state.chats.length;
   const alerts = (
     <>
-      <RepairNotice fix={(text) => void send(text, [])} />
+      {/* The open app panel carries its own repair notice. */}
+      {!(details && app) && (
+        <RepairNotice fix={(text) => void send(text, [])} />
+      )}
       {options.chatConnection === "unavailable" && (
         <div className="err" role="alert">
           <p>Chat can’t connect. Reload Tansy, then reopen the panel. Reloading stops active chats and clears unsent drafts.</p>
@@ -654,20 +710,30 @@ export function ChatView({
       }}
     >
       {app && (
-        <div className="revision">
-          <button
-            type="button"
-            className="scope"
-            data-ui="chip"
-            onClick={() => openApp(appKey(app))}
-          >
-            <Icon html={I.tool} />
-            <span>{app.name}</span>
-            <small>
-              {app.kind === "site" && !app.enabled && "Paused · "}v{app.version}
-            </small>
-          </button>
-          <AppUndo app={app} busy={busy} />
+        <div
+          className="app-bar"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setDetails(false);
+          }}
+        >
+          <div className="revision">
+            <button
+              type="button"
+              className="scope"
+              data-ui="chip"
+              aria-expanded={details}
+              onClick={() => setDetails(!details)}
+            >
+              <Icon html={I.tool} />
+              <span>{app.name}</span>
+              <small>
+                {app.kind === "site" && !app.enabled && "Paused · "}v{app.version}
+              </small>
+              <Icon html={I.down} />
+            </button>
+            <AppUndo app={app} busy={busy} />
+          </div>
+          {details && appPanel}
         </div>
       )}
       {!restricted && page && target && target.tabId !== page.tabId && (
@@ -812,10 +878,11 @@ export function ChatView({
               className="mark"
               aria-hidden="true"
               dangerouslySetInnerHTML={{
-                __html:
-                  (state.api ?? provider) === "anthropic" || (!state.api && provider === "claude")
-                      ? claudeMark(14)
-                      : gptMark(14),
+                __html: state.api
+                  ? apiMark(state.api, 14, options.settings)
+                  : provider === "claude"
+                    ? claudeMark(14)
+                    : gptMark(14),
               }}
             />
             <span>{shownModel}</span>
@@ -865,10 +932,27 @@ export function ChatView({
     </form>
   );
   const close = (id: string) => document.getElementById(id)?.hidePopover();
+  // In the order they started, so a pill does not move while you reach for it.
+  const atWork = [...running].flatMap(([id, target]) => {
+    const c = state.chats.find((c) => c.id === id);
+    return c ? [{ id, title: c.title, url: target?.url }] : [];
+  });
+  // The chat on screen needs no pill when it is the only one working.
+  const switching = atWork.length > 1 || atWork.some((c) => c.id !== state.active);
   return (
     <>
       <Head
-        title={options.waiting.length ? "Awaiting approval" : running.size ? `${running.size} running` : chat?.title}
+        title={options.waiting.length ? "Awaiting approval" : chat?.title}
+        tabs={
+          switching && (
+            <Running
+              chats={atWork}
+              active={state.active}
+              waiting={options.waiting}
+              open={openChat}
+            />
+          )
+        }
         left={
           <button
             type="button"

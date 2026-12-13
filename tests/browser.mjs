@@ -188,11 +188,13 @@ try {
   await button("New chat").click();
   await send("Parallel wait");
   await panel.getByText("Still running").waitFor();
-  await panel.getByText("2 running").waitFor();
-  await openRecent("Wait");
+  const runs = panel.getByRole("navigation", { name: "Running chats" });
+  await runs.getByRole("button").nth(1).waitFor();
+  await runs.getByRole("button", { name: /^Wait ·/ }).click();
   await button("Stop response").click();
   await button("Resume queue").waitFor();
-  await panel.getByText("1 running").waitFor();
+  await runs.getByRole("button", { name: /^Parallel wait ·/ }).waitFor();
+  assert.equal(await runs.getByRole("button").count(), 1);
   await button("Resume queue").click();
   await openRecent("Parallel wait");
   await button("Stop response").waitFor();
@@ -263,7 +265,10 @@ try {
   await send("Hold flow");
   await flowTab.waitForFunction(() => document.body.dataset.hold === "yes");
   await site.evaluate(() => document.dispatchEvent(new Event("release")));
-  await panel.getByText("1 running").waitFor();
+  // Only the chat on screen is still working, so the pills are gone.
+  await panel
+    .getByRole("navigation", { name: "Running chats" })
+    .waitFor({ state: "detached" });
   assert.equal(await panel.getByText("New target is Videos").count(), 0);
   await site.bringToFront();
   await panel.getByText("New target is Videos").waitFor();
@@ -522,10 +527,11 @@ try {
   await button("Redo to v2").click();
   await panel.locator(".scope").getByText("Updated clock").click();
   await button("Check now").click();
-  await panel.getByText("Syntax valid · Stopped").waitFor();
+  await panel.locator(".app-panel").getByText("Syntax valid · Stopped").waitFor();
   await panel.getByText("Opens in this panel").waitFor();
-  await panel.getByText("Inspect details", { exact: true }).waitFor();
-  await panel.getByTitle("Back to apps").click();
+  await panel.locator(".app-panel summary", { hasText: "Chats" }).click();
+  await panel.locator(".app-panel").getByText("Inspect details", { exact: true }).waitFor();
+  await fromMenu(panel, "Apps");
   assert.equal(await panel.locator("#library [data-detail]").count(), 2);
   assert.equal(await panel.locator("#library li.on").count(), 1);
   await button("Updated clock").click();
@@ -533,9 +539,7 @@ try {
   await panel.getByTitle("Close viewer").click();
   await button("Undo to v1").click();
   await panel.locator("#stage iframe").waitFor({ state: "attached" });
-  await panel
-    .getByRole("heading", { name: "Panel clock", exact: true })
-    .waitFor();
+  await panel.locator(".scope").getByText("Panel clock").waitFor();
   await button("Redo to v2").click();
   await button("Stop").click();
   await button("Delete app").click();
@@ -671,8 +675,8 @@ try {
       ),
   );
   await button("Mark videos").click();
-  await panel.getByText("No chats yet.").waitFor();
-  await panel.getByTitle("Back to apps").click();
+  await panel.locator(".app-panel summary", { hasText: /Chats\s*0/ }).waitFor();
+  await fromMenu(panel, "Apps");
   await panel.getByRole("heading", { name: "Templates" }).waitFor();
   await panel.locator('[data-run="mark-videos"][aria-checked=true]').waitFor();
   if (process.env.TANSY_LIBRARY)
@@ -689,12 +693,14 @@ try {
   await toggle.click();
   await shortsHidden(true);
   await button("No Shorts").click();
+  await panel.locator(".app-panel summary", { hasText: "Chats" }).click();
   await button("New chat about this app").click();
   await panel.locator(".scope").getByText("No Shorts").waitFor();
   await send("Rename the app");
   await panel.getByText("Renamed the app.").waitFor();
   await panel.locator(".scope").getByText("No Shorts v2").waitFor();
   await panel.locator(".scope").click();
+  await panel.locator(".app-panel summary", { hasText: "Chats" }).click();
   await panel.getByRole("button", { name: /Hide shorts/ }).waitFor();
   await panel.getByRole("button", { name: /Rename the app/ }).waitFor();
   if (process.env.TANSY_APPS)
@@ -839,8 +845,8 @@ try {
   // The chat about the app hands the failure to its own agent, which knows
   // whether the edit changed what the check should expect. It asks only
   // while the agent is idle, so Fix it can always start.
-  await restarted.getByTitle("Back to apps").click();
-  await restarted.getByTitle("Back to chat").click();
+  // Closing the app panel leaves the chat's own prompt.
+  await restarted.locator(".scope").click();
   const fixIt = repairOptions.getByRole("button", {
     name: "Fix it",
     exact: true,
@@ -1036,12 +1042,13 @@ try {
   await restarted
     .getByRole("button", { name: "Legacy panel", exact: true })
     .click();
-  await restarted.getByText("Panel chat", { exact: true }).waitFor();
+  await restarted.locator(".app-panel summary", { hasText: "Chats" }).click();
+  await restarted.locator(".app-panel").getByText("Panel chat", { exact: true }).waitFor();
   assert.equal(
-    await restarted.getByText("Site chat", { exact: true }).count(),
+    await restarted.locator(".app-panel").getByText("Site chat", { exact: true }).count(),
     0,
   );
-  await restarted.getByTitle("Back to apps").click();
+  await fromMenu(restarted, "Apps");
   assert.equal(
     await restarted
       .getByRole("switch", { name: "Legacy site" })
@@ -1051,7 +1058,8 @@ try {
   await restarted
     .getByRole("button", { name: "Legacy site", exact: true })
     .click();
-  await restarted.getByText("Site chat", { exact: true }).waitFor();
+  await restarted.locator(".app-panel summary", { hasText: "Chats" }).click();
+  await restarted.locator(".app-panel").getByText("Site chat", { exact: true }).waitFor();
   await restarted.getByRole("button", { name: "Undo to v2" }).waitFor();
   await restarted.reload();
   await restarted.getByRole("button", { name: "Menu" }).waitFor();

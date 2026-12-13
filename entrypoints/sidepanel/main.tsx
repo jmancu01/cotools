@@ -32,7 +32,8 @@ import {
 import { currentPage, type ToolContext } from "./tools";
 
 import { ChatView, type ComposerDraft } from "./Chat";
-import { AppView, AppsView } from "./Apps";
+import { AppsView } from "./Apps";
+import { AppPanel } from "./AppPanel";
 import { getSettings, saveSettings } from "../../extension/connect.js";
 import { nativeStatus } from "../../extension/ai.js";
 import { type Approval } from "./builder";
@@ -77,8 +78,7 @@ addEventListener(
 type View =
   | { screen: "chat" }
   | { screen: "settings" }
-  | { screen: "apps" }
-  | { screen: "app"; key: string };
+  | { screen: "apps" };
 
 function Root({
   saved,
@@ -135,6 +135,7 @@ function Root({
   const drafts = useRef(new Map<string, ComposerDraft>());
   const byTab = useRef(new Map<number, string>());
   const [view, setView] = useState<View>({ screen: "chat" });
+  const [details, setDetails] = useState(false);
   const [records, setRecords] = useState(initialApps);
   const apps = useMemo(
     () => Object.fromEntries(records.map((app) => [appKey(app), app])),
@@ -522,6 +523,7 @@ function Root({
   ) {
     const draft = id ? drafts.current.get(id) : undefined;
     setPrefill("");
+    setDetails(false);
     setConnectors(draft?.connectors ?? []);
     setAttachment(draft?.attachment ?? true);
     dispatch({ type: "open", id, key, access, native: settings.lastNative });
@@ -629,6 +631,47 @@ function Root({
       </HealthProvider>
     </LibraryProvider>
   );
+  function appPanel(app: CatalogApp) {
+    const key = appKey(app);
+    return (
+      <AppPanel
+        key={key}
+        app={app}
+        chats={state.chats.filter((c) => c.appKeys.includes(key))}
+        openChat={(id) => openChat(id, key)}
+        newChat={() => openChat(undefined, key)}
+        busy={state.chats.some(
+          (c) => state.running.has(c.id) && c.appKeys.includes(key),
+        )}
+        canEdit={
+          !state.api &&
+          state.status === "ready" &&
+          chatConnection === "ready"
+        }
+        removeFeature={async (featureId) => {
+          if (app.kind !== "site") return;
+          const feature = app.features.find((f) => f.id === featureId);
+          if (!feature) return;
+          const text = `Remove the feature ${JSON.stringify(feature.name)} (id ${featureId}). Keep every other feature and verify the result.`;
+          setDetails(false);
+          if (
+            !(await send(text, [], false, [], {
+              appId: app.id,
+              featureId,
+              updatedAt: app.updatedAt,
+            }))
+          ) {
+            setDetails(true);
+            throw new Error("Connect the browser agent and try again.");
+          }
+        }}
+        removed={() => {
+          setDetails(false);
+          setView({ screen: "apps" });
+        }}
+      />
+    );
+  }
   function screen() {
     switch (view.screen) {
       case "settings":
@@ -646,49 +689,13 @@ function Root({
             chats={state.chats}
             scripts={scripts}
             back={() => setView({ screen: "chat" })}
-            open={(key) => setView({ screen: "app", key })}
+            open={(key) => {
+              edit(key);
+              setDetails(true);
+            }}
             newChat={() => openChat()}
           />
         );
-      case "app": {
-        const app = apps[view.key];
-        if (!app) {
-          setView({ screen: "apps" });
-          return null;
-        }
-        return (
-          <AppView
-            app={app}
-            chats={state.chats}
-            back={() => setView({ screen: "apps" })}
-            openChat={(id) => openChat(id, view.key)}
-            busy={state.chats.some(
-              (c) => state.running.has(c.id) && c.appKeys.includes(view.key),
-            )}
-            canEdit={
-              !state.api &&
-              state.status === "ready" &&
-              chatConnection === "ready"
-            }
-            removeFeature={async (featureId) => {
-              if (app.kind !== "site") return;
-              const feature = app.features.find((f) => f.id === featureId);
-              if (!feature) return;
-              const text = `Remove the feature ${JSON.stringify(feature.name)} (id ${featureId}). Keep every other feature and verify the result.`;
-              if (
-                !(await send(text, [], false, [], {
-                  appId: app.id,
-                  featureId,
-                  updatedAt: app.updatedAt,
-                }))
-              )
-                throw new Error("Connect the browser agent and try again.");
-            }}
-            newChat={() => openChat(undefined, view.key)}
-            removed={() => setView({ screen: "apps" })}
-          />
-        );
-      }
       default:
         return (
           <ChatView
@@ -717,15 +724,18 @@ function Root({
             app={scope}
             scripts={scripts}
             storageError={storageError}
-            send={(text, picks, retry, images, now) =>
-              send(text, picks, retry, images, undefined, now)
-            }
+            send={(text, picks, retry, images, now) => {
+              setDetails(false);
+              return send(text, picks, retry, images, undefined, now);
+            }}
             queue={queue}
             stop={stop}
             reconnect={connect}
             setProvider={choose}
             openApps={() => setView({ screen: "apps" })}
-            openApp={(key) => setView({ screen: "app", key })}
+            details={details}
+            setDetails={setDetails}
+            appPanel={scope && appPanel(scope)}
             removeChat={(id) => {
               drafts.current.delete(id);
               control({ type: "remove", id });
