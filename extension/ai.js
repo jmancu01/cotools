@@ -1,11 +1,17 @@
 // The builder and tk.ai share one AI SDK stream consumer and never attach to a browser-agent session.
 import { createAnthropic, createOpenAICompatible, streamText, toUIMessageStream } from './vendor/ai-sdk.js';
-import { chromeModel } from './builtin.js';
 import { native, approve } from './native.js';
 import { nativeStream, readReply } from './chat.js';
 
-export { builtinStatus } from './builtin.js';
 export const DEFAULT_MODEL = 'claude-opus-5-5';
+
+export const getSettings = async () => {
+  const settings = (await chrome.storage.local.get('settings')).settings || {};
+  if (settings.provider !== 'builtin') return settings;
+  // Chrome's built-in model was removed. Go back to the agent used before it, if there was one.
+  const { provider, account, model } = settings.lastNative || {};
+  return { ...settings, provider: provider && (provider === 'claude' ? 'claude-code' : 'codex'), account, model };
+};
 
 export const AGENTS = { 'claude-code': 'claude', codex: 'codex' }; // provider -> name the bridge uses
 export const bridgeUrl = settings => `http://127.0.0.1:${settings.bridgePort || 7717}`;
@@ -27,7 +33,7 @@ export const signIn = (settings, provider, account, signal) => native({ type: 's
 export const signOut = (settings, account) => native({ type: 'signout', account });
 export const decide = (settings, id, allow) => approve(id, allow);
 
-function viaApi(settings, system, messages, { signal, onDownload, onError }) {
+function viaApi(settings, system, messages, { signal, onError }) {
   const provider = settings.provider;
   let model, options = {};
   if (provider === 'anthropic') {
@@ -39,10 +45,7 @@ function viaApi(settings, system, messages, { signal, onDownload, onError }) {
     const name = settings.apiModel || settings.model;
     if (!settings.apiKey || !name) throw new Error('Add an API key and a model name in Settings.');
     model = createOpenAICompatible({ name: 'openai', apiKey: settings.apiKey, baseURL: (settings.baseUrl || 'https://api.openai.com/v1').replace(/\/$/, '') })(name);
-  } else if (provider === 'builtin') model = chromeModel({ onDownload });
-  else throw new Error('Unknown provider ' + provider);
-  if (provider === 'builtin' && messages.some(m => m.images?.length))
-    throw new Error('Chrome’s built-in model can’t read images. Choose another model.');
+  } else throw new Error('Unknown provider ' + provider);
   const parts = messages.map(({ images, ...m }) => images?.length
     ? { ...m, content: [...images.map(i => ({ type: 'file', mediaType: i.mimeType, data: i.data })), { type: 'text', text: m.content }] }
     : m);
@@ -68,12 +71,11 @@ export async function complete(settings, system, messages, live = {}) {
     failure = error;
     return error?.message || 'The model did not answer.';
   };
-  const onDownload = part => live.onEvent?.({ type: 'download', part });
   try {
     const stream = AGENTS[provider] ? nativeStream({
       type: 'complete', provider: AGENTS[provider], account: accountOf(settings), system, messages,
       model: settings.model || undefined, connectors: live.connectors
-    }, { signal, onError }) : viaApi(settings, system, messages, { signal, onDownload, onError });
+    }, { signal, onError }) : viaApi(settings, system, messages, { signal, onError });
     return await readReply(stream, signal, live.onEvent, () => failure);
   } finally {
     // Also close the native port if a view throws or a stream is rejected early.
