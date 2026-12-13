@@ -24,6 +24,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%}
 #card .ways>[data-ui=item]:active>[data-part=tile]{transform:scale(.94)}
 #card .pair{display:flex;gap:1px}
 #card .prompt{min-width:0}
+#card .manual{display:flex;flex-direction:column;gap:10px}
 #error:not(:empty){max-width:520px;margin:12px auto 0;color:var(--danger)}
 @media(max-width:860px){
   body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
