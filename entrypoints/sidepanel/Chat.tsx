@@ -77,7 +77,7 @@ const steps: Record<string, { label: string; icon: string }> = {
 const hidden = new Set(["ToolSearch"]);
 type ToolPart = Extract<Part, { kind: "tool" }>;
 const toolName = (part: ToolPart) =>
-  part.name.replace(/^mcp__(?:tansy|cotools)__/, "");
+  part.name.replace(/^mcp__tansy__/, "");
 const stepOf = (name: string) => steps[name] ?? { label: name, icon: I.tool };
 
 function Trail({
