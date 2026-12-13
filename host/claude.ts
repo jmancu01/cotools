@@ -28,10 +28,10 @@ export async function detect(
   };
 }
 
-// A user or managed allowedMcpServers list can exclude the Cotools server.
+// A user or managed allowedMcpServers list can exclude the Tansy server.
 function diagnose(stderr: string) {
-  return /blocked by [^\n]*policy: cotools/i.test(stderr)
-    ? 'Claude Code blocked the Cotools browser tools. Add {"serverName": "cotools"} to allowedMcpServers in ~/.claude/settings.json, then send your message again.'
+  return /blocked by [^\n]*policy: tansy/i.test(stderr)
+    ? 'Claude Code blocked the Tansy browser tools. Add {"serverName": "tansy"} to allowedMcpServers in ~/.claude/settings.json, then send your message again.'
     : undefined;
 }
 
@@ -42,7 +42,7 @@ export async function chat(
   signal: AbortSignal,
   mcp: McpServer,
 ) {
-  const config = { mcpServers: { cotools: { type: "stdio", ...mcp } } };
+  const config = { mcpServers: { tansy: { type: "stdio", ...mcp } } };
   const args = [
     "-p",
     "--output-format",

@@ -1,6 +1,6 @@
 # Inspect and replicate a site's behavior
 
-Cotools gives the agent tools to learn how a page behaves from evidence, not guesses, and to check that a rebuilt version behaves the same. The method adapts the single-action investigation in [REA's browser guide](https://rea.tools/guides/browser/) and the evidence checks in its [environment guide](https://rea.tools/guides/rl-environments/). Everything runs in your browser through the side panel. No debugging port or extra installation is needed.
+Tansy gives the agent tools to learn how a page behaves from evidence, not guesses, and to check that a rebuilt version behaves the same. The method adapts the single-action investigation in [REA's browser guide](https://rea.tools/guides/browser/) and the evidence checks in its [environment guide](https://rea.tools/guides/rl-environments/). Everything runs in your browser through the side panel. No debugging port or extra installation is needed.
 
 ## Ask
 

@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { extensionId, install } from "../scripts/install.mjs";
 
-const directory = mkdtempSync(join(tmpdir(), "cotools-"));
+const directory = mkdtempSync(join(tmpdir(), "tansy-"));
 const extension = join(directory, "extension");
 cpSync(resolve(".output/chrome-mv3"), extension, { recursive: true });
 const id = extensionId(
@@ -15,7 +15,7 @@ const id = extensionId(
 );
 const profile = join(directory, "profile");
 const config = {
-  support: join(directory, "Cotools"),
+  support: join(directory, "Tansy"),
   hosts: join(profile, "NativeMessagingHosts"),
   codex: resolve("tests/fake-codex.mjs"),
   claude: resolve("tests/fake-claude.mjs"),
@@ -63,9 +63,9 @@ await once(server, "listening");
 const siteUrl = "http://127.0.0.1:" + server.address().port + "/";
 
 let context;
-// COTOOLS_CHROME=1 uses the installed Google Chrome, which only loads an
+// TANSY_CHROME=1 uses the installed Google Chrome, which only loads an
 // unpacked extension over the DevTools protocol.
-const installed = !!process.env.COTOOLS_CHROME;
+const installed = !!process.env.TANSY_CHROME;
 const launch = async () => {
   const context = await chromium.launchPersistentContext(profile, {
     channel: installed ? "chrome" : "chromium",
@@ -118,7 +118,7 @@ try {
   );
   await panel.getByRole("note").waitFor();
 
-  // Turn on Chrome's "Allow User Scripts" switch for Cotools.
+  // Turn on Chrome's "Allow User Scripts" switch for Tansy.
   const settings = await context.newPage();
   await settings.goto("chrome://extensions/?id=" + id);
   await settings.locator("#allow-user-scripts").click();
@@ -180,9 +180,9 @@ try {
   await shortsHidden(true);
   await site.reload();
   await shortsHidden(true);
-  assert.equal(await site.evaluate(() => document.body.dataset.cotools), "on");
-  if (process.env.COTOOLS_SCREENSHOT)
-    await panel.screenshot({ path: process.env.COTOOLS_SCREENSHOT });
+  assert.equal(await site.evaluate(() => document.body.dataset.tansy), "on");
+  if (process.env.TANSY_SCREENSHOT)
+    await panel.screenshot({ path: process.env.TANSY_SCREENSHOT });
   console.log(
     "The agent saw the page, ran JavaScript, saved an app and verified it.",
   );
@@ -208,7 +208,7 @@ try {
   await site.reload();
   const overlay = (present) =>
     site.waitForFunction(
-      (present) => !!document.querySelector("cotools-overlay") === present,
+      (present) => !!document.querySelector("tansy-overlay") === present,
       present,
     );
   await panel.getByTitle("New chat").click();
@@ -226,14 +226,14 @@ try {
   await site.mouse.move(x - 4, y);
   await site.mouse.move(x, y);
   const selected = (kind) =>
-    site.locator(`cotools-overlay[data-selected="${kind}"]`).waitFor({
+    site.locator(`tansy-overlay[data-selected="${kind}"]`).waitFor({
       state: "attached",
     });
   await selected("button");
-  if (process.env.COTOOLS_OVERLAY) {
+  if (process.env.TANSY_OVERLAY) {
     await site.waitForTimeout(500);
-    await site.screenshot({ path: process.env.COTOOLS_OVERLAY });
-    await panel.screenshot({ path: process.env.COTOOLS_PICKING });
+    await site.screenshot({ path: process.env.TANSY_OVERLAY });
+    await panel.screenshot({ path: process.env.TANSY_PICKING });
   }
   // Arrow keys in the panel adjust the selection on the page.
   await panel.keyboard.press("ArrowUp");
@@ -255,9 +255,9 @@ try {
   await chip.getByRole("button", { name: "All 2" }).waitFor();
   assert.equal(await message.inputValue(), "Make these green");
   assert.equal(await panel.locator(".user").count(), 0);
-  if (process.env.COTOOLS_COMPOSER) {
+  if (process.env.TANSY_COMPOSER) {
     await panel.waitForTimeout(500);
-    await panel.screenshot({ path: process.env.COTOOLS_COMPOSER });
+    await panel.screenshot({ path: process.env.TANSY_COMPOSER });
   }
   await message.fill("");
   assert.equal(
@@ -273,8 +273,8 @@ try {
   await sent.getByText("All 2").waitFor();
   await sent.hover();
   await overlay(true);
-  if (process.env.COTOOLS_PICK)
-    await panel.screenshot({ path: process.env.COTOOLS_PICK });
+  if (process.env.TANSY_PICK)
+    await panel.screenshot({ path: process.env.TANSY_PICK });
   console.log(
     "The picker selects without clicking, adjusts, cancels, groups and highlights.",
   );
@@ -317,8 +317,8 @@ try {
   await panel.locator(".scope").click();
   await panel.getByRole("button", { name: /Hide shorts/ }).waitFor();
   await panel.getByRole("button", { name: /Rename the app/ }).waitFor();
-  if (process.env.COTOOLS_APPS)
-    await panel.screenshot({ path: process.env.COTOOLS_APPS });
+  if (process.env.TANSY_APPS)
+    await panel.screenshot({ path: process.env.TANSY_APPS });
   console.log("Apps, switches, app chats and app edits passed.");
 
   // Restart without the bridge. The saved app still runs.

@@ -4,7 +4,7 @@ import { defineConfig } from "wxt";
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
   manifest: {
-    name: "Cotools",
+    name: "Tansy",
     description:
       "Chat with Claude Code or Codex to see and change any site. Keep the changes you like as apps that run on every visit.",
     key: readFileSync("extension-key.txt", "utf8").trim(),
@@ -19,7 +19,7 @@ export default defineConfig({
       "userScripts",
     ],
     host_permissions: ["<all_urls>"],
-    action: { default_title: "Open Cotools" },
+    action: { default_title: "Open Tansy" },
     icons: {
       16: "icons/16.png",
       32: "icons/32.png",

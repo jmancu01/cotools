@@ -19,7 +19,7 @@ export const accountOf = s => {
 export const withDefault = async s => isConnected(s) || s.bridgeToken || !await builtinReady() ? s : { ...s, provider: 'builtin', model: undefined };
 
 const offline = message => Object.assign(new Error(message), { offline: true });
-const OLD = 'Reconnect once to finish updating Cotools.';
+const OLD = 'Reconnect once to finish updating Tansy.';
 
 // The bridge already speaks the AI SDK's stream protocol, so its stream is used as it comes.
 function viaBridge(settings, agent, system, messages, { signal, connectors }) {

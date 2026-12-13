@@ -11,9 +11,9 @@ import type { Event } from "../shared/protocol";
 
 test(
   "Installed Claude CLI streams and resumes against a local test API",
-  { skip: !process.env.COTOOLS_TEST_CLI, timeout: 30000 },
+  { skip: !process.env.TANSY_TEST_CLI, timeout: 30000 },
   async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), "cotools-cli-"));
+    const dir = await mkdtemp(join(tmpdir(), "tansy-cli-"));
     const server = createServer(async (req, res) => {
       if (!req.url?.startsWith("/v1/messages")) {
         res.writeHead(404).end();
@@ -71,7 +71,7 @@ test(
     await once(server, "listening");
     const address = server.address();
     assert(address && typeof address === "object");
-    const binary = process.env.COTOOLS_TEST_CLI!;
+    const binary = process.env.TANSY_TEST_CLI!;
     const previous = process.env;
     const cwd = process.cwd();
     process.chdir(dir);

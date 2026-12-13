@@ -47,7 +47,7 @@ const steps: Record<string, { label: string; icon: string }> = {
 // Claude Code loads deferred tools with ToolSearch. It is not a user-visible step.
 const hidden = new Set(["ToolSearch"]);
 type ToolPart = Extract<Part, { kind: "tool" }>;
-const toolName = (part: ToolPart) => part.name.replace(/^mcp__cotools__/, "");
+const toolName = (part: ToolPart) => part.name.replace(/^mcp__tansy__/, "");
 const stepOf = (name: string) => steps[name] ?? { label: name, icon: I.tool };
 
 function Trail({ parts, live }: { parts: ToolPart[]; live: boolean }) {
@@ -468,7 +468,7 @@ export function ChatView({
         )}
       </Head>
       <div id="recents" popover="auto">
-        <nav aria-label="Cotools">
+        <nav aria-label="Tansy">
           <button type="button" title="Apps" onClick={openApps}>
             <Icon html={I.tool} />
             Apps
@@ -667,7 +667,7 @@ export function ScriptsBanner() {
   return (
     <div id="warn" role="note">
       <span>
-        Cotools can’t change pages yet. Turn on “Allow User Scripts”.
+        Tansy can’t change pages yet. Turn on “Allow User Scripts”.
       </span>
       <button
         className="btn small press"

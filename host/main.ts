@@ -33,13 +33,13 @@ const bridge = await createBridge((call) => send({ type: "tool", ...call }));
 const mcp = {
   command: process.execPath,
   args: [fileURLToPath(new URL("./mcp.mjs", import.meta.url))],
-  env: { COTOOLS_SOCKET: bridge.path },
+  env: { TANSY_SOCKET: bridge.path },
 };
 
 function shutdown() {
   connected = false;
   turn?.abort();
-  bridge.failAll("The Cotools side panel closed.");
+  bridge.failAll("The Tansy side panel closed.");
   bridge.close();
 }
 process.stdout.on("error", shutdown);

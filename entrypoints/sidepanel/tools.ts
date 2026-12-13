@@ -235,12 +235,12 @@ async function inspector<T>(tab: Tab, method: string, input: unknown = {}) {
     });
   } catch (error) {
     throw new Error(
-      `Cotools cannot run in ${tab.url || "this tab"}: ${(error as Error).message}`,
+      `Tansy cannot run in ${tab.url || "this tab"}: ${(error as Error).message}`,
     );
   }
   const result = await execute<T | { failure: string }>(
     tab,
-    `globalThis.__cotools.${method}(${JSON.stringify(input)})`,
+    `globalThis.__tansy.${method}(${JSON.stringify(input)})`,
     "USER_SCRIPT",
     runWorld,
   );
@@ -444,7 +444,7 @@ async function save(context: ToolContext, input: Record<string, unknown>) {
     if (app.js.trim()) {
       const error = await execute<string | null>(
         tab,
-        `globalThis.__cotoolsErrors?.[${JSON.stringify(app.id)}] ?? null`,
+        `globalThis.__tansyErrors?.[${JSON.stringify(app.id)}] ?? null`,
         app.world,
       ).catch(() => null);
       lines.push(

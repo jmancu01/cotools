@@ -6,7 +6,7 @@ export default defineBackground(() => {
     // Earlier versions registered restricted content scripts per site.
     await browser.scripting.unregisterContentScripts().catch(() => {});
     await syncScripts().catch((error) =>
-      console.warn("Cotools could not register apps.", error),
+      console.warn("Tansy could not register apps.", error),
     );
   }
   browser.runtime.onInstalled.addListener(prepare);

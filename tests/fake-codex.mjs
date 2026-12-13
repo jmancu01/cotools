@@ -8,13 +8,13 @@ const args = process.argv.slice(2);
 function write(event) {
   console.log(JSON.stringify(event));
 }
-// Read mcp_servers.cotools.* overrides the way Codex parses -c values.
+// Read mcp_servers.tansy.* overrides the way Codex parses -c values.
 function server() {
   const config = {};
   for (let i = 0; i < args.length; i++) {
     if (args[i] !== "-c") continue;
     const [, key, value] =
-      args[i + 1].match(/^mcp_servers\.cotools\.(\w+)=(.*)$/s) ?? [];
+      args[i + 1].match(/^mcp_servers\.tansy\.(\w+)=(.*)$/s) ?? [];
     if (!key) continue;
     config[key] =
       key === "env"
@@ -27,7 +27,7 @@ if (args[0] === "--version") console.log("codex-cli test");
 else if (args[0] === "login") {
   assert.deepEqual(args, ["login", "status"]);
   console.error("Private account details");
-  process.exitCode = process.env.COTOOLS_SIGNED_OUT ? 1 : 0;
+  process.exitCode = process.env.TANSY_SIGNED_OUT ? 1 : 0;
 } else {
   assert.equal(args[0], "exec");
   assert.equal(args.at(-1), "-");
@@ -35,10 +35,10 @@ else if (args[0] === "login") {
   assert(args.includes("--dangerously-bypass-approvals-and-sandbox"));
   assert(!args.includes("--sandbox") && !args.includes("--ignore-user-config"));
   const input = await text(process.stdin);
-  const prompt = input.replace(/^[\s\S]*<\/cotools-context>\n\n/, "");
+  const prompt = input.replace(/^[\s\S]*<\/tansy-context>\n\n/, "");
   const resume = args.indexOf("resume");
   if (resume < 0 && /save_app/.test(input))
-    assert(input.startsWith("You are Cotools"));
+    assert(input.startsWith("You are Tansy"));
   const thread_id = resume < 0 ? randomUUID() : args[resume + 1];
   write({
     type: "thread.started",
@@ -60,7 +60,7 @@ else if (args[0] === "login") {
         type: "item.started",
         item: {
           type: "mcp_tool_call",
-          server: "cotools",
+          server: "tansy",
           tool: "screenshot",
           arguments: {},
         },

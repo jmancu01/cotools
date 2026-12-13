@@ -38,11 +38,11 @@ if (!process.env.REAL) {
   env.PATH = `${path.join(work, 'bin')}:${env.PATH}`;
 }
 const cli = (...args) => new Promise(resolve => {
-  const c = spawn(process.execPath, [path.join(root, 'bridge/cotools.mjs'), ...args], { env });
+  const c = spawn(process.execPath, [path.join(root, 'bridge/tansy.mjs'), ...args], { env });
   let s = ''; for (const o of [c.stdout, c.stderr]) o.on('data', d => { s += d; });
   c.on('close', code => resolve({ code, out: s }));
 });
-const startBridge = () => spawn(process.execPath, [path.join(root, 'bridge/cotools.mjs'), 'serve', path.join(work, 'tools')], { env, stdio: 'ignore' });
+const startBridge = () => spawn(process.execPath, [path.join(root, 'bridge/tansy.mjs'), 'serve', path.join(work, 'tools')], { env, stdio: 'ignore' });
 let bridge = startBridge();
 await sleep(700);
 

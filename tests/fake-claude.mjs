@@ -15,7 +15,7 @@ if (args[0] === "--version") {
   assert(!args.includes("--restricted") && !args.includes("--tools"));
   const input = await text(process.stdin);
   const context =
-    input.match(/^<cotools-context>[\s\S]*?<\/cotools-context>\n\n/)?.[0] ?? "";
+    input.match(/^<tansy-context>[\s\S]*?<\/tansy-context>\n\n/)?.[0] ?? "";
   const prompt = input.slice(context.length);
   const resume = args.includes("--resume");
   const session_id = resume ? args[args.indexOf("--resume") + 1] : randomUUID();
@@ -43,11 +43,11 @@ if (args[0] === "--version") {
     write({
       type: "assistant",
       message: {
-        content: [{ type: "tool_use", name: "mcp__cotools__" + name, input }],
+        content: [{ type: "tool_use", name: "mcp__tansy__" + name, input }],
       },
     });
     mcp ??= await connectMcp(
-      JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers.cotools,
+      JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers.tansy,
     );
     return mcp.call(name, input);
   }
@@ -88,12 +88,12 @@ if (args[0] === "--version") {
       name: "No Shorts",
       matches: ["http://127.0.0.1/*"],
       css: ".short{display:none!important}",
-      js: "document.body.dataset.cotools = 'on';",
+      js: "document.body.dataset.tansy = 'on';",
     });
     assert(/Reloaded/.test(textOf(saved)), textOf(saved));
     assert(/No startup error/.test(textOf(saved)), textOf(saved));
     const check = await use("run_js", {
-      code: "getComputedStyle(document.querySelector('.short')).display + ' ' + document.body.dataset.cotools",
+      code: "getComputedStyle(document.querySelector('.short')).display + ' ' + document.body.dataset.tansy",
     });
     reply = "Saved No Shorts. Verified: " + textOf(check);
   } else if (prompt === "Inspect details") {

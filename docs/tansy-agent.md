@@ -1,4 +1,4 @@
-# Cotools browser agent (Juan's build)
+# Tansy browser agent (Juan's build)
 
 The WXT extension in `entrypoints/`, `host/`, `page/` and `shared/`. It wears the UI of [the README](../README.md).
 
@@ -8,7 +8,7 @@ Chat with Claude Code or Codex from Chrome's side panel to look at, understand a
 
 ## Install on macOS
 
-Use Google Chrome 135 or later, Node.js 22.12 or later, npm and at least one local CLI. Cotools was tested with Claude Code 2.1.346 and Codex CLI 0.177.4. Check the account in Terminal with `claude auth status` or `codex login status`. If needed, run `claude auth login` or `codex login`.
+Use Google Chrome 135 or later, Node.js 22.12 or later, npm and at least one local CLI. Tansy was tested with Claude Code 2.1.346 and Codex CLI 0.177.4. Check the account in Terminal with `claude auth status` or `codex login status`. If needed, run `claude auth login` or `codex login`.
 
 ```sh
 npm ci
@@ -17,12 +17,12 @@ npm run setup
 
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Click **Load unpacked**. Press **Cmd+Shift+G** in the file picker and paste the absolute path ending in `.output/chrome-mv3` printed by setup.
-3. Open the Cotools **Details** page and turn on **Allow User Scripts**. Cotools uses it to run code on pages and to keep your apps.
-4. Pin Cotools and click its toolbar icon to open the side panel. Choose Claude Code or Codex in the model menu under the message box. It says Offline when the CLI reports no signed-in account.
+3. Open the Tansy **Details** page and turn on **Allow User Scripts**. Tansy uses it to run code on pages and to keep your apps.
+4. Pin Tansy and click its toolbar icon to open the side panel. Choose Claude Code or Codex in the model menu under the message box. It says Offline when the CLI reports no signed-in account.
 
-If `~/.claude/settings.json` has an `allowedMcpServers` list, add `{"serverName": "cotools"}` to it. Otherwise Claude Code blocks the browser tools. Setup prints a warning when the entry is missing.
+If `~/.claude/settings.json` has an `allowedMcpServers` list, add `{"serverName": "tansy"}` to it. Otherwise Claude Code blocks the browser tools. Setup prints a warning when the entry is missing.
 
-After code changes, run `npm run setup` again and reload Cotools on the extensions page. To remove the bridge, run `npm run uninstall:host`.
+After code changes, run `npm run setup` again and reload Tansy on the extensions page. To remove the bridge, run `npm run uninstall:host`.
 
 ## Use it
 
@@ -36,9 +36,9 @@ After code changes, run `npm run setup` again and reload Cotools on the extensio
 
 ## How it works
 
-- Setup installs a Node host in `~/Library/Application Support/Cotools` and registers it with Chrome through [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The host only accepts the Cotools extension origin.
-- For each message the host starts the selected CLI without permission prompts: Claude Code with `--dangerously-skip-permissions`, Codex with `--dangerously-bypass-approvals-and-sandbox`. Both keep their normal tools, configuration and MCP servers, and also get the `cotools` MCP server.
-- The `cotools` MCP server relays tool calls through a private Unix socket to the host and over Native Messaging to the side panel, which runs them in the active tab:
+- Setup installs a Node host in `~/Library/Application Support/Tansy` and registers it with Chrome through [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The host only accepts the Tansy extension origin.
+- For each message the host starts the selected CLI without permission prompts: Claude Code with `--dangerously-skip-permissions`, Codex with `--dangerously-bypass-approvals-and-sandbox`. Both keep their normal tools, configuration and MCP servers, and also get the `tansy` MCP server.
+- The `tansy` MCP server relays tool calls through a private Unix socket to the host and over Native Messaging to the side panel, which runs them in the active tab:
   - `screenshot` captures the visible tab.
   - `list_controls` lists visible buttons, links, tabs, disclosures and inputs with their state and selectors.
   - `inspect` describes one element: selector, box, visibility, attributes, state, styles, text, similar elements and subtree.
@@ -58,7 +58,7 @@ npm test
 npx playwright install chromium --no-shell
 npm run test:browser
 # or, with the installed Google Chrome and no download
-COTOOLS_CHROME=1 npm run test:browser
+TANSY_CHROME=1 npm run test:browser
 ```
 
 The browser test loads the extension in a temporary Chromium profile, turns on user scripts, and uses test CLIs that call the real MCP server. It covers screenshots, JavaScript in both worlds, syntax errors, saving and verifying an app, listing controls, inspecting, observing a flow and verifying a replica, the picker, app switches and chats, a restart without the bridge, and Codex.
@@ -66,7 +66,7 @@ The browser test loads the extension in a temporary Chromium profile, turns on u
 To check the installed CLIs against loopback API fixtures with isolated configuration, set the corresponding environment variables.
 
 ```sh
-COTOOLS_TEST_CLI="$(command -v claude)" COTOOLS_TEST_CODEX="$(command -v codex)" npm test
+TANSY_TEST_CLI="$(command -v claude)" TANSY_TEST_CODEX="$(command -v codex)" npm test
 ```
 
 Run `npm run build` to rebuild without installing the bridge. Run `node scripts/icons.mjs` to regenerate the PNG icons after editing the SVG.

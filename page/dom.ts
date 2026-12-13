@@ -276,7 +276,7 @@ export function walk(root: Element) {
       if (skipped.has(element.localName)) return NodeFilter.FILTER_REJECT;
       if (element.parentElement?.closest("svg"))
         return NodeFilter.FILTER_REJECT;
-      if (element.localName === "cotools-overlay")
+      if (element.localName === "tansy-overlay")
         return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     },

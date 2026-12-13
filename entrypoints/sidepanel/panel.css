@@ -1,4 +1,4 @@
-/* Cotools's own screens, then the chat, which follows whichever agent is connected. */
+/* Tansy's own screens, then the chat, which follows whichever agent is connected. */
 body{margin:0;height:100vh;overflow:hidden;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
 button:disabled{cursor:default}
 .phead{display:flex;align-items:center;justify-content:space-between;gap:8px;height:48px;padding:0 8px 0 10px;flex:none;background:var(--head,var(--bg));transition:background-color 260ms ease}

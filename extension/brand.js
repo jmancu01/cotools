@@ -1,5 +1,5 @@
 // The product's name and marks. Everything else on screen comes from the design system in ui/.
-export const sp = { name: 'Cotools', cmd: 'cotools' };
+export const sp = { name: 'Tansy', cmd: 'tansy' };
 export const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export const svg = (d, s = 20, w = 1.5) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 // A design-system icon.
