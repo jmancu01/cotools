@@ -1,4 +1,5 @@
 import { agentEnv } from "./assistant.mjs";
+import { imageFiles } from "./images.mjs";
 import { probe } from "./process";
 import type { Event } from "../shared/protocol";
 import { run, type Emit, type McpServer, type Turn } from "./run";
@@ -52,7 +53,8 @@ export async function chat(
   ];
   if (turn.model) args.push("--model", turn.model);
   if (turn.sessionId) args.push("resume", turn.sessionId);
-  args.push("-");
+  const files = turn.images ? imageFiles(turn.images) : undefined;
+  args.push(...(files?.args ?? []), "-");
   // codex exec has no system prompt flag. The first message carries it and
   // stays in the session history.
   const prompt =
@@ -60,7 +62,7 @@ export async function chat(
       ? turn.system + "\n\n" + turn.prompt
       : turn.prompt;
   let started = false;
-  return run(binary, args, prompt, turn, emit, signal, (event, output) => {
+  const done = run(binary, args, prompt, turn, emit, signal, (event, output) => {
     const item = event.item as Record<string, unknown> | undefined;
     switch (event.type) {
       case "thread.started":
@@ -96,4 +98,5 @@ export async function chat(
         break;
     }
   });
+  return done.finally(() => files?.remove());
 }

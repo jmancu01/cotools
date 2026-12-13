@@ -11,9 +11,10 @@ import { parseTool } from "../../extension/parse.js";
 import { siteNotes } from "../../extension/sites.js";
 import { describePicks, type Picked } from "../../shared/inspection";
 import { readTool, saveTool } from "./tool-store";
-import { shortName, type Settings } from "./settings";
+import type { Settings } from "./settings";
+import { shortName } from "./connectors";
 import type { Action, Chat } from "./state";
-import type { AssistantEvent } from "../../shared/protocol";
+import type { AssistantEvent, Image } from "../../shared/protocol";
 import { loadToolUI } from "./tool-ui";
 
 export type Approval = Extract<AssistantEvent, { type: "approve" }>;
@@ -23,6 +24,7 @@ type Options = {
   chat?: Chat;
   text: string;
   picks: Picked[];
+  images: Image[];
   toolId?: string;
   settings: Settings;
   attachment: Attachment;
@@ -33,6 +35,8 @@ type Options = {
   approval: (call: Approval) => void;
   writing: (text: string) => void;
 };
+// What the model is told when pictures are sent without words.
+export const imagesOnly = "See the attached image.";
 export const grantKey = (call: Approval) =>
   JSON.stringify([call.connector, call.tool]);
 
@@ -44,6 +48,7 @@ export async function buildTool(options: Options) {
     chat,
     text,
     picks,
+    images,
     toolId,
     settings,
     attachment,
@@ -78,14 +83,25 @@ export async function buildTool(options: Options) {
   }
   const history = chat?.messages ?? [];
   const messages = (nano ? history.slice(-4) : history).flatMap((m) => {
-    if (m.role === "user") return [{ role: "user", content: m.text }];
+    if (m.role === "user")
+      return [
+        {
+          role: "user",
+          content: m.text,
+          ...(m.images ? { images: m.images } : {}),
+        },
+      ];
     const content = m.parts
       .map((p) => (p.kind === "text" ? p.text : ""))
       .join("")
       .trim();
     return content ? [{ role: "assistant", content }] : [];
   });
-  messages.push({ role: "user", content: [...context, text].join("\n\n") });
+  messages.push({
+    role: "user",
+    content: [...context, text || imagesOnly].join("\n\n"),
+    ...(images.length ? { images } : {}),
+  });
   const connectors =
     settings.provider === "claude-code" ? attachment.connectors : [];
   const system =

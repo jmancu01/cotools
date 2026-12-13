@@ -41,7 +41,9 @@ For HTML apps only, `pnpm build` works without installing the host. Configure an
 
 **Claude Code and Codex have full local access by default.** Their automation flags bypass CLI permission prompts and allow local tools, files and configured MCP servers. Use it only on trusted tasks and pages. A turn targets the tab selected at send time. See [Browser agent](docs/tansy-agent.md) for details.
 
-In a new chat, use **+ → Limit access to shared context** to generate HTML apps without giving the model local commands or direct browser control. API keys and Chrome's model always use restricted generation. Reopening a chat restores its account and access level. Restricted chats never reuse a full CLI session.
+Chats on a Claude Code or Codex account run the full agent. API keys and Chrome's model always use restricted generation: they build HTML apps without local commands or direct browser control. Reopening a chat restores its account and access level. Restricted chats never reuse a full CLI session.
+
+Attach images by pasting, dropping them on the panel, or with **+ → Add images**.
 
 Restricted generation uses Vercel AI SDK streaming. With page context enabled it can include the page's text, structure and selected elements. The outline excludes typed field values and URL query strings. Turn off the page chip to omit new page context. Claude connectors start off and require approval. Read-only calls may be allowed for the current chat.
 
@@ -51,7 +53,7 @@ Page apps can read matching websites. Review their scope and code. Tansy checks 
 
 ## Optional HTML folder sync
 
-In **Settings → Local tools folder**, choose **Connect folder** and run the displayed command from this repository. The one-time code pairs a loopback service for HTML files and logs. Chat and account discovery use Chrome Native Messaging independently.
+The folder setting is hidden by default. In the side panel's console run `localStorage.folder = 1`, then in **Settings** choose **Connect folder** and run the displayed command from this repository. The one-time code pairs a loopback service for HTML files and logs. Chat and account discovery use Chrome Native Messaging independently.
 
 Use `node bridge/tansy.mjs status` to inspect sync and `node bridge/tansy.mjs stop` to stop it. To use another folder, run `node bridge/tansy.mjs serve path/to/tools` before pairing.
 

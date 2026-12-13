@@ -1,4 +1,4 @@
-import type { Event, Provider } from "../../shared/protocol";
+import type { Event, Image, Provider } from "../../shared/protocol";
 import type { Picked } from "../../shared/inspection";
 import { siteKey, isSiteKey } from "../../shared/catalog";
 
@@ -14,7 +14,7 @@ export type Part =
   | { kind: "text"; text: string }
   | { kind: "tool"; name: string; detail?: string };
 export type Message =
-  | { role: "user"; text: string; picks?: Picked[] }
+  | { role: "user"; text: string; picks?: Picked[]; images?: Image[] }
   | {
       role: "assistant";
       parts: Part[];
@@ -43,6 +43,8 @@ export type State = Selection & {
   running?: string;
   status: "connecting" | "ready" | "offline";
   version?: string;
+  // The installed connector's version. An older one would drop images.
+  host?: number;
   error?: string;
 };
 export const initial: State = {
@@ -73,6 +75,7 @@ export type Action =
       id: string;
       prompt: string;
       picks?: Picked[];
+      images?: Image[];
       retry?: boolean;
     }
   | { type: "connecting" | "offline" };
@@ -89,6 +92,7 @@ export function normalize(chats: unknown): Chat[] {
         text?: string;
         parts?: Part[];
         picks?: unknown;
+        images?: unknown;
         toolId?: string;
         previewId?: string;
         failed?: string;
@@ -101,6 +105,9 @@ export function normalize(chats: unknown): Chat[] {
               text: m.text ?? "",
               ...(Array.isArray(m.picks) && m.picks.length
                 ? { picks: m.picks as Picked[] }
+                : {}),
+              ...(Array.isArray(m.images) && m.images.length
+                ? { images: m.images as Image[] }
                 : {}),
             }
           : {
@@ -217,6 +224,7 @@ export function reducer(state: State, action: Action): State {
       return {
         ...state,
         version: action.version,
+        host: action.host,
         status: action.signedIn ? "ready" : "offline",
         error: action.signedIn
           ? undefined
@@ -331,7 +339,7 @@ export function reducer(state: State, action: Action): State {
         appKeys: state.draftApp ? [state.draftApp] : [],
         ...selection(state),
         access: state.access,
-        title: action.prompt.slice(0, 120),
+        title: action.prompt.slice(0, 120) || "Image",
         updatedAt: Date.now(),
         messages: [],
       };
@@ -347,6 +355,7 @@ export function reducer(state: State, action: Action): State {
             role: "user",
             text: action.prompt,
             ...(action.picks?.length ? { picks: action.picks } : {}),
+            ...(action.images?.length ? { images: action.images } : {}),
           },
           { role: "assistant", parts: [] },
         ],

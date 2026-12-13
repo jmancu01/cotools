@@ -1,3 +1,5 @@
+import { HOST_VERSION } from "../../extension/host-version.js";
+import type { Image } from "../../shared/protocol";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { hostName, type Event, type Request } from "../../shared/protocol";
@@ -24,7 +26,7 @@ import { ChatView } from "./Chat";
 import { AppView, AppsView } from "./Apps";
 import { getSettings, saveSettings } from "../../extension/connect.js";
 import { decide } from "../../extension/ai.js";
-import { buildTool, grantKey, type Attachment, type Approval } from "./builder";
+import { buildTool, grantKey, type Attachment, type Approval, imagesOnly } from "./builder";
 import {
   SettingsView,
   applied,
@@ -387,6 +389,7 @@ function Root({
     s: State,
     text: string,
     picks: Picked[],
+    images: Image[],
     options: Attachment,
     retry: boolean,
   ) {
@@ -400,7 +403,7 @@ function Root({
     builder.current = controller;
     const allowed = grants.current.get(id) ?? new Set<string>();
     grants.current.set(id, allowed);
-    dispatch({ type: "start", id, prompt: text, picks, retry });
+    dispatch({ type: "start", id, prompt: text, picks, images, retry });
     try {
       if (s.api && s.api !== "builtin" && s.api !== settings.apiProvider)
         throw new Error("Set up this API provider again in Settings.");
@@ -417,6 +420,7 @@ function Root({
         chat,
         text,
         picks,
+        images,
         toolId: chat?.appKeys[0] ?? s.draftApp,
         settings: applied(settings, s),
         attachment: options,
@@ -438,9 +442,22 @@ function Root({
     }
   }
   const sending = useRef(false);
-  async function send(text: string, picks: Picked[] = [], retry = false) {
+  async function send(
+    text: string,
+    picks: Picked[] = [],
+    retry = false,
+    images: Image[] = [],
+  ) {
     const s = current.current;
     if (s.running || sending.current || s.status !== "ready") return false;
+    if (images.length && !s.api && !((s.host ?? 0) >= HOST_VERSION)) {
+      dispatch({
+        type: "notice",
+        message:
+          "Update the connector to send images: Settings, then Setup and permissions.",
+      });
+      return false;
+    }
     setPrefill("");
     if (s.access === "restricted") {
       if (builder.current) return false;
@@ -449,6 +466,7 @@ function Root({
         s,
         text,
         share ? picks : [],
+        images,
         { page: share, connectors },
         retry,
       );
@@ -457,7 +475,7 @@ function Root({
     if (!port.current) return false;
     sending.current = true;
     try {
-      return await start(s, text, picks);
+      return await start(s, text, picks, undefined, images);
     } finally {
       sending.current = false;
     }
@@ -467,6 +485,7 @@ function Root({
     text: string,
     picks: Picked[],
     selected?: ToolContext["removal"],
+    images: Image[] = [],
   ) {
     const chat = s.chats.find((c) => c.id === s.active);
     const scope = appsRef.current[chat?.appKeys[0] ?? s.draftApp ?? ""];
@@ -496,7 +515,8 @@ function Root({
         provider: s.provider,
         account: s.account,
         model: s.model,
-        prompt: contextBlock(tab, scope, picks) + text,
+        prompt: contextBlock(tab, scope, picks) + (text || imagesOnly),
+        ...(images.length ? { images } : {}),
         system: systemPrompt,
         sessionId: chat?.sessionId,
       });
@@ -511,6 +531,7 @@ function Root({
       id,
       prompt: text,
       picks,
+      images,
     });
     return true;
   }
@@ -635,11 +656,6 @@ function Root({
               attachment,
               setAttachment,
               page,
-              restrict: (limited) =>
-                dispatch({
-                  type: "open",
-                  access: limited ? "restricted" : "full",
-                }),
               settingsView: () => setView({ screen: "settings" }),
             }}
             windowId={windowId}

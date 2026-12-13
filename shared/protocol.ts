@@ -3,6 +3,11 @@ export const sessionPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export type Provider = "claude" | "codex";
 type Selection = { provider?: Provider; account?: string; model?: string };
 
+// A picture attached to a message, base64 without the data: prefix.
+export type Image = { data: string; mimeType: string };
+export const imageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+export const maxImages = 5;
+
 // Separate from "send": these calls never start the browser MCP agent.
 export type AssistantRequest =
   | { type: "accounts" }
@@ -14,7 +19,11 @@ export type AssistantRequest =
       account: string;
       model?: string;
       system: string;
-      messages: { role: "user" | "assistant"; content: string }[];
+      messages: {
+        role: "user" | "assistant";
+        content: string;
+        images?: Image[];
+      }[];
       connectors: string[];
     };
 export type AssistantEvent =
@@ -44,6 +53,7 @@ export type Request =
       prompt: string;
       system?: string;
       sessionId?: string;
+      images?: Image[];
     } & Selection)
   | { type: "cancel" }
   | ({ type: "toolResult"; id: string } & ToolReply);
@@ -84,6 +94,25 @@ function content(input: unknown): ToolContent[] {
       return { type: "image", data: part.data, mimeType: part.mimeType };
     throw new Error("Invalid tool result.");
   });
+}
+
+function images(input: unknown): { images?: Image[] } {
+  if (input === undefined) return {};
+  if (!Array.isArray(input) || input.length > maxImages)
+    throw new Error("Invalid images.");
+  const list = input.map((image) => {
+    if (
+      !object(image) ||
+      typeof image.mimeType !== "string" ||
+      !imageTypes.includes(image.mimeType) ||
+      typeof image.data !== "string" ||
+      image.data.length > 8_000_000 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)
+    )
+      throw new Error("Invalid images.");
+    return { data: image.data, mimeType: image.mimeType };
+  });
+  return list.length ? { images: list } : {};
 }
 
 export function parseRequest(input: unknown): Request {
@@ -144,14 +173,14 @@ export function parseRequest(input: unknown): Request {
     )
       throw new Error("Invalid completion.");
     const messages = input.messages.map(
-      (m): { role: "user" | "assistant"; content: string } => {
+      (m): { role: "user" | "assistant"; content: string; images?: Image[] } => {
         if (
           !object(m) ||
           (m.role !== "user" && m.role !== "assistant") ||
           typeof m.content !== "string"
         )
           throw new Error("Invalid message.");
-        return { role: m.role, content: m.content };
+        return { role: m.role, content: m.content, ...images(m.images) };
       },
     );
     return {
@@ -180,6 +209,7 @@ export function parseRequest(input: unknown): Request {
       prompt: input.prompt,
       system: input.system,
       sessionId: input.sessionId,
+      ...images(input.images),
     };
   }
   throw new Error("Invalid request.");

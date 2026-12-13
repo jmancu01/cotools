@@ -116,12 +116,13 @@ await check('extension loads, user scripts available', async () => expect((await
 
 console.log('Connecting');
 const clickIn = selector => panel.ev(`document.querySelector(${JSON.stringify(selector)}).click()`);
-const button = text => panel.ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}).click()`);
+const button = text => panel.ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.replace('★','').trim()===${JSON.stringify(text)}).click()`);
+// A row of the model menu: the composer's own button can carry the same name.
+const model = name => panel.ev(`[...document.querySelectorAll('#models li button')].find(b=>b.textContent.replace('★','').trim()===${JSON.stringify(name)}).click()`);
+// A restricted draft, the way setup opens one.
 const limitAccess = async () => {
-  await clickIn('.more');
-  await panel.until('!!document.querySelector("#more input[type=checkbox]")');
-  await clickIn('#more input[type=checkbox]');
-  await panel.ev("document.querySelector('#more').hidePopover()");
+  await panel.ev(`chrome.storage.session.set({ firstPrompt: 'restricted draft', firstMode: 'tool' })`);
+  await panel.until(`document.querySelector('#msg')?.value === 'restricted draft'`);
 };
 const type = async text => {
   await panel.until('document.querySelector("#msg") && !!document.querySelector(".ready")');
@@ -151,6 +152,7 @@ await check('the folder pairs independently and a wrong code does not pair',asyn
   await panel.ev(`chrome.storage.local.get("settings").then(({settings})=>chrome.storage.local.set({settings:{...settings,bridgePort:"${PORT}"}}))`);
   const r=await panel.ev(`fetch('http://127.0.0.1:${PORT}/pair',{method:'POST',body:JSON.stringify({code:'AAAA-AAAA'})}).then(r=>r.json())`);
   expect(!r.token,'got a token');
+  await panel.ev(`localStorage.setItem('folder', 'on')`);
   await clickIn('[title=Settings]');
   await panel.until('!!document.querySelector("#view .plain")');
   await panel.ev(`[...document.querySelectorAll('button')].find(b=>b.querySelector('b')?.textContent==='Connect folder').click()`);
@@ -199,11 +201,27 @@ if(!process.env.REAL){
   await check('profile models are selectable and survive a new chat',async()=>{
     await clickIn('.model');
     await panel.until(`document.querySelector('#models').textContent.includes('Fable 5.2')`);
-    await button('Opus 5.5');
+    await model('Opus 5.5');
     await panel.until(`chrome.storage.local.get('settings').then(({settings})=>settings.model==='claude-opus-5-5')`);
     await clickIn('[title="New chat"]');
     await limitAccess();
     await panel.until(`document.querySelector('.model span').textContent==='Opus 5.5'`);
+  });
+  await check('an image attaches with a preview and can be removed',async()=>{
+    await panel.ev(`(async()=>{
+      const canvas=new OffscreenCanvas(40,30); canvas.getContext('2d').fillRect(0,0,40,30);
+      const data=new DataTransfer();
+      data.items.add(new File([await canvas.convertToBlob({type:'image/png'})],'shot.png',{type:'image/png'}));
+      const input=document.querySelector('[data-attach]'); input.files=data.files;
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+    })()`);
+    await panel.until(`document.querySelector('.composer .thumb img')?.naturalWidth===40`);
+    await clickIn('.composer .thumb .view');
+    await panel.until(`!!document.querySelector('dialog.preview[open]')`);
+    await clickIn('dialog.preview button');
+    await panel.until(`!document.querySelector('dialog.preview')`);
+    await clickIn('.composer .thumb .drop');
+    await panel.until(`!document.querySelector('.composer .thumb')`);
   });
   await check('page sharing can be disabled and unshared content stays out of the next request',async()=>{
     await clickIn('[data-use-page]');
@@ -231,7 +249,9 @@ if(!process.env.REAL){
   await check('an API chat uses the builder, then selecting a CLI starts a separate chat',async()=>{
     await clickIn('[title=Settings]');
     await panel.until('!!document.querySelector("#view .plain")');
-    await panel.ev(`[...document.querySelectorAll('.item b')].find(b=>b.textContent==='OpenAI API').click()`);
+    await panel.ev(`[...document.querySelectorAll('.item b')].find(b=>b.textContent==='Add account or key').click()`);
+    await panel.until(`!!document.querySelector('.choices')`);
+    await panel.ev(`[...document.querySelectorAll('.choices button')].find(b=>b.querySelector('span:not(.ico):not(.i)').textContent==='OpenAI API').click()`);
     await panel.until('!!document.querySelector("#api")');
     await panel.ev(`(() => {
       const form=document.querySelector('#api');
@@ -247,7 +267,8 @@ if(!process.env.REAL){
     expect(await panel.ev(`document.querySelector('.say')?.textContent.includes('From the local API')`),'API response missing');
     expect(apiRequest?.model==='local-model'&&apiRequest.messages.length===2,'another conversation was shared');
     await clickIn('.model');
-    await button('Opus 5.5');
+    await button('Claude');
+    await model('Opus 5.5');
     await panel.until(`document.querySelector('.ready .model span')?.textContent==='Opus 5.5'`);
   });
   console.log('API keys');

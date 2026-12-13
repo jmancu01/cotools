@@ -78,7 +78,7 @@ await check('switching agents ignores stale status and handles a signed-out CLI'
       return {
         onMessage: { addListener(fn) { reply = fn; } }, onDisconnect: { addListener() {} }, disconnect() {},
         postMessage({ type, provider }) {
-          if (type === 'status') replies[provider] = signedIn => reply({ type, provider, signedIn, version: 'test', host: 2 });
+          if (type === 'status') replies[provider] = signedIn => reply({ type, provider, signedIn, version: 'test', host: 3 });
         }
       };
     };

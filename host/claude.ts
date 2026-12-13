@@ -1,4 +1,5 @@
 import { agentEnv } from "./assistant.mjs";
+import { claudeMessage } from "./images.mjs";
 import { probe } from "./process";
 import { run, type Emit, type McpServer, type Turn } from "./run";
 import type { Event } from "../shared/protocol";
@@ -49,10 +50,11 @@ export async function chat(
   if (turn.system) args.push("--append-system-prompt", turn.system);
   if (turn.model) args.push("--model", turn.model);
   if (turn.sessionId) args.push("--resume", turn.sessionId);
+  if (turn.images) args.push("--input-format", "stream-json");
   return run(
     binary,
     args,
-    turn.prompt,
+    turn.images ? claudeMessage(turn.prompt, turn.images) : turn.prompt,
     turn,
     emit,
     signal,

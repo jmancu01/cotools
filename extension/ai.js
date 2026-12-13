@@ -41,7 +41,12 @@ function viaApi(settings, system, messages, { signal, onDownload, onError }) {
     model = createOpenAICompatible({ name: 'openai', apiKey: settings.apiKey, baseURL: (settings.baseUrl || 'https://api.openai.com/v1').replace(/\/$/, '') })(name);
   } else if (provider === 'builtin') model = chromeModel({ onDownload });
   else throw new Error('Unknown provider ' + provider);
-  const result = streamText({ model, instructions: system, messages, abortSignal: signal, maxRetries: 1, onError() {}, ...options });
+  if (provider === 'builtin' && messages.some(m => m.images?.length))
+    throw new Error('Chrome’s built-in model can’t read images. Choose another model.');
+  const parts = messages.map(({ images, ...m }) => images?.length
+    ? { ...m, content: [...images.map(i => ({ type: 'file', mediaType: i.mimeType, data: i.data })), { type: 'text', text: m.content }] }
+    : m);
+  const result = streamText({ model, instructions: system, messages: parts, abortSignal: signal, maxRetries: 1, onError() {}, ...options });
   return toUIMessageStream({ stream: result.stream, sendReasoning: true, onError });
 }
 
