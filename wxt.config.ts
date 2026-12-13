@@ -37,6 +37,10 @@ const runtimeFiles = [
   ),
 ];
 
+const icons = Object.fromEntries(
+  [16, 32, 48, 128].map((size) => [size, `icons/${size}.png`]),
+);
+
 export default defineConfig({
   // The extension to load in Chrome: build/chrome. The connector bundles sit next to it in build/host.
   outDir: "build",
@@ -63,7 +67,7 @@ export default defineConfig({
   manifest: {
     name: "Tansy",
     description:
-      "Inspect and change websites with Claude Code or Codex. Save apps and build tools for pages, the side panel and the background.",
+      "Change any website and build your own tools by chatting with Claude or Codex.",
     key: readFileSync("extension-key.txt", "utf8").trim(),
     minimum_chrome_version: "138",
     permissions: [
@@ -101,23 +105,22 @@ export default defineConfig({
       "system.display",
     ],
     host_permissions: ["<all_urls>"],
-    action: { default_title: "Open Tansy" },
-    icons: {
-      16: "icons/16.png",
-      32: "icons/32.png",
-      48: "icons/48.png",
-      128: "icons/128.png",
+    action: { default_title: "Open Tansy", default_icon: icons },
+    icons,
+    omnibox: { keyword: "tansy" },
+    commands: {
+      // No suggested key: Chrome allows four, and tools use them.
+      _execute_action: { description: "Open Tansy" },
+      ...Object.fromEntries(
+        [1, 2, 3, 4].map((i) => [
+          "tool-" + i,
+          {
+            suggested_key: { default: "Alt+Shift+" + i },
+            description: "Run tool shortcut " + i,
+          },
+        ]),
+      ),
     },
-    omnibox: { keyword: "ts" },
-    commands: Object.fromEntries(
-      [1, 2, 3, 4].map((i) => [
-        "tool-" + i,
-        {
-          suggested_key: { default: "Alt+Shift+" + i },
-          description: "Tool shortcut " + i,
-        },
-      ]),
-    ),
     sandbox: { pages: ["sandbox.html"] },
     content_security_policy: {
       sandbox:

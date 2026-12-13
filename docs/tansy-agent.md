@@ -76,4 +76,4 @@ To check the installed CLIs against loopback API fixtures with isolated configur
 TANSY_TEST_CLI="$(command -v claude)" TANSY_TEST_CODEX="$(command -v codex)" pnpm test
 ```
 
-Run `pnpm build` to rebuild without installing the bridge. Run `node scripts/icons.mjs` to regenerate the PNG icons after editing the SVG.
+Run `pnpm build` to rebuild without installing the bridge. Run `pnpm icons` to regenerate the PNG icons after editing `extension/assets/tansy-mark.svg`.
