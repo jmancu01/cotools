@@ -2,6 +2,12 @@
 
 Cotools gives the agent tools to learn how a page behaves from evidence, not guesses, and to check that a rebuilt version behaves the same. The method adapts the single-action investigation in [REA's browser guide](https://rea.tools/guides/browser/) and the evidence checks in its [environment guide](https://rea.tools/guides/rl-environments/). Everything runs in your browser through the side panel. No debugging port or extra installation is needed.
 
+## Which tab the agent uses
+
+Each message targets the tab active in the panel’s window when you send it. You can switch tabs while the agent works. Navigation and reloads keep the same target. If you close it, page tools stop working until you send a new message. Saved apps still apply to all URLs that match their rules.
+
+The agent checks structure, styles and behavior first. Screenshots are optional and require the target tab to be active. If you switch away during a capture, the panel discards the image. Background tabs can update more slowly, so an observation that times out may need another check.
+
 ## Ask
 
 Describe what you want to understand, for example “How does the Details panel on this product card work? Explain how to rebuild it and give an acceptance test.” To be precise, click **Select** and point at the control or the area first. The agent then works on its own:
@@ -38,6 +44,6 @@ A match covers state, visibility and added or removed elements. Check content, k
 ## Limits
 
 - `observe` samples visibility and styles for the first 600 elements of the watched container. Watch the smallest container that holds both the control and what changes.
-- A click that loads a new document ends the observation. The agent continues on the new page with `screenshot` or `inspect`.
+- A click that loads a new document ends the observation. The agent continues on the new page with `list_controls` or `inspect`.
 - The tools work in the top document. Selectors do not cross into frames or shadow roots.
 - Clicks from `observe` are synthetic. Most sites accept them, but some ignore events that are not trusted. Sites may run any handler on a click, so use test data.

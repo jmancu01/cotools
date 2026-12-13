@@ -85,7 +85,7 @@ createInterface({ input: process.stdin, crlfDelay: Infinity }).on(
           capabilities: { tools: {} },
           serverInfo: { name: "cotools", version: "0.2.0" },
           instructions:
-            "Control the user's active Chrome tab: see it with screenshot, find controls with list_controls, read elements with inspect, act and see exactly what changed with observe, change anything with run_js, and persist changes as apps with save_app.",
+            "Work in the Chrome tab selected when the user sent this message. Start with list_controls and inspect. Verify changes with inspect and observe. Use screenshot only for visual details while the target tab is active. Use run_js for temporary changes and save_app for persistent changes.",
         });
       case "tools/list":
         return reply({ tools: browserTools });

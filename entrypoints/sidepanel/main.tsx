@@ -38,6 +38,8 @@ function Root({ saved, windowId }: { saved: State; windowId: number }) {
     null,
   );
   const current = useRef(state);
+  // The native port handles one request at a time, including resumed chats.
+  const targetTabId = useRef<number | undefined>(undefined);
   current.current = state;
   const appsRef = useRef(apps);
   appsRef.current = apps;
@@ -46,6 +48,7 @@ function Root({ saved, windowId }: { saved: State; windowId: number }) {
     port.current?.postMessage(request);
   }
   function connect() {
+    targetTabId.current = undefined;
     port.current?.disconnect();
     dispatch({ type: "connecting" });
     try {
@@ -53,9 +56,17 @@ function Root({ saved, windowId }: { saved: State; windowId: number }) {
       port.current = p;
       p.onMessage.addListener(async (event: Event) => {
         if (port.current !== p) return;
-        if (event.type !== "tool") return dispatch(event);
+        if (event.type !== "tool") {
+          if (
+            event.type === "done" ||
+            event.type === "cancelled" ||
+            event.type === "error"
+          )
+            targetTabId.current = undefined;
+          return dispatch(event);
+        }
         const reply = await runTool(event.name, event.input, {
-          windowId,
+          tabId: targetTabId.current,
           onSaved: (app) => {
             const running = current.current.running;
             if (running) dispatch({ type: "link", id: running, appId: app.id });
@@ -71,6 +82,7 @@ function Root({ saved, windowId }: { saved: State; windowId: number }) {
       p.onDisconnect.addListener(() => {
         void browser.runtime.lastError;
         if (port.current === p) {
+          targetTabId.current = undefined;
           port.current = null;
           dispatch({ type: "offline" });
         }
@@ -151,6 +163,8 @@ function Root({ saved, windowId }: { saved: State; windowId: number }) {
     const [tab] = await browser.tabs
       .query({ active: true, windowId })
       .catch(() => []);
+    if (!port.current) return false;
+    targetTabId.current = tab?.id;
     try {
       post({
         type: "send",
@@ -160,6 +174,7 @@ function Root({ saved, windowId }: { saved: State; windowId: number }) {
         sessionId: chat?.sessionId,
       });
     } catch {
+      targetTabId.current = undefined;
       dispatch({ type: "offline" });
       return false;
     }

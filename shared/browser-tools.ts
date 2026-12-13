@@ -1,16 +1,16 @@
 // Tools the agent uses to see and change the user's browser. The MCP server
-// advertises them and the side panel executes them in the active tab.
+// advertises them and the side panel executes them in the tab selected at send time.
 export const browserTools = [
   {
     name: "screenshot",
     description:
-      "Capture the visible part of the user's active browser tab as an image. Use it to see the page before acting and to verify every change you make.",
+      "Optional visual check of the target tab, available only while it is active. Prefer list_controls, inspect and observe. If capture is unavailable, continue without it.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "run_js",
     description:
-      "Run JavaScript in the active tab's top frame and return the result as text. The code is the body of an async function: use `return` (or pass a single expression) to send back a value; DOM elements are returned as HTML. Use it to inspect the DOM, click, type, scroll or change the page. Changes made this way are temporary and disappear when the page reloads.",
+      "Run JavaScript in the target tab's top frame and return the result as text. The code is the body of an async function: use `return` (or pass a single expression) to send back a value; DOM elements are returned as HTML. Use it to inspect the DOM, click, type, scroll or change the page. Changes made this way are temporary and disappear when the page reloads.",
     inputSchema: {
       type: "object",
       properties: {
@@ -28,7 +28,7 @@ export const browserTools = [
   {
     name: "navigate",
     description:
-      "Open a URL in the active tab, or go back, forward or reload. Waits until the page has loaded.",
+      "Open a URL in the target tab, or go back, forward or reload. Waits until the page has loaded.",
     inputSchema: {
       type: "object",
       properties: {
@@ -40,7 +40,7 @@ export const browserTools = [
   {
     name: "list_controls",
     description:
-      "List the visible interactive controls in the active tab (buttons, links, tabs, disclosures, inputs, menus) in document order, each with its label, state, what it opens or links to, and a selector you can pass to inspect, observe or run_js. Faster and more precise than reading the DOM to find what to click.",
+      "List the visible interactive controls in the target tab (buttons, links, tabs, disclosures, inputs, menus) in document order, each with its label, state, what it opens or links to, and a selector you can pass to inspect, observe or run_js. Faster and more precise than reading the DOM to find what to click.",
     inputSchema: {
       type: "object",
       properties: {
@@ -75,7 +75,7 @@ export const browserTools = [
   {
     name: "observe",
     description:
-      "Perform one action in the active tab and report exactly what it changed, after the page settles: elements that became visible or hidden, attribute and ARIA state changes, elements added or removed, text changes, fetch and XHR request counts, and URL changes. Pass click or js for the action; pass neither to watch the page (for example while the user interacts). Watch the smallest container that holds both the control and what changes. Use it to learn how a site behaves and to verify your own changes. Each result has an id; pass it as compare_to on a later observation to check that another implementation behaves the same.",
+      "Perform one action in the target tab and report exactly what it changed, after the page settles: elements that became visible or hidden, attribute and ARIA state changes, elements added or removed, text changes, fetch and XHR request counts, and URL changes. Pass click or js for the action; pass neither to watch the page (for example while the user interacts). Watch the smallest container that holds both the control and what changes. Use it to learn how a site behaves and to verify your own changes. Each result has an id; pass it as compare_to on a later observation to check that another implementation behaves the same.",
     inputSchema: {
       type: "object",
       properties: {
@@ -120,7 +120,7 @@ export const browserTools = [
   {
     name: "save_app",
     description:
-      "Create an app, or update one by passing its id (only the fields you pass change). Saved apps persist: Chrome runs them on every matching page load until they are disabled or deleted. CSS is injected at document_start; JavaScript runs at runAt inside an async function. Pages are often single-page apps, so make JavaScript idempotent and observe the DOM for content that appears later. When the active tab matches, it reloads so you can verify the saved app with a screenshot.",
+      "Create an app, or update one by passing its id (only the fields you pass change). Saved apps persist: Chrome runs them on every matching page load until they are disabled or deleted. CSS is injected at document_start; JavaScript runs at runAt inside an async function. Pages are often single-page apps, so make JavaScript idempotent and observe the DOM for content that appears later. When the target tab matches, it reloads so you can verify the saved app with inspect or observe.",
     inputSchema: {
       type: "object",
       properties: {
@@ -148,7 +148,7 @@ export const browserTools = [
         reload: {
           type: "boolean",
           description:
-            "Reload the active tab when it matches. Defaults to true.",
+            "Reload the target tab when it matches. Defaults to true.",
         },
       },
     },

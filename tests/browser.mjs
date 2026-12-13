@@ -190,6 +190,11 @@ try {
   await site.goto(siteUrl + "flow");
   await panel.getByTitle("New chat").click();
   await send("Inspect details");
+  await site.waitForFunction(() => document.body.dataset.waiting === "true");
+  const other = await context.newPage();
+  await other.goto(siteUrl);
+  await other.bringToFront();
+  await site.evaluate(() => document.dispatchEvent(new Event("continue-test")));
   try {
     await panel
       .getByText(/^Inspected o\d+: the replica matches\.$/)
@@ -200,8 +205,19 @@ try {
   }
   await panel.getByText("Listed controls").first().waitFor();
   await panel.getByText("Observed what changed").first().waitFor();
+  await done();
+  assert.equal(
+    await site.locator("#open").getAttribute("aria-expanded"),
+    "true",
+  );
+  assert.equal(await other.title(), "Videos");
+  await send("Read the new tab");
+  await panel.getByText("New target is Videos").waitFor();
+  await done();
+  await other.close();
+  await site.bringToFront();
   console.log(
-    "The agent listed controls, observed a flow and verified a replica against it.",
+    "The agent inspected the original tab in the background, skipped capture and retargeted on the next message.",
   );
 
   // Pick an element. The selecting click must not reach the page.

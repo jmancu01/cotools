@@ -57,7 +57,7 @@ if (args[0] === "--version") {
   } else if (prompt === "Hide shorts") {
     const system = args[args.indexOf("--append-system-prompt") + 1];
     assert(system.includes("save_app"));
-    assert(context.includes("Active tab: http://127.0.0.1"));
+    assert(context.includes("Target tab at send time: http://127.0.0.1"));
     const shot = await use("screenshot");
     assert(!shot.isError, textOf(shot));
     assert(
@@ -97,6 +97,23 @@ if (args[0] === "--version") {
     });
     reply = "Saved No Shorts. Verified: " + textOf(check);
   } else if (prompt === "Inspect details") {
+    // Hold the first call until the browser test activates another tab.
+    const first = await use("run_js", {
+      code: `new Promise(resolve => {
+        document.addEventListener("continue-test", () => resolve(document.title), {once:true});
+        document.body.dataset.waiting = "true";
+      })`,
+    });
+    assert.equal(textOf(first), "Flow");
+    const shot = await use("screenshot");
+    assert(shot.isError && !shot.content.some((p) => p.type === "image"));
+    assert.match(textOf(shot), /Screenshot unavailable.*inspect/);
+    const reloaded = await use("navigate", { action: "reload" });
+    assert.match(textOf(reloaded), /"Flow"/);
+    assert.equal(
+      textOf(await use("run_js", { code: "document.title" })),
+      "Flow",
+    );
     const controls = textOf(await use("list_controls", { query: "Details" }));
     assert.match(
       controls,
@@ -163,6 +180,11 @@ if (args[0] === "--version") {
     );
     assert.match(watched, /No change was observed/, watched);
     reply = `Inspected ${id}: the replica matches.`;
+  } else if (prompt === "Read the new tab") {
+    assert(resume);
+    reply =
+      "New target is " +
+      textOf(await use("run_js", { code: "document.title" }));
   } else if (prompt === "What is this?") {
     assert.match(context, /The user selected these elements with the picker/);
     const selector = context.match(/selector `([^`]+)`/)?.[1];

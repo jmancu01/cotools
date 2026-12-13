@@ -23,7 +23,10 @@ import {
 } from "../../shared/apps";
 
 type Tab = Browser.tabs.Tab;
-export type ToolContext = { windowId: number; onSaved: (app: App) => void };
+export type ToolContext = {
+  tabId: number | undefined;
+  onSaved: (app: App) => void;
+};
 
 const maxText = 100_000;
 const text = (value: string): ToolContent => ({
@@ -43,16 +46,51 @@ async function activeTab(windowId: number): Promise<Tab> {
   return tab;
 }
 
+async function targetTab(tabId: number | undefined): Promise<Tab> {
+  if (tabId === undefined)
+    throw new Error(
+      "No tab was selected for this request. Send a new message from the intended tab.",
+    );
+  const tab = await browser.tabs.get(tabId).catch(() => undefined);
+  if (!tab)
+    throw new Error(
+      "The target tab is no longer available. Send a new message from the intended tab.",
+    );
+  return tab;
+}
+
 function requireUserScripts() {
   if (!userScriptsAvailable()) throw new Error(userScriptsHelp);
   return configureWorlds();
 }
 
-async function screenshot(windowId: number): Promise<ToolContent[]> {
-  const tab = await activeTab(windowId);
-  const url = await browser.tabs.captureVisibleTab(windowId, {
-    format: "png",
-  });
+// Chrome captures a window's active tab, not a tab ID. Discard the result
+// even if the user switches away and back while the capture is in flight.
+async function captureTarget(tab: Tab) {
+  const unavailable =
+    "Screenshot unavailable because the target tab is not active or changed during capture. Continue with list_controls, inspect or observe. Do not switch tabs.";
+  if (!tab.active) throw new Error(unavailable);
+  let switched = false;
+  const activated = (info: { windowId: number; tabId: number }) => {
+    if (info.windowId === tab.windowId && info.tabId !== tab.id)
+      switched = true;
+  };
+  browser.tabs.onActivated.addListener(activated);
+  try {
+    const url = await browser.tabs.captureVisibleTab(tab.windowId, {
+      format: "png",
+    });
+    const current = await targetTab(tab.id);
+    if (switched || !current.active || current.windowId !== tab.windowId)
+      throw new Error(unavailable);
+    return url;
+  } finally {
+    browser.tabs.onActivated.removeListener(activated);
+  }
+}
+
+async function screenshot(tab: Tab): Promise<ToolContent[]> {
+  const url = await captureTarget(tab);
   const bitmap = await createImageBitmap(await (await fetch(url)).blob());
   // Scale to CSS pixels so image coordinates match the page's coordinates.
   const scale = Math.min(
@@ -77,7 +115,7 @@ async function screenshot(windowId: number): Promise<ToolContent[]> {
   return [
     { type: "image", data, mimeType: "image/jpeg" },
     text(
-      `Active tab: ${tab.url} — ${JSON.stringify(tab.title ?? "")}. Image ${width}×${height} px; viewport ${tab.width}×${tab.height} CSS px.`,
+      `Target tab: ${tab.url} — ${JSON.stringify(tab.title ?? "")}. Image ${width}×${height} px; viewport ${tab.width}×${tab.height} CSS px.`,
     ),
   ];
 }
@@ -159,9 +197,8 @@ async function execute<T>(
   return result.result;
 }
 
-async function runJs(windowId: number, input: Record<string, unknown>) {
+async function runJs(tab: Tab, input: Record<string, unknown>) {
   if (typeof input.code !== "string") throw new Error("Pass code.");
-  const tab = await activeTab(windowId);
   const main = input.world === "MAIN";
   const result = await execute<{ ok: boolean; value: string }>(
     tab,
@@ -201,11 +238,10 @@ function waitForLoad(tabId: number, start: () => Promise<unknown>) {
 
 async function describeTab(tabId: number) {
   const tab = await browser.tabs.get(tabId);
-  return `Active tab: ${tab.url} — ${JSON.stringify(tab.title ?? "")} (${tab.status === "complete" ? "loaded" : "still loading"}).`;
+  return `Target tab: ${tab.url} — ${JSON.stringify(tab.title ?? "")} (${tab.status === "complete" ? "loaded" : "still loading"}).`;
 }
 
-async function navigate(windowId: number, input: Record<string, unknown>) {
-  const tab = await activeTab(windowId);
+async function navigate(tab: Tab, input: Record<string, unknown>) {
   const tabId = tab.id!;
   if (typeof input.url === "string" && input.url.trim()) {
     let url = input.url.trim();
@@ -265,8 +301,7 @@ const number = (input: Record<string, unknown>, key: string) =>
 // Observations stay in memory while the panel is open, for compare_to.
 const observations = new Map<string, string[]>();
 
-async function observeTool(windowId: number, input: Record<string, unknown>) {
-  const tab = await activeTab(windowId);
+async function observeTool(tab: Tab, input: Record<string, unknown>) {
   const compareTo = optional(input, "compare_to");
   const reference = compareTo ? observations.get(compareTo) : undefined;
   if (compareTo && !reference)
@@ -288,7 +323,7 @@ async function observeTool(windowId: number, input: Record<string, unknown>) {
     const now = await browser.tabs.get(tab.id!).catch(() => undefined);
     if (now && now.url !== tab.url)
       throw new Error(
-        `The action loaded a new page (${now.url}), so its changes cannot be compared. Take a screenshot or inspect the new page.`,
+        `The action loaded a new page (${now.url}), so its changes cannot be compared. Inspect the new page with list_controls or inspect.`,
       );
     throw error;
   }
@@ -409,9 +444,12 @@ function appChange(input: Record<string, unknown>): AppChange {
   return change;
 }
 
-async function save(context: ToolContext, input: Record<string, unknown>) {
+async function save(
+  tab: Tab,
+  context: ToolContext,
+  input: Record<string, unknown>,
+) {
   const change = appChange(input);
-  const tab = await activeTab(context.windowId);
   // Report syntax errors before Chrome registers a script that cannot run.
   if (change.js?.trim() && /^https?:/.test(tab.url ?? "")) {
     await requireUserScripts();
@@ -438,7 +476,7 @@ async function save(context: ToolContext, input: Record<string, unknown>) {
     // document_idle can run shortly after the load event.
     await new Promise((resolve) => setTimeout(resolve, 700));
     lines.push(
-      "Reloaded the active tab with the saved app. " +
+      "Reloaded the target tab with the saved app. " +
         (await describeTab(tab.id!)),
     );
     if (app.js.trim()) {
@@ -453,12 +491,14 @@ async function save(context: ToolContext, input: Record<string, unknown>) {
           : "No startup error was recorded for the app's JavaScript.",
       );
     }
-    lines.push("Take a screenshot to verify the result.");
+    lines.push(
+      "Verify the result with inspect or observe. A screenshot is optional for visual details.",
+    );
   } else if (app.enabled)
     lines.push(
       matchesUrl(app.matches, tab.url)
-        ? "The active tab was not reloaded."
-        : "The active tab (" +
+        ? "The target tab was not reloaded."
+        : "The target tab (" +
             tab.url +
             ") does not match, so nothing changed here.",
     );
@@ -471,15 +511,25 @@ export async function runTool(
   context: ToolContext,
 ): Promise<ToolReply> {
   try {
+    if (name === "list_apps")
+      return { content: [text(JSON.stringify(await listApps(), null, 2))] };
+    if (name === "delete_app") {
+      if (typeof input.id !== "string") throw new Error("Pass id.");
+      const app = await deleteApp(input.id);
+      return {
+        content: [text("Deleted app " + JSON.stringify(app.name) + ".")],
+      };
+    }
+
+    const tab = await targetTab(context.tabId);
     switch (name) {
       case "screenshot":
-        return { content: await screenshot(context.windowId) };
+        return { content: await screenshot(tab) };
       case "run_js":
-        return { content: await runJs(context.windowId, input) };
+        return { content: await runJs(tab, input) };
       case "navigate":
-        return { content: await navigate(context.windowId, input) };
+        return { content: await navigate(tab, input) };
       case "list_controls": {
-        const tab = await activeTab(context.windowId);
         const list = await inspector<ControlList>(tab, "controls", {
           within: optional(input, "within"),
           query: optional(input, "query"),
@@ -490,7 +540,6 @@ export async function runTool(
       case "inspect": {
         const selector = optional(input, "selector");
         if (!selector) throw new Error("Pass selector.");
-        const tab = await activeTab(context.windowId);
         const result = await inspector<InspectResult>(tab, "inspect", {
           selector,
           limit: number(input, "limit"),
@@ -498,20 +547,9 @@ export async function runTool(
         return { content: [text(formatInspect(result))] };
       }
       case "observe":
-        return { content: await observeTool(context.windowId, input) };
-      case "list_apps":
-        return {
-          content: [text(JSON.stringify(await listApps(), null, 2))],
-        };
+        return { content: await observeTool(tab, input) };
       case "save_app":
-        return { content: await save(context, input) };
-      case "delete_app": {
-        if (typeof input.id !== "string") throw new Error("Pass id.");
-        const app = await deleteApp(input.id);
-        return {
-          content: [text("Deleted app " + JSON.stringify(app.name) + ".")],
-        };
-      }
+        return { content: await save(tab, context, input) };
       default:
         throw new Error("Unknown tool " + name);
     }
