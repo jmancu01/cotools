@@ -216,10 +216,6 @@ function Root({
 
   function choose(choice: Selection, next: Settings = settings) {
     if (current.current.running) return;
-    if (choice.api === "builtin" && sources.nano !== "available") {
-      void browser.tabs.create({ url: "welcome.html#nano" });
-      return;
-    }
     const updated = applied(next, choice);
     if (choice.api && !current.current.api)
       updated.lastNative = selection(current.current);
@@ -259,7 +255,6 @@ function Root({
           undefined,
           firstMode === "tool" ? "restricted" : "full",
         );
-        if (prefs.provider === "builtin") setAttachment(false);
         setPrefill(firstPrompt);
       } else return;
       await browser.storage.session.remove([
@@ -412,7 +407,7 @@ function Root({
     grants.current.set(id, allowed);
     dispatch({ type: "start", id, prompt: text, picks, images, retry });
     try {
-      if (s.api && s.api !== "builtin" && s.api !== settings.apiProvider)
+      if (s.api && s.api !== settings.apiProvider)
         throw new Error("Set up this API provider again in Settings.");
       const active = options.page ? await currentPage(windowId) : null;
       if (

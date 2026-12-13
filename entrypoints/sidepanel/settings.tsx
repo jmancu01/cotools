@@ -3,7 +3,6 @@ import {
   listAccounts,
   signIn,
   signOut,
-  builtinStatus,
   listConnectors,
 } from "../../extension/ai.js";
 import {
@@ -50,11 +49,7 @@ export type Account = {
   models: { id: string; name: string; main?: boolean }[];
 };
 export function fromSettings(s: Settings): Selection {
-  if (
-    s.provider === "builtin" ||
-    s.provider === "anthropic" ||
-    s.provider === "openai"
-  )
+  if (s.provider === "anthropic" || s.provider === "openai")
     return {
       provider: s.provider === "anthropic" ? "claude" : "codex",
       api: s.provider,
@@ -77,7 +72,6 @@ const API_KEYS: boolean = false;
 export const apiNames = {
   anthropic: "Anthropic API",
   openai: "OpenAI API",
-  builtin: "Gemini Nano",
 };
 // An OpenAI-compatible key pointed at OpenRouter is called what it is.
 export function apiName(api: NonNullable<Selection["api"]>, s?: Settings) {
@@ -111,7 +105,6 @@ function newest(models: Account["models"], chosen?: string) {
 
 export function useAccounts() {
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [nano, setNano] = useState("unavailable");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -120,7 +113,6 @@ export function useAccounts() {
     if (current.current) return current.current;
     setLoading(true);
     setError("");
-    void builtinStatus().then(setNano);
     current.current = listAccounts({ native: true })
       .then((list: Account[]) => {
         setAccounts(list);
@@ -136,8 +128,6 @@ export function useAccounts() {
   }
   return {
     accounts,
-    builtin: nano !== "unavailable",
-    nano,
     error,
     loading,
     loaded,
@@ -163,12 +153,10 @@ export function ModelMenu({
     document.getElementById("models")?.hidePopover();
     choose(s);
   };
-  // Only what can answer: signed-in accounts, a saved API key and Chrome's own model.
+  // Only what can answer: signed-in accounts, and a saved API key.
   const signedIn = sources.accounts.filter((a) => a.signedIn);
-  const apis = (["anthropic", "openai", "builtin"] as const).filter((p) =>
-    p === "builtin"
-      ? sources.builtin || value.api === p
-      : !!settings.apiKey && settings.apiProvider === p,
+  const apis = (["anthropic", "openai"] as const).filter(
+    (p) => !!settings.apiKey && settings.apiProvider === p,
   );
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
@@ -309,13 +297,11 @@ export function ModelMenu({
                   className="mark"
                   aria-hidden="true"
                   dangerouslySetInnerHTML={{
-                    __html:
-                      api === "builtin" ? I.chip : api === "anthropic" ? claudeMark(14) : gptMark(14),
+                    __html: api === "anthropic" ? claudeMark(14) : gptMark(14),
                   }}
                 />
                 <span>
-                  {(api !== "builtin" && settings.apiModel) ||
-                    apiName(api, settings)}
+                  {settings.apiModel || apiName(api, settings)}
                 </span>
                 {value.api === api && <Icon html={I.check} />}
               </button>
@@ -417,8 +403,6 @@ function mark(kind: Provider | NonNullable<Selection["api"]>) {
   const html =
     kind === "claude" || kind === "anthropic"
       ? claudeMark(18)
-      : kind === "builtin"
-        ? I.chip
         : gptMark(18);
   return (
     <span className="ico">
@@ -556,15 +540,6 @@ export function SettingsView({
                 {selected.api === keyed && <Icon html={I.check} />}
               </button>
             )}
-            {selected.api === "builtin" && (
-              <button type="button" className="item" aria-pressed>
-                {mark("builtin")}
-                <span className="t">
-                  <b>{apiNames.builtin}</b>
-                </span>
-                <Icon html={I.check} />
-              </button>
-            )}
             {sources.loading && !sources.accounts.length && (
               <p className="item">Checking accounts…</p>
             )}
@@ -621,31 +596,19 @@ export function SettingsView({
                     </button>
                   );
                 })}
-                {(["anthropic", "openai", "builtin"] as const)
-                  .filter((p) => p !== "builtin" || sources.builtin)
-                  .map((p) => (
-                    <button
-                      type="button"
-                      key={p}
-                      disabled={p !== "builtin" && !API_KEYS}
-                      aria-expanded={p === "builtin" || !API_KEYS ? undefined : api === p}
-                      onClick={() => {
-                        if (p !== "builtin")
-                          return setApi(api === p ? undefined : p);
-                        choose({ provider: "codex", api: p }, settings);
-                        setAdding(false);
-                      }}
-                    >
-                      {mark(p)}
-                      <span>{apiNames[p]}</span>
-                      {p !== "builtin" && !API_KEYS && <small>Soon</small>}
-                      {p === "builtin" && (
-                        <small>
-                          {sources.nano === "available" ? "Free" : "Free download"}
-                        </small>
-                      )}
-                    </button>
-                  ))}
+                {(["anthropic", "openai"] as const).map((p) => (
+                  <button
+                    type="button"
+                    key={p}
+                    disabled={!API_KEYS}
+                    aria-expanded={API_KEYS ? api === p : undefined}
+                    onClick={() => setApi(api === p ? undefined : p)}
+                  >
+                    {mark(p)}
+                    <span>{apiNames[p]}</span>
+                    {!API_KEYS && <small>Soon</small>}
+                  </button>
+                ))}
               </div>
             )}
             {adding && api && (

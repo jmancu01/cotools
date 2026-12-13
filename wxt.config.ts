@@ -27,7 +27,6 @@ const runtimeFiles = [
   "brand.js",
   "host-version.js",
   "installer.js",
-  "builtin.js",
   "chat.js",
   "vendor/ai-sdk.js",
   ...["assets", "templates", "ui"].flatMap((dir) =>

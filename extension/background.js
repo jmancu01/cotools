@@ -1,6 +1,6 @@
 import { CAPABILITIES, EVENTS } from './capabilities.js';
 import { parseTool } from './parse.js';
-import { complete } from './ai.js';
+import { complete, getSettings } from './ai.js';
 import { nextHtmlApp, readHtmlApps, writeHtmlApps } from '../shared/catalog.ts';
 
 let local, session;
@@ -461,15 +461,11 @@ async function authenticatedCall(token, method, params = {}) {
     }
     case 'ai': {
       need('ai');
-      const { settings = {}, provider } = await local.get(['settings', 'provider']);
+      const { provider } = await local.get('provider');
+      const settings = await getSettings();
       if (!settings.provider && provider) settings.provider = provider === 'claude' ? 'claude-code' : provider;
       const messages = [{ role: 'user', content: String(params.prompt) }];
       const system = params.system || 'Answer concisely.';
-      if (settings.provider === 'builtin') {
-        const r = await offscreen({ op: 'ai', settings, system, messages });
-        if (r.error) throw new Error(r.error);
-        return r.text;
-      }
       return complete(settings, system, messages);
     }
     case 'page.run': {

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test, type TestContext } from "node:test";
-import { complete } from "../extension/ai.js";
+import { complete, getSettings } from "../extension/ai.js";
+import { normalize } from "../entrypoints/sidepanel/state";
 
 const messages = [{ role: "user", content: "Make a button" }];
 const system = "Write a tool";
@@ -49,48 +50,6 @@ test("The builder streams compatible API text and rejects a truncated, filtered 
   await assert.rejects(run(), /finish/i);
 });
 
-test(
-  "The Chrome model receives the history, releases its session and stops a pending read",
-  { timeout: 5000 },
-  async (t) => {
-    let pending = false,
-      destroyed = 0;
-    const abort = new AbortController();
-    stub(t, "LanguageModel", {
-      availability: async () => "available",
-      async create({ initialPrompts }: { initialPrompts: unknown[] }) {
-        assert.deepEqual(initialPrompts, [{ role: "system", content: system }]);
-        return {
-          destroy() {
-            destroyed++;
-          },
-          promptStreaming(input: string) {
-            assert.equal(input, "Make a button");
-            return new ReadableStream({
-              start(controller) {
-                controller.enqueue("Ready");
-                if (!pending) controller.close();
-              },
-            });
-          },
-        };
-      },
-    });
-    const settings = { provider: "builtin" };
-    assert.equal(await complete(settings, system, messages), "Ready");
-    assert.equal(destroyed, 1);
-    pending = true;
-    await assert.rejects(
-      complete(settings, system, messages, {
-        signal: abort.signal,
-        onEvent: () => abort.abort(),
-      }),
-      { name: "AbortError" },
-    );
-    assert.equal(destroyed, 2);
-  },
-);
-
 test("Restricted native streams reject old hosts and never return partial HTML after a disconnect", async (t) => {
   let old = true;
   stub(t, "chrome", {
@@ -128,4 +87,29 @@ test("Restricted native streams reject old hosts and never return partial HTML a
   });
   old = false;
   await assert.rejects(run(), { offline: true });
+});
+
+test("A saved Chrome built-in model falls back to the agent used before it", async (t) => {
+  let settings: object = {
+    provider: "builtin",
+    lastNative: { provider: "codex", account: "codex", model: "m" },
+  };
+  stub(t, "chrome", {
+    storage: { local: { get: async () => ({ settings }) } },
+  });
+  assert.deepEqual(await getSettings(), {
+    ...settings,
+    provider: "codex",
+    account: "codex",
+    model: "m",
+  });
+  settings = { provider: "builtin" };
+  assert.equal((await getSettings()).provider, undefined);
+  const chat = normalize([
+    { id: "a", api: "builtin", provider: "codex", messages: [{ role: "user", text: "Hi" }] },
+  ])[0]!;
+  assert.deepEqual(
+    [chat.api, chat.provider, chat.access],
+    [undefined, "claude", "restricted"],
+  );
 });

@@ -9,7 +9,7 @@ Open **Menu → Apps** to find saved apps and templates. Select an app to see it
 
 ## Start with the extension
 
-Load the prebuilt `build/chrome` folder in Chrome 138 or later using **Developer mode → Load unpacked**. Choose **Browse apps and templates** for ready-made apps. On supported computers, choose **Use Gemini Nano** or **Download Gemini Nano** to build simple HTML apps locally for free. Chrome controls model availability and the initial download. Try the side panel timer without enabling user scripts. To change websites, turn on **Allow User Scripts** in the extension details.
+Load the prebuilt `build/chrome` folder in Chrome 138 or later using **Developer mode → Load unpacked**. Choose **Browse apps and templates** for ready-made apps. To change websites, turn on **Allow User Scripts** in the extension details.
 
 For the full browser agent on macOS, choose **Connect Claude Code or Codex**. Install the corresponding CLI and download the connector. Paste the setup prompt into your agent or run the displayed command in Terminal. If you saved the script outside Downloads, adjust its path. Keep the setup tab open to finish signing in. The installer reuses Node.js 22+ or downloads a private, checksum-verified copy from nodejs.org for Apple Silicon or Intel. It does not require a global Node installation or pnpm.
 
@@ -35,7 +35,7 @@ The new native host is `com.tansy.bridge` and the MCP server is `tansy`. If you 
 
 The extension keeps the original browser agent's ID. An older unpacked extension loaded from `extension/` has separate Chrome storage. Save copies of any HTML you need from its Code view before removing it. Files in a synced folder can be paired again. The unified build does not import another extension's chats, keys or approvals.
 
-For HTML apps only, `pnpm build` works without installing the host. Select Chrome's built-in model when available. Adding an Anthropic or OpenAI-compatible API key is not offered yet; keys saved earlier keep working and are stored in the local Chrome profile. API calls may incur charges.
+For HTML apps only, `pnpm build` works without installing the host. Adding an Anthropic or OpenAI-compatible API key is not offered yet; keys saved earlier keep working and are stored in the local Chrome profile. API calls may incur charges.
 
 ## Access and execution
 

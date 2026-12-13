@@ -1,6 +1,5 @@
 // Hidden page for background tools, syntax checks and optional folder sync.
 import { openFrame, closeFrame, hasFrame } from './frames.js';
-import { complete } from './ai.js';
 
 let checker, ready, seq = 0, poll;
 const pending = new Map();
@@ -42,7 +41,6 @@ function check(code) {
 async function handle(m) {
   switch (m.op) {
     case 'check': return check(m.code);
-    case 'ai': return { text: await complete(m.settings, m.system, m.messages) };
     case 'open': return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         closeFrame(m.id);
