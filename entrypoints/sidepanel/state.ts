@@ -1,3 +1,4 @@
+import { validReferences, type Reference } from "../../shared/chat/references";
 import type { Event, Image, Provider } from "../../shared/protocol";
 import type { Picked } from "../../shared/inspection";
 import { siteKey, isSiteKey } from "../../shared/catalog";
@@ -14,7 +15,14 @@ export type Part =
   | { kind: "text"; text: string }
   | { kind: "tool"; name: string; detail?: string };
 export type Message =
-  | { role: "user"; text: string; picks?: Picked[]; images?: Image[] }
+  | {
+      role: "user";
+      text: string;
+      site?: string;
+      references?: Reference[];
+      picks?: Picked[];
+      images?: Image[];
+    }
   | {
       role: "assistant";
       parts: Part[];
@@ -30,6 +38,7 @@ export type Pending = {
   picks: Picked[];
   images: Image[];
   connectors: string[];
+  references?: Reference[];
   target?: { tabId: number; url: string; fingerprint?: string };
 };
 export type Chat = Selection & {
@@ -91,6 +100,7 @@ export type Action =
       prompt: string;
       picks?: Picked[];
       images?: Image[];
+      references?: Reference[];
       retry?: boolean;
       queued?: string;
       target?: Pending["target"];
@@ -102,6 +112,7 @@ function validPending(item: Pending | null): item is Pending {
     !!item &&
     typeof item.id === "string" &&
     typeof item.text === "string" &&
+    (item.references === undefined || validReferences(item.references)) &&
     Array.isArray(item.images) &&
     Array.isArray(item.picks) &&
     Array.isArray(item.connectors) &&
@@ -126,6 +137,8 @@ export function normalize(chats: unknown): Chat[] {
         parts?: Part[];
         picks?: unknown;
         images?: unknown;
+        site?: unknown;
+        references?: unknown;
         toolId?: string;
         previewId?: string;
         failed?: string;
@@ -136,6 +149,10 @@ export function normalize(chats: unknown): Chat[] {
           ? {
               role: "user",
               text: m.text ?? "",
+              ...(typeof m.site === "string" ? { site: m.site } : {}),
+              ...(validReferences(m.references)
+                ? { references: m.references }
+                : {}),
               ...(Array.isArray(m.picks) && m.picks.length
                 ? { picks: m.picks as Picked[] }
                 : {}),
@@ -459,6 +476,14 @@ export function reducer(
           {
             role: "user",
             text: action.prompt,
+            ...(action.target?.url &&
+            URL.canParse(action.target.url) &&
+            /^https?:/.test(action.target.url)
+              ? { site: new URL(action.target.url).host }
+              : {}),
+            ...(action.references?.length
+              ? { references: action.references }
+              : {}),
             ...(action.picks?.length ? { picks: action.picks } : {}),
             ...(action.images?.length ? { images: action.images } : {}),
           },

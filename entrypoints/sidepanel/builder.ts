@@ -1,3 +1,4 @@
+import { referenceContext, type Reference } from "../../shared/chat/references";
 import { pageControls } from "./tools";
 import { complete, decide } from "../../extension/ai.js";
 import {
@@ -24,6 +25,7 @@ type Options = {
   chat?: Chat;
   text: string;
   picks: Picked[];
+  references?: Reference[];
   images: Image[];
   toolId?: string;
   settings: Settings;
@@ -62,6 +64,7 @@ export async function buildTool(options: Options) {
   const tool = toolId ? await readTool(toolId) : undefined;
   const page = attachment.page ? options.page : null;
   const context = [];
+  if (options.references?.length) context.push(referenceContext(options.references));
   if (tool) context.push(`<current_tool>\n${tool.html}\n</current_tool>`);
   if (page) {
     const outline = await pageControls(page.tabId);

@@ -117,6 +117,11 @@ export function Queue({
               <span title={label} onDoubleClick={() => edit(item)}>
                 {label}
               </span>
+              {!!item.references?.length && (
+                <small title={item.references.map(r => r.label).join(", ")}>
+                  +{item.references.length} context
+                </small>
+              )}
               {item.target?.url && URL.canParse(item.target.url) && (
                 <small title={item.target.url}>
                   {new URL(item.target.url).host}

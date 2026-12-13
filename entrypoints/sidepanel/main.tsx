@@ -1,6 +1,6 @@
 import { HOST_VERSION } from "../../extension/host-version.js";
 import type { Image } from "../../shared/protocol";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { subscribe, type Connection } from "../../shared/chat/client";
 import {
@@ -29,7 +29,12 @@ import {
   sameAccount,
 } from "./state";
 
-import { currentPage, type ToolContext } from "./tools";
+import {
+  tabKey,
+  tabChoice,
+  type TabChoice,
+} from "../../shared/chat/navigation";
+import { pageFromTab, type ToolContext } from "./tools";
 
 import { ChatView, type ComposerDraft } from "./Chat";
 import { AppsView } from "./Apps";
@@ -75,22 +80,34 @@ addEventListener(
   true,
 );
 
-type View =
-  | { screen: "chat" }
-  | { screen: "settings" }
-  | { screen: "apps" };
+type View = { screen: "chat" } | { screen: "settings" } | { screen: "apps" };
+
+function locationFor(tab?: Parameters<typeof pageFromTab>[0]) {
+  const page = pageFromTab(tab);
+  const tabId = tab?.id;
+  const host = page?.host ?? "";
+  const standalone = tab?.url === browser.runtime.getURL("/sidepanel.html");
+  return { tabId, host, page, standalone };
+}
+
+type Location = ReturnType<typeof locationFor>;
+
+function draftKey(location: Location, key?: string, chatId?: string) {
+  const scope = chatId ? "chat:" + chatId : "app:" + (key ?? "");
+  return `draft:${location.tabId}:${location.host}:${scope}`;
+}
 
 function Root({
   saved,
   windowId,
-  initialTabId,
+  initialLocation,
   preferences,
   initialApps,
 }: {
   initialApps: CatalogApp[];
   saved: State;
   windowId: number;
-  initialTabId?: number;
+  initialLocation: Location;
   preferences: Settings;
 }) {
   const [settings, setSettings] = useState(preferences);
@@ -99,41 +116,33 @@ function Root({
   useEffect(() => void sources.refresh(), []);
   const [prefill, setPrefill] = useState("");
 
-  const [page, setPage] =
-    useState<Awaited<ReturnType<typeof currentPage>>>(null);
+  const [location, setLocation] = useState(initialLocation);
+  const locationRef = useRef(location);
+  const { page } = location;
   const [connectors, setConnectors] = useState<string[]>([]);
   const [attachment, setAttachment] = useState(true);
-  useEffect(() => {
-    let revision = 0;
-    const update = () => {
-      const id = ++revision;
-      currentPage(windowId)
-        .then((page) => {
-          if (id === revision) setPage(page);
-        })
-        .catch(() => {
-          if (id === revision) setPage(null);
-        });
-    };
-    update();
-    browser.tabs.onActivated.addListener(update);
-    browser.tabs.onUpdated.addListener(update);
-    return () => {
-      revision++;
-      browser.tabs.onActivated.removeListener(update);
-      browser.tabs.onUpdated.removeListener(update);
-    };
-  }, [windowId]);
   const [state, setState] = useState(saved);
   const current = useRef(saved);
   // A session event and completion can arrive in the same React batch.
   function dispatch(action: Action & { chatId?: string }) {
     current.current = reducer(current.current, action);
+    if (action.type === "provider" && !current.current.active) {
+      const { draftApp, access } = current.current;
+      remember(locationRef.current, { key: draftApp, access });
+    }
     setState(current.current);
   }
   const busy = !!state.active && state.running.has(state.active);
   const drafts = useRef(new Map<string, ComposerDraft>());
-  const byTab = useRef(new Map<number, string>());
+  const composerKey = draftKey(location, state.draftApp, state.active);
+  function remember(where: Location, choice: Omit<TabChoice, "host">) {
+    if (where.tabId === undefined) return;
+    void browser.storage.session
+      .set({
+        [tabKey(where.tabId)]: { host: where.host, ...choice },
+      })
+      .catch(() => setStorageError(true));
+  }
   const [view, setView] = useState<View>({ screen: "chat" });
   const [details, setDetails] = useState(false);
   const [records, setRecords] = useState(initialApps);
@@ -353,20 +362,18 @@ function Root({
       const active =
         s.active && message.order.includes(s.active) ? s.active : undefined;
       current.current = { ...s, chats: next, active, running };
-      if (!mounted && message.initial) {
+      if (!mounted && message.initial && locationRef.current.standalone) {
         mounted = true;
         const waiting = message.live.find(
           ([, job]) => job.questions.length || job.approvals.length,
         );
-        const linked = message.tabs?.find(([tab]) => tab === initialTabId)?.[1];
-        const id = waiting?.[0] ?? linked ?? active ?? next[0]?.id;
+        const id = active ?? waiting?.[0] ?? next[0]?.id;
         if (id && id !== active)
           current.current = reducer(current.current, { type: "open", id });
       }
       setState(current.current);
       setProgress(new Map(message.live));
       setStorageError(message.failed);
-      if (message.tabs) byTab.current = new Map(message.tabs);
     }, setChatConnection);
     client.current = connection;
     return () => {
@@ -409,10 +416,11 @@ function Root({
     images: Image[] = [],
     removal?: ToolContext["removal"],
     immediate = false,
+    references?: Pending["references"],
   ) {
     const s = current.current;
     const id = removal ? undefined : s.active;
-    const lock = id ?? "";
+    const lock = id ?? composerKey;
     if (
       sending.current.has(lock) ||
       s.status !== "ready" ||
@@ -442,6 +450,8 @@ function Root({
       const stamp = tab ? await fingerprint(tab.url) : undefined;
       const now = current.current;
       if (
+        locationRef.current.tabId !== location.tabId ||
+        locationRef.current.host !== location.host ||
         s.active !== now.active ||
         s.draftApp !== now.draftApp ||
         !sameAccount(s, now) ||
@@ -455,6 +465,8 @@ function Root({
       if (
         share &&
         (!target ||
+          target.tabId !== location.tabId ||
+          locationFor(tab).host !== location.host ||
           ((restricted || picks.length) &&
             (target.tabId !== page?.tabId || target.url !== page?.url)))
       )
@@ -470,6 +482,7 @@ function Root({
       const item: Pending = {
         id: crypto.randomUUID(),
         text,
+        references,
         picks: share ? picks : [],
         images,
         connectors: restricted ? connectors : [],
@@ -477,8 +490,6 @@ function Root({
       };
       setPrefill("");
       const owner = id ?? crypto.randomUUID();
-      if (target && /^https?:/.test(target.url))
-        byTab.current.set(target.tabId, owner);
       const selected = current.current;
       await request({
         type: "send",
@@ -498,8 +509,14 @@ function Root({
               key: selected.draftApp,
             },
       });
+      if (!id) {
+        drafts.current.delete(draftKey(location, selected.draftApp));
+        remember(location, { id: owner });
+      }
       if (
         !id &&
+        locationRef.current.tabId === location.tabId &&
+        locationRef.current.host === location.host &&
         !current.current.active &&
         current.current.draftApp === selected.draftApp
       )
@@ -521,43 +538,85 @@ function Root({
       ? "restricted"
       : "full",
   ) {
-    const draft = id ? drafts.current.get(id) : undefined;
+    remember(locationRef.current, { id, key: id ? undefined : key, access });
+    showChat(locationRef.current, id, key, access);
+    if (id && key) control({ type: "focus", id, key });
+    setView({ screen: "chat" });
+  }
+
+  function showChat(
+    where: Location,
+    id?: string,
+    key?: string,
+    access?: Access,
+  ) {
+    const draft = drafts.current.get(draftKey(where, key, id));
     setPrefill("");
     setDetails(false);
     setConnectors(draft?.connectors ?? []);
     setAttachment(draft?.attachment ?? true);
     dispatch({ type: "open", id, key, access, native: settings.lastNative });
-    if (id && key) control({ type: "focus", id, key });
-    setView({ screen: "chat" });
   }
 
-  // Only follow tabs that received a prompt. An unrelated
-  // tab keeps the current conversation available for a cross-tab follow-up.
+  // Ignore stale reads when tabs change faster than Chrome answers the query.
+  const navigate = useEffectEvent((next: Location, choice?: TabChoice) => {
+    const previous = locationRef.current;
+    locationRef.current = next;
+    setLocation(next);
+    if (previous.tabId === next.tabId && previous.host === next.host) return;
+    const s = current.current;
+    const id = s.chats.find((c) => c.id === choice?.id)?.id;
+    const key = choice?.key && apps[choice.key] ? choice.key : undefined;
+    const access = choice?.access ?? (s.api ? "restricted" : s.access);
+    showChat(next, id, key, access);
+  });
   useEffect(() => {
-    function activate(info: { windowId: number; tabId: number }) {
-      const id = byTab.current.get(info.tabId);
-      const s = current.current;
-      if (
-        info.windowId !== windowId ||
-        view.screen !== "chat" ||
-        !s.active ||
-        !id ||
-        id === s.active ||
-        !s.chats.some((c) => c.id === id)
-      )
-        return;
-      openChat(id);
+    let revision = 0;
+    async function update() {
+      const token = ++revision;
+      const [tab] = await browser.tabs.query({ active: true, windowId });
+      if (token !== revision || !tab?.id) return;
+      const next = locationFor(tab);
+      const last = locationRef.current;
+      const choice =
+        last.tabId !== tab.id || last.host !== next.host
+          ? await tabChoice(tab.id, next.host)
+          : undefined;
+      if (token === revision) navigate(next, choice);
     }
-    const forget = (tabId: number) => {
-      byTab.current.delete(tabId);
-    };
-    browser.tabs.onActivated.addListener(activate);
+    function refresh() {
+      void update().catch(() => setStorageError(true));
+    }
+    function activated(info: { windowId: number }) {
+      if (info.windowId === windowId) refresh();
+    }
+    function changed(
+      _id: number,
+      change: { url?: string; title?: string },
+      tab: { active: boolean; windowId: number },
+    ) {
+      if (
+        tab.active &&
+        tab.windowId === windowId &&
+        (change.url || change.title)
+      )
+        refresh();
+    }
+    function forget(id: number) {
+      for (const key of drafts.current.keys())
+        if (key.startsWith(`draft:${id}:`)) drafts.current.delete(key);
+    }
+    refresh();
+    browser.tabs.onActivated.addListener(activated);
+    browser.tabs.onUpdated.addListener(changed);
     browser.tabs.onRemoved.addListener(forget);
     return () => {
-      browser.tabs.onActivated.removeListener(activate);
+      revision++;
+      browser.tabs.onActivated.removeListener(activated);
+      browser.tabs.onUpdated.removeListener(changed);
       browser.tabs.onRemoved.removeListener(forget);
     };
-  }, [view.screen, windowId]);
+  }, [windowId]);
 
   const chat = state.chats.find((c) => c.id === state.active);
   const scope = apps[chat?.appKeys[0] ?? state.draftApp ?? ""];
@@ -644,9 +703,7 @@ function Root({
           (c) => state.running.has(c.id) && c.appKeys.includes(key),
         )}
         canEdit={
-          !state.api &&
-          state.status === "ready" &&
-          chatConnection === "ready"
+          !state.api && state.status === "ready" && chatConnection === "ready"
         }
         removeFeature={async (featureId) => {
           if (app.kind !== "site") return;
@@ -699,12 +756,13 @@ function Root({
       default:
         return (
           <ChatView
-            key={state.active ?? state.draftApp ?? "draft"}
+            key={composerKey}
             options={{
               settings,
               sources,
               chatConnection,
               prefill,
+              composerKey,
               drafts: drafts.current,
               writing: live?.writing ?? "",
               approval: live?.approvals[0],
@@ -724,9 +782,17 @@ function Root({
             app={scope}
             scripts={scripts}
             storageError={storageError}
-            send={(text, picks, retry, images, now) => {
+            send={(text, picks, retry, images, now, references) => {
               setDetails(false);
-              return send(text, picks, retry, images, undefined, now);
+              return send(
+                text,
+                picks,
+                retry,
+                images,
+                undefined,
+                now,
+                references,
+              );
             }}
             queue={queue}
             stop={stop}
@@ -737,12 +803,12 @@ function Root({
             setDetails={setDetails}
             appPanel={scope && appPanel(scope)}
             removeChat={(id) => {
-              drafts.current.delete(id);
+              for (const key of drafts.current.keys())
+                if (key.endsWith(":chat:" + id)) drafts.current.delete(key);
               control({ type: "remove", id });
             }}
             clearChats={() => {
               drafts.current.clear();
-              byTab.current.clear();
               control({ type: "clear" });
             }}
             openChat={openChat}
@@ -764,8 +830,13 @@ async function mount() {
     ]);
   const saved = normalize(chats);
   const prefs = (settings ?? {}) as Settings;
+  const location = locationFor(tab);
+  const choice = tab?.id ? await tabChoice(tab.id, location.host) : undefined;
+  const active =
+    saved.find((c) => c.id === choice?.id) ??
+    (location.standalone && !choice ? saved[0] : undefined);
   const chosen =
-    saved[0] ??
+    active ??
     fromSettings(
       prefs.provider
         ? prefs
@@ -776,7 +847,7 @@ async function mount() {
       initialApps={apps}
       preferences={prefs}
       windowId={window.id!}
-      initialTabId={tab?.id}
+      initialLocation={location}
       saved={{
         ...initial,
         provider: chosen.provider,
@@ -784,9 +855,15 @@ async function mount() {
         model: chosen.model,
         api: chosen.api,
         status: chosen.api ? "ready" : "connecting",
-        access: saved[0]?.access ?? (chosen.api ? "restricted" : "full"),
+        access:
+          active?.access ??
+          choice?.access ??
+          (chosen.api ? "restricted" : "full"),
         chats: saved,
-        active: saved[0]?.id,
+        active: active?.id,
+        draftApp: apps.some((a: CatalogApp) => appKey(a) === choice?.key)
+          ? choice?.key
+          : undefined,
       }}
     />,
   );

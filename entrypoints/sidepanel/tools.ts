@@ -983,8 +983,7 @@ export async function runTool(
 }
 
 // The tab the panel is working with: its address and title, for web pages only.
-export async function currentPage(windowId: number) {
-  const [tab] = await browser.tabs.query({ active: true, windowId });
+export function pageFromTab(tab?: { id?: number; url?: string; title?: string }) {
   if (
     !tab?.id ||
     !/^https?:/.test(tab.url || "") ||

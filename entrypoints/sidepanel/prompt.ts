@@ -1,3 +1,4 @@
+import { referenceContext, type Reference } from "../../shared/chat/references";
 import { appKey, type CatalogApp } from "../../shared/catalog";
 import { describePicks, type Picked } from "../../shared/inspection";
 
@@ -43,6 +44,7 @@ export function contextBlock(
   tab: Tab | undefined,
   app: CatalogApp | undefined,
   picks: Picked[] = [],
+  references?: Reference[],
 ) {
   const lines = [
     tab?.url
@@ -70,5 +72,6 @@ export function contextBlock(
     );
   }
   lines.push(...describePicks(picks));
+  if (references?.length) lines.push(referenceContext(references));
   return "<tansy-context>\n" + lines.join("\n") + "\n</tansy-context>\n\n";
 }

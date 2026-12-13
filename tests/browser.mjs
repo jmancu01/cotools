@@ -243,7 +243,7 @@ try {
   await site.bringToFront();
   // The two MCP sessions are open together. Finish the first in the
   // background, then check both its queued tool call and its unsent draft.
-  await button("New chat").click();
+  await panel.locator(".empty #msg").waitFor();
   await send("Hold videos");
   await site.waitForFunction(() => document.body.dataset.hold === "yes");
   await send("Read the new tab");
@@ -260,8 +260,28 @@ try {
   const flowTab = await context.newPage();
   await flowTab.goto(siteUrl + "flow");
   await flowTab.bringToFront();
-  await panel.getByText(/Next message goes to/).waitFor();
-  await button("New chat").click();
+  const links = panel.getByRole("navigation", { name: "On this site" });
+  await links.getByText("Hold videos").waitFor();
+  if (process.env.TANSY_NAV)
+    await panel.screenshot({ path: process.env.TANSY_NAV });
+  assert.equal(await message.inputValue(), "");
+  assert.equal(await panel.locator("#messages").count(), 0);
+  await links.getByTitle("Add context from Hold videos").click();
+  await message.fill("Draft in Flow");
+  await site.bringToFront();
+  await pending.getByText("Read the new tab").waitFor();
+  assert.equal(await message.inputValue(), "Keep this draft");
+  assert.equal(await panel.locator("#ask .references").count(), 0);
+  await flowTab.bringToFront();
+  await button("Remove context from Hold videos").click();
+  assert.equal(await message.inputValue(), "Draft in Flow");
+  await button("Add").click();
+  await button("Add context").click();
+  if (process.env.TANSY_CONTEXT)
+    await panel.screenshot({ path: process.env.TANSY_CONTEXT, animations: "disabled" });
+  await panel.getByRole("searchbox").fill("Hold videos");
+  await panel.locator("#more").getByText("Hold videos").click();
+  await panel.locator("#ask .references").getByText("Hold videos").waitFor();
   await send("Hold flow");
   await flowTab.waitForFunction(() => document.body.dataset.hold === "yes");
   await site.evaluate(() => document.dispatchEvent(new Event("release")));
@@ -285,6 +305,15 @@ try {
   await done();
   await flowTab.close();
   await site.bringToFront();
+  await panel.getByText("Released Videos").waitFor();
+  await site.goto(siteUrl.replace("127.0.0.1", "localhost"));
+  await panel.locator(".empty #msg").waitFor();
+  assert.equal(await message.inputValue(), "");
+  assert.equal(await links.count(), 0);
+  await panel.reload();
+  await ready();
+  await panel.locator(".empty #msg").waitFor();
+  await site.goto(siteUrl);
   await panel.getByText("Released Videos").waitFor();
   console.log("Two live MCP sessions, queued tab ownership and drafts passed.");
 
@@ -340,6 +369,8 @@ try {
   });
   await panel.goto(panelUrl);
   await ready();
+  await panel.getByRole("navigation", { name: "Running chats" })
+    .getByRole("button", { name: /Hold videos.*Awaiting approval/ }).click();
   await panel.locator("#app-consent[open]").waitFor();
   await panel.reload();
   await ready();
@@ -471,6 +502,8 @@ try {
   const other = await context.newPage();
   await other.goto(siteUrl);
   await other.bringToFront();
+  await links.getByText("Inspect details").click();
+  await panel.getByText(/Next message goes to/).waitFor();
   await site.evaluate(() => document.dispatchEvent(new Event("continue-test")));
   try {
     await panel
@@ -789,6 +822,8 @@ try {
   await htmlTool(restarted, "run");
   await marked(offline);
   console.log("Apps and HTML tools coexist across edits, stop and restart.");
+  await restarted.getByRole("navigation", { name: "On this site" })
+    .getByText("No Shorts v2", { exact: true }).click();
   await restarted.getByRole("button", { name: "Reconnect" }).waitFor();
   await restarted.getByRole("button", { name: "Redo to v3" }).click();
   await restarted.getByRole("button", { name: "Undo to v2" }).click();
