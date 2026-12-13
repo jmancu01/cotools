@@ -568,15 +568,17 @@ try {
   assert.equal(await panel.locator("#library [data-detail]").count(), 2);
   assert.equal(await panel.locator("#library li.on").count(), 1);
   await button("Updated clock").click();
-  await button("Open").click();
+  // The chat preview and the inline app settings both offer Open.
+  const clockSettings = panel.getByRole("group", { name: "Updated clock settings" });
+  await clockSettings.getByRole("button", { name: "Open", exact: true }).click();
   await panel.getByTitle("Close viewer").click();
   await button("Undo to v1").click();
   await panel.locator("#stage iframe").waitFor({ state: "attached" });
   await panel.locator(".scope").getByText("Panel clock").waitFor();
   await button("Redo to v2").click();
-  await button("Stop").click();
-  await button("Delete app").click();
-  await button("Delete app").click();
+  await clockSettings.getByRole("button", { name: "Stop", exact: true }).click();
+  await clockSettings.getByRole("button", { name: "Delete app" }).click();
+  await clockSettings.getByRole("button", { name: "Delete app" }).click();
   await panel.getByTitle("Back to chat").click();
   await site.bringToFront();
   console.log(
