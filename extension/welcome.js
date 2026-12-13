@@ -115,9 +115,10 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
     const title = noAgent ? `Couldn’t find ${app}` : outdated ? 'Update the Tansy connector' : `Let ${app} set itself up`;
     card(`<div><h2>${title}</h2><p>${noAgent ? `Install the ${tool}, then copy` : 'Copy'} the setup, paste it in Terminal and press Return. ${app} does the rest.</p></div>
       <button type="button" data-ui="button" data-variant="primary" data-icon="copy" data-wide data-setup data-copy="${esc(setupCommand(agent, installer))}">Copy agent setup</button>
+      <p class="muted">The first click also downloads <code>${installer.name}</code>, the small installer ${app} will run.</p>
       ${waiting(`Waiting for ${app}…`)}
       <details data-ui="accordion"><summary>Set up without an agent</summary><div class="manual">
-        <p>Run this in Terminal. Copying it also saves the installer to Downloads.</p>
+        <p>Copy this and run it in Terminal. It uses the same installer, downloaded on the first click.</p>
         <div data-ui="row">
           <pre data-ui="code" id="prompt" class="prompt" data-grow>sh ~/Downloads/${installer.name}</pre>
           <button type="button" data-ui="button" data-icon="copy" data-square aria-label="Copy install command" data-setup data-copy="#prompt"></button>
@@ -149,7 +150,7 @@ async function checkScripts(signal, refresh = false) {
     if (!allowed) {
       show(step, `${source} is ready.`, 'One switch lets Tansy run your changes on websites.',
         '<h2>Let Tansy change pages</h2>',
-        `<ol data-ui="steps"><li>Open the extension’s settings in Chrome.</li><li>Turn on “Allow User Scripts”.</li><li>Come back here.</li></ol>
+        `<ol data-ui="steps"><li>Open Tansy’s settings in Chrome, if your agent hasn’t already.</li><li>Turn on “Allow User Scripts”.</li><li>Come back here.</li></ol>
         ${button('Open settings', 'settings')}${waiting('Waiting for the switch…')}${change}`);
     } else {
       show(step, settings.name ? `You’re set, ${settings.name}.` : 'You’re set.', 'Choose an example to open the site with a prompt ready to send.',
