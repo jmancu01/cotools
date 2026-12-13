@@ -57,7 +57,20 @@ if (args[0] === "--version") {
     return JSON.parse(textOf(response));
   }
   let reply;
-  if (prompt === "Use the browser") {
+  if (prompt === "Hold videos" || prompt === "Hold flow") {
+    const result = await use("run_js", {
+      code: `new Promise(resolve => {
+        document.addEventListener("release", () => resolve(document.title), {once:true});
+        document.body.dataset.hold = "yes";
+      })`,
+    });
+    reply = "Released " + textOf(result);
+  } else if (prompt === "Parallel wait" || prompt === "Wait after reload") {
+    reply = "Still running";
+  } else if (prompt.endsWith(" queued")) {
+    assert(resume);
+    reply = prompt + " " + session_id;
+  } else if (prompt === "Use the browser") {
     reply = "Browser said: " + textOf(await use("screenshot"));
   } else if (prompt === "Try a wider scope") {
     const result = await use("save_app", {
@@ -349,6 +362,11 @@ if (args[0] === "--version") {
   } else reply = resume ? "Resumed conversation" : "Hello 🌊";
   mcp?.close();
   say(reply);
-  if (prompt === "Wait") setInterval(() => {}, 1000);
+  if (
+    prompt === "Wait" ||
+    prompt === "Parallel wait" ||
+    prompt === "Wait after reload"
+  )
+    setInterval(() => {}, 1000);
   else write({ type: "result", subtype: "success", result: reply, session_id });
 }

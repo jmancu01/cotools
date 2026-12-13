@@ -2,17 +2,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./Chat";
 import { I } from "../../extension/kit.js";
-import type { Image } from "../../shared/protocol";
-import type { Picked } from "../../shared/inspection";
+import type { Pending } from "./state";
 
-export type Queued = {
-  id: string;
-  text: string;
-  picks: Picked[];
-  images: Image[];
-  // Picked elements only mean something on the page they were picked on.
-  url?: string;
-};
+export type Queued = Pending;
 
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 // Opened or pressed from the keyboard: nothing travels (see panel.css).
@@ -47,7 +39,7 @@ export function Queue({
     for (const row of rows) {
       const before = tops.current.get(row.dataset.id!);
       const by = before === undefined ? 0 : before - next.get(row.dataset.id!)!;
-      if (by && !calm())
+      if (by && !still())
         row.animate(
           [{ transform: `translateY(${by}px)` }, { transform: "none" }],
           { duration: 220, easing: "cubic-bezier(.22,1,.36,1)" },
@@ -55,18 +47,6 @@ export function Queue({
     }
     tops.current = next;
   }, [items]);
-
-  function leave(row: HTMLElement, then: () => void) {
-    if (still()) return then();
-    row.style.pointerEvents = "none";
-    row
-      .animate([{ opacity: 1 }, { opacity: 0, transform: "translateX(12px)" }], {
-        duration: 130,
-        easing: "ease-out",
-        fill: "forwards",
-      })
-      .finished.then(then);
-  }
 
   if (!items.length) return null;
   return (
@@ -78,7 +58,7 @@ export function Queue({
         </span>
         {!busy && (
           <button type="button" onClick={() => sendNow(items[0]!.id)}>
-            Send next
+            Resume queue
           </button>
         )}
         {items.length > 1 && (
@@ -107,7 +87,10 @@ export function Queue({
               onDragOver={(e) => {
                 if (!dragged) return;
                 e.preventDefault();
-                if (dragged === item.id || e.currentTarget.getAnimations().length)
+                if (
+                  dragged === item.id ||
+                  e.currentTarget.getAnimations().length
+                )
                   return;
                 move(dragged, i);
               }}
@@ -134,6 +117,11 @@ export function Queue({
               <span title={label} onDoubleClick={() => edit(item)}>
                 {label}
               </span>
+              {item.target?.url && URL.canParse(item.target.url) && (
+                <small title={item.target.url}>
+                  {new URL(item.target.url).host}
+                </small>
+              )}
               <button
                 type="button"
                 className="ib"
@@ -152,14 +140,13 @@ export function Queue({
               >
                 <Icon html={I.edit} />
               </button>
+              {/* Notify the worker immediately so the next turn cannot claim a row during an exit animation. */}
               <button
                 type="button"
                 className="ib"
                 title="Remove"
-                aria-label="Remove from queue"
-                onClick={(e) =>
-                  leave(e.currentTarget.parentElement!, () => remove(item.id))
-                }
+                aria-label={"Remove queued message " + label}
+                onClick={() => remove(item.id)}
               >
                 <Icon html={I.x} />
               </button>

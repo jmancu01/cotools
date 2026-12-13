@@ -46,6 +46,7 @@ import {
 
 type Tab = Browser.tabs.Tab;
 export type ToolContext = {
+  signal?: AbortSignal;
   tabId: number | undefined;
   onSaved: (app: App) => void;
   onDeleted?: (kind: CatalogApp["kind"], id: string) => void;
@@ -687,10 +688,12 @@ async function save(
     (codeChanged || !!check || !!change.features || input.reload !== false);
   let evidence: Evidence[] = [];
   let reloaded = false;
+  context.signal?.throwIfAborted();
   const app = await saveApp(change, {
     expectedUpdatedAt:
       current && (context.readVersions?.get(current.id) ?? current.updatedAt),
     verify: async (candidate) => {
+      context.signal?.throwIfAborted();
       if (!reload) return;
       const target = await targetTab(tab.id);
       if (
@@ -699,6 +702,7 @@ async function save(
           (!target.active || target.url !== context.repair.url))
       )
         throw new Error("The target page changed.");
+      context.signal?.throwIfAborted();
       context.repair?.signal.throwIfAborted();
       reloaded = true;
       await waitForLoad(tab.id!, () => browser.tabs.reload(tab.id!));
@@ -745,6 +749,7 @@ async function save(
               rejected.map((r) => r.id + ": " + describeEvidence(r)).join(", "),
           );
       }
+      context.signal?.throwIfAborted();
       context.repair?.signal.throwIfAborted();
     },
   }).catch(async (error) => {
@@ -832,6 +837,7 @@ async function removeSaved(id: string, context: ToolContext) {
     );
   if (!(await context.confirmDelete?.(app.name)))
     throw new Error("Deletion was not approved.");
+  context.signal?.throwIfAborted();
   if (app.kind === "site") {
     await deleteApp(app.id, revision);
     context.readVersions?.delete(app.id);
@@ -886,6 +892,7 @@ export async function runTool(
         throw new Error(
           "Read the app with its id using list_apps or tool_guide before editing it.",
         );
+      context.signal?.throwIfAborted();
       const saved = await saveTool(
         input.html,
         input.id === undefined ? undefined : draft.original,
@@ -935,6 +942,7 @@ export async function runTool(
     }
 
     const tab = await targetTab(context.tabId);
+    context.signal?.throwIfAborted();
     switch (name) {
       case "screenshot":
         return { content: await screenshot(tab) };

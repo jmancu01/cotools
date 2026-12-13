@@ -1,3 +1,4 @@
+import type { Connection } from "../../shared/chat/client";
 import {
   useEffect,
   useLayoutEffect,
@@ -315,6 +316,17 @@ function Picks({
   );
 }
 
+function targetHost(url?: string) {
+  return url && URL.canParse(url) ? new URL(url).host : "";
+}
+
+export type ComposerDraft = {
+  text: string;
+  images: Image[];
+  attachment: boolean;
+  connectors: string[];
+};
+
 // Today, Yesterday, then everything older. Chats arrive newest first.
 function byDay<T extends { updatedAt: number }>(chats: T[]) {
   const today = new Date().setHours(0, 0, 0, 0);
@@ -355,8 +367,7 @@ export function ChatView({
   state: State;
   queue: {
     items: Queued[];
-    add: (item: Omit<Queued, "id" | "url">, now?: boolean) => void;
-    remove: (id: string) => void;
+    remove: (id: string) => Promise<boolean>;
     move: (id: string, to: number) => void;
     clear: () => void;
     sendNow: (id: string) => void;
@@ -369,6 +380,7 @@ export function ChatView({
     picks: Picked[],
     retry?: boolean,
     images?: Image[],
+    now?: boolean,
   ) => Promise<boolean>;
   stop: () => void;
   reconnect: () => void;
@@ -376,7 +388,9 @@ export function ChatView({
   options: {
     settings: Settings;
     sources: Sources;
+    chatConnection: Connection;
     prefill: string;
+    drafts: Map<string, ComposerDraft>;
     writing: string;
     page: { tabId: number; host: string; url: string } | null;
     attachment: boolean;
@@ -384,6 +398,7 @@ export function ChatView({
     connectors: string[];
     setConnectors: (names: string[]) => void;
     approval?: Approval;
+    waiting: string[];
     answer: (call: Approval, answer: "chat" | "once" | "deny") => void;
     settingsView: () => void;
   };
@@ -394,11 +409,16 @@ export function ChatView({
   openChat: (id: string) => void;
   newChat: () => void;
 }) {
-  const { provider, status, error, running } = state;
+  const { provider, error, running } = state;
+  const status = options.chatConnection === "ready" ? state.status : "connecting";
   const chat = state.chats.find((c) => c.id === state.active);
-  const busy = !!running;
+  const busy = !!chat && running.has(chat.id);
+  const target = chat && running.get(chat.id);
+  const host = targetHost(target?.url);
+  const queueing = busy || queue.items.length > 0;
   const restricted = state.access === "restricted";
-  const [draft, setDraft] = useState(options.prefill);
+  const saved = chat && options.drafts.get(chat.id);
+  const [draft, setDraft] = useState(saved?.text ?? options.prefill);
   const [menuOpens, setMenuOpens] = useState(0);
   const { approval, page } = options;
   const activeModel = state.api
@@ -430,7 +450,12 @@ export function ChatView({
   const input = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
   const [away, setAway] = useState(false);
-  const [images, setImages] = useState<Image[]>([]);
+  const [images, setImages] = useState<Image[]>(saved?.images ?? []);
+  useLayoutEffect(() => {
+    if (chat) options.drafts.set(chat.id, {
+      text: draft, images, attachment: options.attachment, connectors: options.connectors,
+    });
+  }, [chat?.id, draft, images, options.attachment, options.connectors, options.drafts]);
   const [dropping, setDropping] = useState(false);
   const chooser = useRef<HTMLInputElement>(null);
   const [fileError, setFileError] = useState("");
@@ -555,30 +580,26 @@ export function ChatView({
       void send(last.text, last.picks ?? [], true, last.images);
   }
   const written = !!draft.trim() || images.length > 0;
-  function reset() {
-    setDraft("");
-    setImages([]);
-    setFileError("");
-    setPicks([]);
-  }
-  // While a turn runs, what you write joins the queue. `now` stops the turn and sends it.
   async function submit(now = false) {
-    const text = draft.trim();
-    if (!written) return;
+    if (picking || !written || status !== "ready") return;
     follow.current = true;
-    if (busy) {
-      queue.add({ text, picks, images }, now);
-      return reset();
+    if (await send(draft.trim(), picks, false, images, now)) {
+      setDraft(current => current === draft ? "" : current);
+      setImages(current => current.filter(image => !images.includes(image)));
+      setFileError("");
+      setPicks([]);
     }
-    if (status !== "ready") return;
-    if (await send(text, picks, false, images)) reset();
   }
-  // Back into the composer, ahead of anything already typed there.
-  function edit(item: Queued) {
-    queue.remove(item.id);
+  async function edit(item: Queued) {
+    if (images.length + item.images.length > maxImages) {
+      setFileError("Remove some images before editing this message.");
+      return;
+    }
+    // A row can already be running by the time the edit reaches the worker.
+    if (!await queue.remove(item.id)) return;
     setDraft((d) => [item.text, d].filter(Boolean).join("\n"));
-    setImages((list) => [...item.images, ...list].slice(0, maxImages));
-    setPicks(item.url === page?.url ? item.picks : []);
+    setImages((list) => [...item.images, ...list]);
+    setPicks(item.target?.tabId === page?.tabId && item.target?.url === page?.url ? item.picks : []);
     input.current?.focus();
   }
   const skin = "tansy";
@@ -587,6 +608,14 @@ export function ChatView({
   const alerts = (
     <>
       <RepairNotice fix={(text) => void send(text, [])} />
+      {options.chatConnection === "unavailable" && (
+        <div className="err" role="alert">
+          <p>Chat can’t connect. Reload Tansy, then reopen the panel. Reloading stops active chats and clears unsent drafts.</p>
+          <button className="btn small press" onClick={() => browser.runtime.reload()}>
+            Reload Tansy
+          </button>
+        </div>
+      )}
       {storageError && (
         <div className="err" role="alert">
           <p>Chrome could not save this conversation.</p>
@@ -641,6 +670,9 @@ export function ChatView({
           <AppUndo app={app} busy={busy} />
         </div>
       )}
+      {!restricted && page && target && target.tabId !== page.tabId && (
+        <p className="next-tab" title={page.url}>Next message goes to {page.host}</p>
+      )}
       {images.length > 0 && (
         <Thumbs
           images={images}
@@ -681,9 +713,7 @@ export function ChatView({
         id="msg"
         aria-label="Message"
         placeholder={
-          busy
-            ? "Queue a follow-up…"
-            : picks.length
+          queueing ? "Queue a follow-up…" : picks.length
             ? picks.length > 1 || picks[0]?.all
               ? "What should happen to these?"
               : "What should change here?"
@@ -775,8 +805,8 @@ export function ChatView({
             data-variant="ghost"
             popoverTarget="models"
             aria-label="AI provider"
+            disabled={queueing}
             style={unnamed ? { visibility: "hidden" } : undefined}
-            disabled={busy}
           >
             <i
               className="mark"
@@ -800,6 +830,7 @@ export function ChatView({
               data-part="send"
               title="Add to queue (Enter). ⌘ Enter sends it now"
               aria-label="Add to queue"
+              disabled={!!picking || status !== "ready"}
             >
               <Icon html={I.up} />
             </button>
@@ -820,10 +851,10 @@ export function ChatView({
               type="submit"
               className="go press"
               data-part="send"
-              title="Send message"
-              aria-label="Send message"
+              title={queueing ? "Queue message" : "Send message"}
+              aria-label={queueing ? "Queue message" : "Send message"}
               disabled={
-                status !== "ready" || (!draft.trim() && !images.length)
+                !!picking || status !== "ready" || (!draft.trim() && !images.length)
               }
             >
               <Icon html={I.up} />
@@ -837,6 +868,7 @@ export function ChatView({
   return (
     <>
       <Head
+        title={options.waiting.length ? "Awaiting approval" : running.size ? `${running.size} running` : chat?.title}
         left={
           <button
             type="button"
@@ -844,7 +876,6 @@ export function ChatView({
             popoverTarget="recents"
             aria-label="Menu"
             title="Menu"
-            disabled={busy}
           >
             <Icon html={I.side} />
           </button>
@@ -856,7 +887,6 @@ export function ChatView({
             className="ib"
             title="New chat"
             aria-label="New chat"
-            disabled={busy}
             onClick={newChat}
           >
             <Icon html={I.edit} />
@@ -877,20 +907,26 @@ export function ChatView({
                       type="button"
                       title={c.title}
                       aria-current={c.id === state.active || undefined}
-                      disabled={busy}
                       onClick={() => {
                         close("recents");
                         openChat(c.id);
                       }}
                     >
-                      {c.title}
+                      <span>{c.title}</span>
+                      {(running.has(c.id) || !!c.queue?.length) && (
+                        <small>
+                          {options.waiting.includes(c.id) ? "Awaiting approval" : running.has(c.id) ? "Running" : "Paused"}
+                          {c.queue?.length ? ` · ${c.queue.length} queued` : ""}
+                          {running.get(c.id)?.url && ` · ${targetHost(running.get(c.id)?.url)}`}
+                        </small>
+                      )}
                     </button>
                     <button
                       type="button"
                       className="ib"
                       title="Remove from history"
                       aria-label={"Remove " + c.title + " from history"}
-                      disabled={busy}
+                      disabled={running.has(c.id) || !!c.queue?.length}
                       onClick={() => removeChat(c.id)}
                     >
                       <Icon html={I.x} />
@@ -904,7 +940,7 @@ export function ChatView({
             <button
               type="button"
               className="link"
-              disabled={busy}
+              disabled={!!running.size || state.chats.some(c=>c.queue?.length)}
               onClick={() => {
                 close("recents");
                 clearChats();
@@ -985,7 +1021,7 @@ export function ChatView({
                         </div>
                       );
                     const live =
-                      running === chat.id && i === chat.messages.length - 1;
+                      busy && i === chat.messages.length - 1;
                     const said = m.parts
                       .flatMap((p) => (p.kind === "text" ? [p.text] : []))
                       .join("\n\n");
@@ -1047,6 +1083,7 @@ export function ChatView({
                         {live ? (
                           <p className="step">
                             <span className="shine">Working…</span>
+                            {host && <small className="turn-host" title={target?.url}>{host}</small>}
                           </p>
                         ) : m.failed ? (
                           <div className="err" role="alert">

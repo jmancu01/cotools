@@ -1,8 +1,15 @@
 import { HOST_VERSION } from "../../extension/host-version.js";
 import type { Image } from "../../shared/protocol";
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { hostName, type Event, type Request } from "../../shared/protocol";
+import { subscribe, type Connection } from "../../shared/chat/client";
+import {
+  pageAddress,
+  fingerprint,
+  type Command,
+  type Live,
+  type Decision,
+} from "../../shared/chat/protocol";
 import {
   matchesUrl,
   syncScripts,
@@ -16,18 +23,19 @@ import {
   type State,
   type Selection,
   type Access,
+  type Action,
+  type Pending,
   selection,
   sameAccount,
 } from "./state";
-import { historyWriter } from "./history";
-import { runTool, currentPage, type ToolContext } from "./tools";
-import { contextBlock, systemPrompt } from "./prompt";
-import { ChatView } from "./Chat";
-import type { Queued } from "./Queue";
+
+import { currentPage, type ToolContext } from "./tools";
+
+import { ChatView, type ComposerDraft } from "./Chat";
 import { AppView, AppsView } from "./Apps";
 import { getSettings, saveSettings } from "../../extension/connect.js";
-import { decide } from "../../extension/ai.js";
-import { buildTool, grantKey, type Attachment, type Approval, imagesOnly } from "./builder";
+import { nativeStatus } from "../../extension/ai.js";
+import { type Approval } from "./builder";
 import {
   SettingsView,
   applied,
@@ -46,7 +54,7 @@ import {
   type Catalog,
   type CatalogApp,
 } from "../../shared/catalog";
-import { useAppConsent } from "./AppConsent";
+import { ConsentDialog } from "./AppConsent";
 import "../../extension/ui/ui.css";
 import "../../extension/kit.css";
 import "./panel.css";
@@ -55,8 +63,16 @@ import "../../extension/panel.css";
 import "./style.css";
 
 // Opened from the keyboard: no movement (panel.css).
-addEventListener("keydown", () => document.documentElement.setAttribute("data-still", ""), true);
-addEventListener("pointerdown", () => document.documentElement.removeAttribute("data-still"), true);
+addEventListener(
+  "keydown",
+  () => document.documentElement.setAttribute("data-still", ""),
+  true,
+);
+addEventListener(
+  "pointerdown",
+  () => document.documentElement.removeAttribute("data-still"),
+  true,
+);
 
 type View =
   | { screen: "chat" }
@@ -67,12 +83,14 @@ type View =
 function Root({
   saved,
   windowId,
+  initialTabId,
   preferences,
   initialApps,
 }: {
   initialApps: CatalogApp[];
   saved: State;
   windowId: number;
+  initialTabId?: number;
   preferences: Settings;
 }) {
   const [settings, setSettings] = useState(preferences);
@@ -80,10 +98,7 @@ function Root({
   // Loaded with the panel, so the model button and menu are right before anyone opens them.
   useEffect(() => void sources.refresh(), []);
   const [prefill, setPrefill] = useState("");
-  const [writing, setWriting] = useState("");
-  const [approvals, setApprovals] = useState<Approval[]>([]);
-  const grants = useRef(new Map<string, Set<string>>());
-  const builder = useRef<AbortController | null>(null);
+
   const [page, setPage] =
     useState<Awaited<ReturnType<typeof currentPage>>>(null);
   const [connectors, setConnectors] = useState<string[]>([]);
@@ -109,7 +124,16 @@ function Root({
       browser.tabs.onUpdated.removeListener(update);
     };
   }, [windowId]);
-  const [state, dispatch] = useReducer(reducer, saved);
+  const [state, setState] = useState(saved);
+  const current = useRef(saved);
+  // A session event and completion can arrive in the same React batch.
+  function dispatch(action: Action & { chatId?: string }) {
+    current.current = reducer(current.current, action);
+    setState(current.current);
+  }
+  const busy = !!state.active && state.running.has(state.active);
+  const drafts = useRef(new Map<string, ComposerDraft>());
+  const byTab = useRef(new Map<number, string>());
   const [view, setView] = useState<View>({ screen: "chat" });
   const [records, setRecords] = useState(initialApps);
   const apps = useMemo(
@@ -120,102 +144,37 @@ function Root({
     () => records.filter((a) => a.kind === "site"),
     [records],
   );
-  const consent = useAppConsent();
   const [scripts, setScripts] = useState(userScriptsAvailable);
   const [storageError, setStorageError] = useState(false);
-  const port = useRef<ReturnType<typeof browser.runtime.connectNative> | null>(
-    null,
-  );
-  const current = useRef(state);
-  // The native port handles one request at a time, including resumed chats.
-  const targetTabId = useRef<number | undefined>(undefined);
-  const readVersions = useRef(new Map<string, number>());
-  const draft = useRef<ToolContext["draft"]>(undefined);
-  const removal = useRef<ToolContext["removal"]>(undefined);
-  current.current = state;
   const appsRef = useRef(apps);
   appsRef.current = apps;
 
-  function post(request: Request) {
-    port.current?.postMessage(request);
-  }
+  const probe = useRef<AbortController | null>(null);
   function connect() {
-    targetTabId.current = undefined;
-    port.current?.disconnect();
+    probe.current?.abort();
+    const controller = new AbortController();
+    probe.current = controller;
     dispatch({ type: "connecting" });
-    try {
-      const p = browser.runtime.connectNative(hostName);
-      port.current = p;
-      p.onMessage.addListener(async (event: Event) => {
-        if (port.current !== p) return;
-        if (event.type !== "tool") {
-          if (
-            event.type === "done" ||
-            event.type === "cancelled" ||
-            event.type === "error"
-          ) {
-            targetTabId.current = undefined;
-            consent.cancel();
-          }
-          return dispatch(event);
-        }
-        const reply = await runTool(event.name, event.input, {
-          tabId: targetTabId.current,
-          removal: removal.current,
-          draft: draft.current,
-          readVersions: readVersions.current,
-          confirmScope: consent.confirmScope,
-          confirmDelete: consent.confirmDelete,
-          onDeleted: (kind, id) =>
-            dispatch({ type: "unlink", key: appKey({ kind, id }) }),
-          onEvidence: (detail) =>
-            dispatch({ type: "activity", name: "app_evidence", detail }),
-          onSaved: (app) => {
-            const running = current.current.running;
-            if (running)
-              dispatch({ type: "link", id: running, key: siteKey(app.id) });
-          },
-        });
-        if (port.current === p && event.name === "save_app" && reply.isError)
-          dispatch({ type: "activity", name: "app_rejected" });
-        if (port.current === p)
-          p.postMessage({
-            type: "toolResult",
-            id: event.id,
-            ...reply,
-          } satisfies Request);
-      });
-      p.onDisconnect.addListener(() => {
-        void browser.runtime.lastError;
-        if (port.current === p) {
-          targetTabId.current = undefined;
-          consent.cancel();
-          port.current = null;
-          dispatch({ type: "offline" });
-        }
-      });
-      p.postMessage({
-        type: "status",
-        provider: current.current.provider,
-        account: current.current.account,
-      } satisfies Request);
-    } catch {
-      dispatch({ type: "offline" });
-    }
+    const { provider, account } = current.current;
+    void nativeStatus(provider, account, controller.signal).then(
+      (event) => {
+        if (!controller.signal.aborted) dispatch(event as Action);
+      },
+      (error) => {
+        if (!controller.signal.aborted)
+          dispatch({ type: "error", message: error.message });
+      },
+    );
   }
   useEffect(() => {
     if (!state.api) connect();
-    return () => {
-      const old = port.current;
-      port.current = null;
-      old?.disconnect();
-      builder.current?.abort();
-      consent.cancel();
-    };
+    return () => probe.current?.abort();
   }, [state.provider, state.account ?? state.provider, state.api]);
 
   function choose(choice: Selection, next: Settings = settings) {
-    if (current.current.running) return;
+    // Account changes from Settings start a draft, leaving the running chat alone.
+    if (busy || state.chats.find((c) => c.id === state.active)?.queue?.length)
+      openChat();
     const updated = applied(next, choice);
     if (choice.api && !current.current.api)
       updated.lastNative = selection(current.current);
@@ -242,12 +201,14 @@ function Root({
           "handoffWindow",
         ]);
       if (handoffWindow !== undefined && handoffWindow !== windowId) return;
-      if (!live || current.current.running) return;
+      if (!live || current.current.running.has(current.current.active ?? ""))
+        return;
       if (openApps) setView({ screen: "apps" });
       else if (openSettings) setView({ screen: "settings" });
       else if (typeof firstPrompt === "string") {
         const prefs = await getSettings();
-        if (!live || current.current.running) return;
+        if (!live || current.current.running.has(current.current.active ?? ""))
+          return;
         if (prefs.provider)
           dispatch({ type: "provider", ...fromSettings(prefs) });
         openChat(
@@ -284,7 +245,7 @@ function Root({
         );
         const after = fromSettings(prefs);
         if (
-          !current.current.running &&
+          !current.current.running.has(current.current.active ?? "") &&
           prefs.provider &&
           (!sameAccount(before, after) || before.model !== after.model)
         ) {
@@ -299,23 +260,7 @@ function Root({
       live = false;
       browser.storage.onChanged.removeListener(changed);
     };
-  }, [state.running]);
-
-  const [writeHistory] = useState(() => historyWriter(saved.chats));
-  // Save the prompt immediately, batch streamed fragments and flush on completion.
-  const lastTurn = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    const save = () =>
-      void writeHistory(state.chats).then(
-        () => setStorageError(false),
-        () => setStorageError(true),
-      );
-    const starting = state.running !== lastTurn.current;
-    lastTurn.current = state.running;
-    if (!state.running || starting) return save();
-    const timer = setTimeout(save, 300);
-    return () => clearTimeout(timer);
-  }, [state.chats, state.running, writeHistory]);
+  }, [busy]);
 
   useEffect(() => {
     let live = true;
@@ -362,10 +307,14 @@ function Root({
       }
     };
     void check();
-    if (scripts)
+    if (scripts) {
+      void browser.runtime
+        .sendMessage({ type: "resumePages" })
+        .catch(console.warn);
       void syncScripts().catch((e) =>
         dispatch({ type: "notice", message: e.message }),
       );
+    }
     const timer = setInterval(check, 1500);
     return () => {
       live = false;
@@ -373,86 +322,103 @@ function Root({
     };
   }, [scripts]);
 
-  function answer(call: Approval, decision: "once" | "chat" | "deny") {
-    if (!builder.current || !state.running) return;
-    if (decision === "chat" && call.readOnly)
-      grants.current.get(state.running)?.add(grantKey(call));
-    setApprovals((list) => list.filter((a) => a.id !== call.id));
-    void decide(settings, call.id, decision !== "deny").catch((e) =>
-      dispatch({ type: "notice", message: e.message }),
+  const [chatConnection, setChatConnection] =
+    useState<Connection>("connecting");
+  const client = useRef<ReturnType<typeof subscribe> | undefined>(undefined);
+  const [progress, setProgress] = useState(new Map<string, Live>());
+  const live = progress.get(state.active ?? "");
+  const question = live?.questions[0];
+  useEffect(() => {
+    let mounted = false;
+    const connection = subscribe((message) => {
+      if (message.type === "change") return dispatch(message.action);
+      if (message.type === "storage") return setStorageError(message.failed);
+      if (message.type === "live") {
+        setProgress((previous) => {
+          const next = new Map(previous);
+          if (message.live) next.set(message.id, message.live);
+          else next.delete(message.id);
+          return next;
+        });
+        return;
+      }
+      const s = current.current;
+      const chats = new Map(s.chats.map((c) => [c.id, c]));
+      for (const chat of message.changed) chats.set(chat.id, chat);
+      const next = message.order.flatMap((id) => chats.get(id) ?? []);
+      const running = new Map(
+        message.live.map(([id, job]) => [id, job.target]),
+      );
+      const active =
+        s.active && message.order.includes(s.active) ? s.active : undefined;
+      current.current = { ...s, chats: next, active, running };
+      if (!mounted && message.initial) {
+        mounted = true;
+        const waiting = message.live.find(
+          ([, job]) => job.questions.length || job.approvals.length,
+        );
+        const linked = message.tabs?.find(([tab]) => tab === initialTabId)?.[1];
+        const id = waiting?.[0] ?? linked ?? active ?? next[0]?.id;
+        if (id && id !== active)
+          current.current = reducer(current.current, { type: "open", id });
+      }
+      setState(current.current);
+      setProgress(new Map(message.live));
+      setStorageError(message.failed);
+      if (message.tabs) byTab.current = new Map(message.tabs);
+    }, setChatConnection);
+    client.current = connection;
+    return () => {
+      client.current = undefined;
+      connection.close();
+    };
+  }, []);
+  async function request(command: Command) {
+    if (!client.current) throw new Error("The chat service is disconnected.");
+    await client.current.send(command);
+  }
+  function control(command: Command) {
+    void request(command).catch((error) =>
+      dispatch({ type: "notice", message: error.message }),
     );
   }
-  function stop() {
-    consent.cancel();
-    if (builder.current) builder.current.abort();
-    else post({ type: "cancel" });
-  }
-  async function startBuilder(
-    s: State,
-    text: string,
-    picks: Picked[],
-    images: Image[],
-    options: Attachment,
-    retry: boolean,
-  ) {
-    const existing = s.chats.find((c) => c.id === s.active);
-    const chat =
-      retry && existing
-        ? { ...existing, messages: existing.messages.slice(0, -2) }
-        : existing;
-    const id = chat?.id ?? crypto.randomUUID();
-    const controller = new AbortController();
-    builder.current = controller;
-    const allowed = grants.current.get(id) ?? new Set<string>();
-    grants.current.set(id, allowed);
-    dispatch({ type: "start", id, prompt: text, picks, images, retry });
-    try {
-      if (s.api && s.api !== settings.apiProvider)
-        throw new Error("Set up this API provider again in Settings.");
-      const active = options.page ? await currentPage(windowId) : null;
-      if (
-        options.page &&
-        (active?.tabId !== page?.tabId || active?.url !== page?.url)
-      )
-        throw new Error(
-          "The active tab changed. Check the page and try again.",
-        );
-      await buildTool({
-        id,
-        chat,
-        text,
-        picks,
-        images,
-        toolId: chat?.appKeys[0] ?? s.draftApp,
-        settings: applied(settings, s),
-        attachment: options,
-        page: active,
-        allowed,
-        signal: controller.signal,
-        dispatch,
-        approval: (call) => setApprovals((list) => [...list, call]),
-        writing: setWriting,
+  function respond(question: string, decision: Decision) {
+    if (state.active && live)
+      control({
+        type: "answer",
+        id: state.active,
+        turn: live.turn,
+        question,
+        decision,
       });
-      dispatch({ type: "done" });
-    } catch (e) {
-      if (controller.signal.aborted) dispatch({ type: "cancelled" });
-      else dispatch({ type: "error", message: (e as Error).message });
-    } finally {
-      builder.current = null;
-      setWriting("");
-      setApprovals([]);
-    }
   }
-  const sending = useRef(false);
+  function answer(call: Approval, decision: Decision) {
+    respond(call.id, decision);
+  }
+  function stop() {
+    if (state.active && live)
+      control({ type: "stop", id: state.active, turn: live.turn });
+  }
+
+  const sending = useRef(new Set<string>());
   async function send(
     text: string,
     picks: Picked[] = [],
     retry = false,
     images: Image[] = [],
+    removal?: ToolContext["removal"],
+    immediate = false,
   ) {
     const s = current.current;
-    if (s.running || sending.current || s.status !== "ready") return false;
-    if (images.length && !s.api && !((s.host ?? 0) >= HOST_VERSION)) {
+    const id = removal ? undefined : s.active;
+    const lock = id ?? "";
+    if (
+      sending.current.has(lock) ||
+      s.status !== "ready" ||
+      chatConnection !== "ready"
+    )
+      return false;
+    if (images.length && !s.api && (s.host ?? 0) < HOST_VERSION) {
       dispatch({
         type: "notice",
         message:
@@ -460,82 +426,91 @@ function Root({
       });
       return false;
     }
-    setPrefill("");
-    if (s.access === "restricted") {
-      if (builder.current) return false;
-      const share = attachment && !!page && scripts;
-      void startBuilder(
-        s,
+    const enqueue =
+      !!id &&
+      (s.running.has(id) ||
+        (!retry && !!s.chats.find((c) => c.id === id)?.queue?.length));
+    if (enqueue && retry) return false;
+    sending.current.add(lock);
+    try {
+      const restricted = s.access === "restricted" && !removal;
+      const share = !restricted || (attachment && !!page && scripts);
+      const [tab] = share
+        ? await browser.tabs.query({ active: true, windowId })
+        : [];
+      const stamp = tab ? await fingerprint(tab.url) : undefined;
+      const now = current.current;
+      if (
+        s.active !== now.active ||
+        s.draftApp !== now.draftApp ||
+        !sameAccount(s, now) ||
+        s.access !== now.access
+      )
+        return false;
+      const target =
+        tab?.id === undefined
+          ? undefined
+          : { tabId: tab.id, url: pageAddress(tab.url), fingerprint: stamp };
+      if (
+        share &&
+        (!target ||
+          ((restricted || picks.length) &&
+            (target.tabId !== page?.tabId || target.url !== page?.url)))
+      )
+        throw new Error(
+          "The active tab changed. Check the page and try again.",
+        );
+      if (removal) {
+        const app = appsRef.current[siteKey(removal.appId)];
+        if (app?.kind !== "site" || !matchesUrl(app.matches, tab?.url))
+          throw new Error("Open a matching page to test this change.");
+        openChat(undefined, siteKey(removal.appId), "full");
+      }
+      const item: Pending = {
+        id: crypto.randomUUID(),
         text,
-        share ? picks : [],
+        picks: share ? picks : [],
         images,
-        { page: share, connectors },
-        retry,
-      );
-      return true;
-    }
-    if (!port.current) return false;
-    sending.current = true;
-    try {
-      return await start(s, text, picks, undefined, images);
-    } finally {
-      sending.current = false;
-    }
-  }
-  async function start(
-    s: State,
-    text: string,
-    picks: Picked[],
-    selected?: ToolContext["removal"],
-    images: Image[] = [],
-  ) {
-    const chat = s.chats.find((c) => c.id === s.active);
-    const scope = appsRef.current[chat?.appKeys[0] ?? s.draftApp ?? ""];
-    const app = scope?.kind === "site" ? scope : undefined;
-    const [tab] = await browser.tabs
-      .query({ active: true, windowId })
-      .catch(() => []);
-    if (
-      !port.current ||
-      (!selected && current.current.active !== s.active) ||
-      current.current.access !== s.access
-    )
-      return false;
-    if (selected && (!app || !matchesUrl(app.matches, tab?.url)))
-      throw new Error("Open a matching page to test this change.");
-    const id = chat?.id ?? crypto.randomUUID();
-    draft.current = {
-      id: scope?.kind === "html" ? scope.id : undefined,
-      saved: (key) => dispatch({ type: "link", id, key }),
-    };
-    removal.current = selected;
-    readVersions.current = new Map(app ? [[app.id, app.updatedAt]] : []);
-    targetTabId.current = tab?.id;
-    try {
-      post({
+        connectors: restricted ? connectors : [],
+        target,
+      };
+      setPrefill("");
+      const owner = id ?? crypto.randomUUID();
+      if (target && /^https?:/.test(target.url))
+        byTab.current.set(target.tabId, owner);
+      const selected = current.current;
+      await request({
         type: "send",
-        provider: s.provider,
-        account: s.account,
-        model: s.model,
-        prompt: contextBlock(tab, scope, picks) + (text || imagesOnly),
-        ...(images.length ? { images } : {}),
-        system: systemPrompt,
-        sessionId: chat?.sessionId,
+        id: owner,
+        item,
+        windowId,
+        retry,
+        removal,
+        immediate: immediate && enqueue,
+        queuedBehind: id && enqueue ? progress.get(id)?.turn : undefined,
+        model: selected.model,
+        draft: id
+          ? undefined
+          : {
+              ...selection(selected),
+              access: selected.access,
+              key: selected.draftApp,
+            },
       });
-    } catch {
-      targetTabId.current = undefined;
-      dispatch({ type: "offline" });
+      if (
+        !id &&
+        !current.current.active &&
+        current.current.draftApp === selected.draftApp
+      )
+        dispatch({ type: "open", id: owner });
+      return true;
+    } catch (error) {
+      if (removal) throw error;
+      dispatch({ type: "notice", message: (error as Error).message });
       return false;
+    } finally {
+      sending.current.delete(lock);
     }
-    if (selected) openChat(undefined, siteKey(selected.appId));
-    dispatch({
-      type: "start",
-      id,
-      prompt: text,
-      picks,
-      images,
-    });
-    return true;
   }
 
   function openChat(
@@ -545,84 +520,81 @@ function Root({
       ? "restricted"
       : "full",
   ) {
-    if (current.current.running) return;
+    const draft = id ? drafts.current.get(id) : undefined;
     setPrefill("");
-    setConnectors([]);
-    setAttachment(true);
+    setConnectors(draft?.connectors ?? []);
+    setAttachment(draft?.attachment ?? true);
     dispatch({ type: "open", id, key, access, native: settings.lastNative });
+    if (id && key) control({ type: "focus", id, key });
     setView({ screen: "chat" });
   }
+
+  // Only follow tabs that received a prompt. An unrelated
+  // tab keeps the current conversation available for a cross-tab follow-up.
+  useEffect(() => {
+    function activate(info: { windowId: number; tabId: number }) {
+      const id = byTab.current.get(info.tabId);
+      const s = current.current;
+      if (
+        info.windowId !== windowId ||
+        view.screen !== "chat" ||
+        !s.active ||
+        !id ||
+        id === s.active ||
+        !s.chats.some((c) => c.id === id)
+      )
+        return;
+      openChat(id);
+    }
+    const forget = (tabId: number) => {
+      byTab.current.delete(tabId);
+    };
+    browser.tabs.onActivated.addListener(activate);
+    browser.tabs.onRemoved.addListener(forget);
+    return () => {
+      browser.tabs.onActivated.removeListener(activate);
+      browser.tabs.onRemoved.removeListener(forget);
+    };
+  }, [view.screen, windowId]);
 
   const chat = state.chats.find((c) => c.id === state.active);
   const scope = apps[chat?.appKeys[0] ?? state.draftApp ?? ""];
   const back = () => setView({ screen: "chat" });
 
-  // Follow-ups written while a turn runs. Held here because the chat view remounts between chats.
-  const [queues, setQueues] = useState<Record<string, Queued[]>>({});
-  const forced = useRef(false);
-  const lastRunning = useRef<string | undefined>(undefined);
-  const queued = (state.active && queues[state.active]) || [];
-  function setQueued(change: (list: Queued[]) => Queued[]) {
-    const id = current.current.active;
-    if (id) setQueues((all) => ({ ...all, [id]: change(all[id] ?? []) }));
-  }
-  function move(item: string, to: number) {
-    setQueued((list) => {
-      const found = list.find((q) => q.id === item);
-      if (!found || to < 0 || to >= list.length) return list;
-      const rest = list.filter((q) => q !== found);
-      return [...rest.slice(0, to), found, ...rest.slice(to)];
-    });
-  }
-  async function sendQueued(id: string) {
-    const at = queued.findIndex((q) => q.id === id);
-    const item = queued[at];
-    if (!item || sending.current) return;
-    if (item.picks.length && item.url !== page?.url)
-      return dispatch({
-        type: "notice",
-        message:
-          "The page changed since you queued this. Edit it and pick again.",
-      });
-    // Leave the queue at once, and come back to the same place if it can't be sent.
-    setQueued((list) => list.filter((q) => q.id !== id));
-    if (!(await send(item.text, item.picks, false, item.images)))
-      setQueued((list) => [...list.slice(0, at), item, ...list.slice(at)]);
-  }
-  // A clean finish sends the next one. After Stop or an error the queue waits for you.
-  useEffect(() => {
-    const ended = lastRunning.current;
-    lastRunning.current = state.running;
-    if (!ended || state.running || ended !== state.active) return;
-    const now = forced.current;
-    forced.current = false;
-    const reply = state.chats.find((c) => c.id === ended)?.messages.at(-1);
-    const clean =
-      reply?.role === "assistant" && !reply.stopped && !reply.failed;
-    const next = queued[0];
-    if (next && (now || clean)) void sendQueued(next.id);
-  }, [state.running]);
+  // Bind controls to the chat shown when the user acted, even if the view
+  // changes before an animation finishes or the worker acknowledges it.
   const queue = {
-    items: queued,
-    add(item: Omit<Queued, "id" | "url">, now = false) {
-      const id = crypto.randomUUID();
-      setQueued((list) => {
-        const added = { ...item, id, url: page?.url };
-        return now ? [added, ...list] : [...list, added];
-      });
-      if (now) {
-        forced.current = true;
-        stop();
+    items: chat?.queue ?? [],
+    async remove(itemId: string) {
+      if (!chat) return false;
+      try {
+        await request({ type: "discard", id: chat.id, itemId });
+        return true;
+      } catch (error) {
+        dispatch({ type: "notice", message: (error as Error).message });
+        return false;
       }
     },
-    remove: (id: string) => setQueued((list) => list.filter((q) => q.id !== id)),
-    move,
-    clear: () => setQueued(() => []),
-    sendNow(id: string) {
-      if (!current.current.running) return void sendQueued(id);
-      move(id, 0);
-      forced.current = true;
-      stop();
+    move(itemId: string, to: number) {
+      if (chat) control({ type: "move", id: chat.id, itemId, to });
+    },
+    clear() {
+      if (chat?.queue)
+        control({
+          type: "clearQueue",
+          id: chat.id,
+          itemIds: chat.queue.map((item) => item.id),
+        });
+    },
+    sendNow(itemId: string) {
+      if (chat)
+        control({
+          type: "resume",
+          id: chat.id,
+          itemId,
+          windowId,
+          turn: live?.turn,
+        });
     },
   };
   function edit(key: string) {
@@ -633,14 +605,20 @@ function Root({
     openChat(existing?.id, key, restricted ? "restricted" : undefined);
   }
   function onFailure(id: string, text: string) {
-    if (!chat || chat.appKeys[0] !== id || state.running) return false;
+    if (!chat || chat.appKeys[0] !== id || busy) return false;
     if (!chat.messages.some((m) => m.role === "assistant" && m.fix === text))
-      dispatch({ type: "toolError", id: chat.id, text });
+      control({ type: "toolError", id: chat.id, text });
     return true;
   }
   return (
     <LibraryProvider apps={apps} edit={edit} onFailure={onFailure}>
-      {consent.dialog}
+      {question && view.screen === "chat" && (
+        <ConsentDialog
+          key={question.id}
+          request={question.request}
+          answer={(allow) => respond(question.id, allow ? "once" : "deny")}
+        />
+      )}
       <HealthProvider
         apps={sites}
         tabId={page?.tabId}
@@ -684,27 +662,27 @@ function Root({
             chats={state.chats}
             back={() => setView({ screen: "apps" })}
             openChat={(id) => openChat(id, view.key)}
-            busy={!!state.running}
-            canEdit={!state.api && state.status === "ready"}
+            busy={state.chats.some(
+              (c) => state.running.has(c.id) && c.appKeys.includes(view.key),
+            )}
+            canEdit={
+              !state.api &&
+              state.status === "ready" &&
+              chatConnection === "ready"
+            }
             removeFeature={async (featureId) => {
               if (app.kind !== "site") return;
               const feature = app.features.find((f) => f.id === featureId);
-              if (!feature || current.current.running || sending.current)
-                return;
-              sending.current = true;
-              try {
-                const text = `Remove the feature ${JSON.stringify(feature.name)} (id ${featureId}). Keep every other feature and verify the result.`;
-                const sent = await start(
-                  { ...state, active: undefined, draftApp: view.key },
-                  text,
-                  [],
-                  { appId: app.id, featureId, updatedAt: app.updatedAt },
-                );
-                if (!sent)
-                  throw new Error("Connect the browser agent and try again.");
-              } finally {
-                sending.current = false;
-              }
+              if (!feature) return;
+              const text = `Remove the feature ${JSON.stringify(feature.name)} (id ${featureId}). Keep every other feature and verify the result.`;
+              if (
+                !(await send(text, [], false, [], {
+                  appId: app.id,
+                  featureId,
+                  updatedAt: app.updatedAt,
+                }))
+              )
+                throw new Error("Connect the browser agent and try again.");
             }}
             newChat={() => openChat(undefined, view.key)}
             removed={() => setView({ screen: "apps" })}
@@ -718,9 +696,14 @@ function Root({
             options={{
               settings,
               sources,
+              chatConnection,
               prefill,
-              writing,
-              approval: approvals[0],
+              drafts: drafts.current,
+              writing: live?.writing ?? "",
+              approval: live?.approvals[0],
+              waiting: [...progress]
+                .filter(([, p]) => p.approvals.length || p.questions.length)
+                .map(([id]) => id),
               answer,
               connectors,
               setConnectors,
@@ -734,7 +717,9 @@ function Root({
             app={scope}
             scripts={scripts}
             storageError={storageError}
-            send={send}
+            send={(text, picks, retry, images, now) =>
+              send(text, picks, retry, images, undefined, now)
+            }
             queue={queue}
             stop={stop}
             reconnect={connect}
@@ -742,12 +727,13 @@ function Root({
             openApps={() => setView({ screen: "apps" })}
             openApp={(key) => setView({ screen: "app", key })}
             removeChat={(id) => {
-              grants.current.delete(id);
-              dispatch({ type: "remove", id });
+              drafts.current.delete(id);
+              control({ type: "remove", id });
             }}
             clearChats={() => {
-              grants.current.clear();
-              dispatch({ type: "clear" });
+              drafts.current.clear();
+              byTab.current.clear();
+              control({ type: "clear" });
             }}
             openChat={openChat}
             newChat={() => openChat()}
@@ -758,11 +744,14 @@ function Root({
 }
 
 async function mount() {
-  const [{ chats, provider, settings }, window, apps] = await Promise.all([
-    browser.storage.local.get(["chats", "provider", "settings"]),
-    browser.windows.getCurrent(),
-    readCatalog(),
-  ]);
+  const [{ chats, provider }, settings, window, apps, [tab]] =
+    await Promise.all([
+      browser.storage.local.get(["chats", "provider"]),
+      getSettings(),
+      browser.windows.getCurrent(),
+      readCatalog(),
+      browser.tabs.query({ active: true, currentWindow: true }),
+    ]);
   const saved = normalize(chats);
   const prefs = (settings ?? {}) as Settings;
   const chosen =
@@ -777,6 +766,7 @@ async function mount() {
       initialApps={apps}
       preferences={prefs}
       windowId={window.id!}
+      initialTabId={tab?.id}
       saved={{
         ...initial,
         provider: chosen.provider,

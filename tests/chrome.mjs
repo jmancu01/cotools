@@ -110,3 +110,15 @@ async function connect(child, extensionDir) {
   await cdp('Target.closeTarget', { targetId: settings.targetId });
   return { cdp, open, attach, extensionId };
 }
+
+// Install model fixtures in the document that runs provider requests.
+export async function modelPage(chrome, panel) {
+  await panel.ev(`(async()=>{
+    if(!await chrome.offscreen.hasDocument())
+      await chrome.offscreen.createDocument({url:'offscreen.html',reasons:['IFRAME_SCRIPTING'],justification:'Test background tools'});
+  })()`);
+  const {targetInfos} = await chrome.cdp('Target.getTargets',{filter:[{}]});
+  const target = targetInfos.find(t=>t.url==='chrome-extension://'+chrome.extensionId+'/offscreen.html');
+  if(!target) throw new Error('Missing offscreen page');
+  return chrome.attach(target.targetId);
+}
