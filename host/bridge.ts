@@ -17,7 +17,7 @@ export type ToolCall = {
 // this host through a Unix socket in a private directory, and the host relays
 // each call to the side panel over Native Messaging.
 export async function createBridge(forward: (call: ToolCall) => void) {
-  const directory = mkdtempSync(join(tmpdir(), "cotools-"));
+  const directory = mkdtempSync(join(tmpdir(), "tansy-"));
   const path = join(directory, "bridge.sock");
   const pending = new Map<string, (reply: ToolReply) => void>();
   const server = createServer((socket) => {

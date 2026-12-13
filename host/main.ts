@@ -48,7 +48,7 @@ function shutdown() {
   connected = false;
   lifetime.abort();
   turn?.abort();
-  bridge?.failAll("The Cotools side panel closed.");
+  bridge?.failAll("The Tansy side panel closed.");
   bridge?.close();
 }
 process.stdout.on("error", shutdown);
@@ -90,7 +90,7 @@ async function handle(request: Request) {
         message:
           "Could not detect " +
           provider.name +
-          ". Check the CLI and run npm run setup again.",
+          ". Check the CLI and run pnpm run setup again.",
       });
     }
     return;
@@ -120,7 +120,7 @@ async function handle(request: Request) {
     const provider = providers[request.provider ?? "claude"];
     prefix = provider.name + " failed: ";
     if (!provider.binary)
-      throw new Error(provider.name + " is not installed. Run npm run setup.");
+      throw new Error(provider.name + " is not installed. Run pnpm run setup.");
     // Only the full agent gets an MCP socket. Account queries and text
     // generation never expose the browser tools, even on a fresh port.
     bridge ??= await createBridge((call) => send({ type: "tool", ...call }));
@@ -131,7 +131,7 @@ async function handle(request: Request) {
     const mcp = {
       command: process.execPath,
       args: [fileURLToPath(new URL("./mcp.mjs", import.meta.url))],
-      env: { COTOOLS_SOCKET: bridge.path },
+      env: { TANSY_SOCKET: bridge.path },
     };
     await provider.chat(provider.binary, request, send, controller.signal, mcp);
     send({ type: controller.signal.aborted ? "cancelled" : "done" });

@@ -45,7 +45,7 @@ const css = `
 `;
 
 function overlay() {
-  const host = document.createElement("cotools-overlay");
+  const host = document.createElement("tansy-overlay");
   host.style.cssText =
     "all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important;display:block!important";
   const root = host.attachShadow({ mode: "closed" });
@@ -197,7 +197,7 @@ export function pick(): Promise<Picked | null> {
     };
     const target = (event: Event) => {
       const node = event.target;
-      if (!(node instanceof Element) || node.localName === "cotools-overlay")
+      if (!(node instanceof Element) || node.localName === "tansy-overlay")
         return;
       return node === document.documentElement ? document.body : node;
     };

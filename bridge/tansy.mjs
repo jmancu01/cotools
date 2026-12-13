@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Cotools CLI: optional folder sync for local HTML tools.
-//   node bridge/cotools.mjs connect <code>   pair with the extension, then leave the bridge running
-//   node bridge/cotools.mjs serve [folder]                          run the bridge in this terminal
-//   node bridge/cotools.mjs new <name> | status | stop | restart
+// Tansy CLI: optional folder sync for local HTML tools.
+//   node bridge/tansy.mjs connect <code>   pair with the extension, then leave the bridge running
+//   node bridge/tansy.mjs serve [folder]                          run the bridge in this terminal
+//   node bridge/tansy.mjs new <name> | status | stop | restart
 import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -19,7 +19,7 @@ const token = () => {
   if (!fs.existsSync(tokenFile)) fs.writeFileSync(tokenFile, randomBytes(24).toString('hex'), { mode: 0o600 });
   return fs.readFileSync(tokenFile, 'utf8').trim();
 };
-const VERSION = 5; // raise when the extension needs something new from a running bridge
+const VERSION = 6; // Replace older bridges that also served agent endpoints.
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const fail = message => { console.error(message); process.exit(1); };
 
@@ -59,7 +59,7 @@ root.querySelector('#go').addEventListener('click', () => tk.toast('Hello from $
   await start();
   console.log('Running. The extension stays connected.');
 } else if (command === 'setup') {
-  console.log('Folder sync needs no setup. Open Folder sync in Cotools to copy the connect command.');
+  console.log('Folder sync needs no setup. Open Folder sync in Tansy to copy the connect command.');
 } else if (command === 'connect') {
   await connect(arg);
 } else if (command === 'serve') {
@@ -69,10 +69,10 @@ root.querySelector('#go').addEventListener('click', () => tk.toast('Hello from $
 }
 
 async function connect(code) {
-  if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code || '')) fail('Usage: connect <code>  (copy the prompt from Cotools)');
+  if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code || '')) fail('Usage: connect <code>  (copy the prompt from Tansy)');
   if ((await local('/status'))?.version !== VERSION) await start();
   await local('/allow', { code });
-  console.log('Waiting for Cotools in Chrome…');
+  console.log('Waiting for Tansy in Chrome…');
   for (let i = 0; i < 240; i++) {
     if ((await local('/status'))?.paired === code) {
       console.log(`Connected. Folder sync runs in the background. Stop it with node "${self}" stop`);
@@ -80,7 +80,7 @@ async function connect(code) {
     }
     await sleep(500);
   }
-  fail('Cotools did not answer. Keep its connect screen open in Chrome, copy the prompt again, and retry.');
+  fail('Tansy did not answer. Keep its connect screen open in Chrome, copy the prompt again, and retry.');
 }
 
 // Starts the bridge in the background, replacing one that is already running.
@@ -154,6 +154,6 @@ function serve(folder) {
   });
   server.on('error', e => fail(e.code === 'EADDRINUSE' ? `Port ${port} is already in use. Is the bridge already running? (status)` : e.message));
   server.listen(port, '127.0.0.1', () => {
-    console.log(`Cotools bridge on 127.0.0.1:${port}, watching ${folder}`);
+    console.log(`Tansy bridge on 127.0.0.1:${port}, watching ${folder}`);
   });
 }

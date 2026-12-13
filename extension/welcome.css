@@ -1,37 +1,24 @@
-/* Glaze's black canvas, Stripe's headline and progress bar, Magnific's card. */
-body{margin:0;min-height:100vh;background:var(--bg);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+/* Layout of the welcome page. The parts and colours are the design system's, in its dark mode. */
+@font-face{font-family:"Instrument Sans";src:url(assets/instrument-sans.woff2) format("woff2");font-weight:400 700;font-display:swap}
+body{margin:0;min-height:100vh;background:var(--bg);font-size:14px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 canvas{position:fixed;inset:0;width:100%;height:100%}
 .hero,.side{position:relative}
 .hero{display:flex;flex-direction:column;justify-content:space-between;padding:36px 12px 48px clamp(28px,4vw,72px)}
-.hero .two{font-size:clamp(24px,2.3vw,38px);line-height:1.22;letter-spacing:-.028em;max-width:21em}
+.word{display:inline-flex;align-items:center;gap:.32em;font:600 1em/1 "Instrument Sans",var(--sans);letter-spacing:-.035em}
+.ui .hero h1{font:500 clamp(24px,2.3vw,38px)/1.22 "Instrument Sans",var(--sans);letter-spacing:-.028em;max-width:21em;color:var(--ink-2)}.ui .hero h1 b{color:var(--ink)}
 .side{display:flex;flex-direction:column;justify-content:center;padding:72px clamp(24px,4vw,72px) 36px}
-.progress{position:absolute;top:44px;right:clamp(24px,4vw,72px)}
+.ui .side>progress{position:absolute;top:44px;right:clamp(24px,4vw,72px);width:96px;height:4px}
 #card{width:100%;max-width:520px;margin:0 auto}
-.connect .panel-card{padding:10px;border-radius:22px}.connect .pills{margin-bottom:10px}
-#card h2{font:600 18px/1.3 var(--display);letter-spacing:-.02em;padding:8px 8px 14px}
-.asks{display:flex;flex-direction:column;gap:8px}.asks button{display:flex;align-items:center;gap:12px;min-height:52px;padding:0 12px;border-radius:12px;box-shadow:var(--ring);background:var(--surface);text-align:left}.asks button>svg{color:var(--ink-2);width:18px;height:18px;margin-left:auto}.asks .mark{display:grid;place-items:center;width:24px;height:24px;flex:none}
-@media(hover:hover) and (pointer:fine){.asks button:hover{background:#222}}
-
-#still{width:min(32vw,37vh);align-self:center;filter:invert(1);opacity:.85}
-#card,.box-in,.command{min-width:0}
-.connect .link{color:var(--ink-2);font-size:13px;text-underline-offset:3px}
-.connect .link:hover,.connect .hint .link{color:var(--ink);text-decoration:underline}
-.ready,.selection,.command{display:flex;align-items:center;gap:8px}
-.ready{color:var(--ok);font-weight:500}
-.selection,.hint{font-size:13px;color:var(--ink-2)}
-.selection{justify-content:space-between}
-.command{position:relative}
-.command .prompt{flex:1;padding-right:44px}
-.command button{position:absolute;right:2px;width:40px;height:40px;display:grid;place-items:center;color:var(--ink-2)}
-.command button:hover{color:var(--ink)}
-.command button.copied{color:var(--ok)}
-#error:not(:empty){max-width:520px;margin:12px auto 0;color:#ffb3af}
-#card button:disabled{opacity:.65;cursor:wait}
+#still{width:min(32vw,37vh);align-self:center;filter:invert(1);opacity:.85;outline:0}
+#card [data-ui=item] b{white-space:normal}
+#card [data-models]{height:auto;min-height:var(--h-s);white-space:normal;line-height:1.4;color:var(--ink-2)}
+#card .prompt{min-width:0}
+#error:not(:empty){max-width:520px;margin:12px auto 0;color:var(--danger)}
 @media(max-width:860px){
   body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
   canvas{position:absolute;height:320px;mask-image:linear-gradient(#000 60%,transparent)}
   .hero{padding:24px 24px 36px;gap:160px}
   #still{position:absolute;top:78px;width:112px}
   .side{padding:24px 16px;justify-content:flex-start}
-  .progress{top:-10px}
+  .ui .side>progress{top:-10px}
 }

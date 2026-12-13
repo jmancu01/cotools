@@ -195,7 +195,7 @@ export function reducer(state: State, action: Action): State {
         running: undefined,
         status: "offline",
         error:
-          "Bridge disconnected. Run npm run setup in the Cotools folder, then reconnect.",
+          "Bridge disconnected. Run pnpm run setup in the Tansy folder, then reconnect.",
       };
     case "status":
       if (action.provider !== state.provider) return state;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerToolRuntime } from "../extension/background.js";
 import { parseTool } from "../extension/parse.js";
+import { hostName } from "../shared/protocol";
 import { deleteApp, listApps, saveApp, syncScripts } from "../shared/apps";
 
 type RecordMap = Record<string, any>;
@@ -350,21 +351,25 @@ test("Stale chat and theme edits neither overwrite newer versions nor recreate d
 test("An approved AI tool reaches the selected native provider without folder sync", async () => {
   const { chrome, send, local, messages } = setup();
   const onMessage = event();
+  const hosts: string[] = [];
   Object.assign(chrome.runtime, {
-    connectNative: () => ({
-      onMessage,
-      onDisconnect: event(),
-      disconnect() {},
-      postMessage(request: RecordMap) {
-        assert.equal(request.type, "complete");
-        assert.equal(request.provider, "codex");
-        assert.deepEqual(request.messages, [
-          { role: "user", content: "hello" },
-        ]);
-        onMessage.emit({ type: "text", text: "answer" });
-        onMessage.emit({ type: "result" });
-      },
-    }),
+    connectNative: (name: string) => {
+      hosts.push(name);
+      return {
+        onMessage,
+        onDisconnect: event(),
+        disconnect() {},
+        postMessage(request: RecordMap) {
+          assert.equal(request.type, "complete");
+          assert.equal(request.provider, "codex");
+          assert.deepEqual(request.messages, [
+            { role: "user", content: "hello" },
+          ]);
+          onMessage.emit({ type: "text", text: "answer" });
+          onMessage.emit({ type: "result" });
+        },
+      };
+    },
   });
   await local.set({ provider: "codex" });
   const id = "writer";
@@ -380,6 +385,7 @@ test("An approved AI tool reaches the selected native provider without folder sy
     params: { prompt: "hello" },
   });
   assert.equal(answer, "answer");
+  assert.deepEqual(hosts, [hostName]);
   assert(!messages.some((m) => m.op === "poll" || m.op === "ai"));
 });
 

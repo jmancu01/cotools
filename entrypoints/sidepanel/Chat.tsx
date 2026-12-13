@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import Markdown from "react-markdown";
-import { I, claudeMark } from "../../extension/kit.js";
+import { I } from "../../extension/kit.js";
 import {
   ModelMenu,
   Connectors,
@@ -41,10 +41,12 @@ export function Head({
   children?: ReactNode;
 }) {
   return (
-    <header className="phead">
+    <header className="phead" data-ui="header">
       {left}
       <h1 id="title">{title}</h1>
-      <div className="actions">{children}</div>
+      <div className="actions" data-part="actions">
+        {children}
+      </div>
     </header>
   );
 }
@@ -65,7 +67,8 @@ const steps: Record<string, { label: string; icon: string }> = {
 // Claude Code loads deferred tools with ToolSearch. It is not a user-visible step.
 const hidden = new Set(["ToolSearch"]);
 type ToolPart = Extract<Part, { kind: "tool" }>;
-const toolName = (part: ToolPart) => part.name.replace(/^mcp__cotools__/, "");
+const toolName = (part: ToolPart) =>
+  part.name.replace(/^mcp__(?:tansy|cotools)__/, "");
 const stepOf = (name: string) => steps[name] ?? { label: name, icon: I.tool };
 
 function Trail({ parts, live }: { parts: ToolPart[]; live: boolean }) {
@@ -128,7 +131,7 @@ function Parts({ parts, live }: { parts: Part[]; live: boolean }) {
     Array.isArray(group) ? (
       <Trail key={i} parts={group} live={live && i === groups.length - 1} />
     ) : (
-      <div key={i} className="say">
+      <div key={i} className="say" data-ui="response">
         <Reply text={group} />
       </div>
     ),
@@ -354,8 +357,7 @@ export function ChatView({
       setPicks([]);
     }
   }
-  const skin = provider === "codex" ? "gpt" : "claude";
-  const claude = skin === "claude";
+  const skin = "tansy";
   const filled = !!chat?.messages.length;
   const alerts = (
     <>
@@ -394,19 +396,31 @@ export function ChatView({
   const composer = (
     <form
       className="box composer"
+      data-ui="ask"
+      id="ask"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
       }}
     >
       {building && tool && (
-        <button type="button" className="scope" onClick={options.tools}>
+        <button
+          type="button"
+          className="scope"
+          data-ui="chip"
+          onClick={options.tools}
+        >
           <Icon html={I.tool} />
           <span>{tool.name}</span>
         </button>
       )}
       {app && (
-        <button type="button" className="scope" onClick={() => openApp(app.id)}>
+        <button
+          type="button"
+          className="scope"
+          data-ui="chip"
+          onClick={() => openApp(app.id)}
+        >
           <Icon html={I.tool} />
           <span>{app.name}</span>
           <small>{app.enabled ? "On" : "Off"}</small>
@@ -443,12 +457,8 @@ export function ChatView({
               : app
                 ? "What should change in this app?"
                 : filled
-                  ? claude
-                    ? "Reply…"
-                    : "Ask anything"
-                  : claude
-                    ? "How can I help you today?"
-                    : "Ask anything"
+                  ? "Reply…"
+                  : "Ask about this page…"
         }
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
@@ -459,11 +469,14 @@ export function ChatView({
           }
         }}
       />
-      <div className="tools">
+      <div className="tools" data-part="bar">
         <span id="context">
           <button
             type="button"
             className="ib more"
+            data-ui="button"
+            data-size="small"
+            data-variant="ghost"
             popoverTarget="more"
             aria-label="Add"
             title="Add"
@@ -478,6 +491,7 @@ export function ChatView({
             <button
               type="button"
               className="ctx"
+              data-ui="chip"
               aria-pressed={options.attachment}
               data-use-page=""
               title={
@@ -495,7 +509,7 @@ export function ChatView({
             </button>
           )}
         </span>
-        <span className="grow" />
+        <span className="grow" data-grow="" />
         <span
           id="pickModel"
           className={status}
@@ -508,6 +522,9 @@ export function ChatView({
           <button
             type="button"
             className="model"
+            data-ui="button"
+            data-size="small"
+            data-variant="ghost"
             popoverTarget="models"
             aria-label="AI provider"
             disabled={busy}
@@ -521,6 +538,7 @@ export function ChatView({
             <button
               type="button"
               className="go press"
+              data-part="send"
               title="Stop response"
               aria-label="Stop response"
               onClick={stop}
@@ -531,6 +549,7 @@ export function ChatView({
             <button
               type="submit"
               className="go press"
+              data-part="send"
               title="Send message"
               aria-label="Send message"
               disabled={status !== "ready" || !draft.trim()}
@@ -588,7 +607,7 @@ export function ChatView({
         )}
       </Head>
       <div id="recents" popover="auto">
-        <nav aria-label="Cotools">
+        <nav aria-label="Tansy">
           <button type="button" title="Apps" onClick={openApps}>
             <Icon html={I.tool} />
             Apps
@@ -631,11 +650,12 @@ export function ChatView({
       </div>
       <main id="view">
         {!scripts && <ScriptsBanner />}
-        <div className={"chat " + skin}>
+        <div className="chat">
           {filled ? (
             <>
               <div
                 className="log"
+                data-ui="thread"
                 ref={log}
                 onScroll={(e) => {
                   const m = e.currentTarget;
@@ -648,7 +668,9 @@ export function ChatView({
                     if (m.role === "user")
                       return (
                         <div key={i} className="turn user">
-                          <p className="me">{m.text}</p>
+                          <p className="me" data-ui="message" data-from="user">
+                            {m.text}
+                          </p>
                           {m.picks?.length ? (
                             <Picks picks={m.picks} windowId={windowId} />
                           ) : null}
@@ -677,7 +699,7 @@ export function ChatView({
                             <ToolPreview id={m.toolId} skin={skin} />
                           ))}
                         {live && approval && (
-                          <div className="ask">
+                          <div className="ask" data-ui="approval">
                             <p>
                               <b>{shortName(approval.connector)}</b> ·{" "}
                               {approval.tool.replaceAll("_", " ")}
@@ -710,16 +732,9 @@ export function ChatView({
                           </div>
                         )}
                         {live ? (
-                          claude ? (
-                            <div className="sig work">
-                              <Icon html={claudeMark(26)} />
-                              <span className="shine">Working…</span>
-                            </div>
-                          ) : (
-                            <p className="step">
-                              <span className="shine">Working…</span>
-                            </p>
-                          )
+                          <p className="step">
+                            <span className="shine">Working…</span>
+                          </p>
                         ) : m.failed ? (
                           <div className="err" role="alert">
                             <p>{m.failed}</p>
@@ -802,16 +817,13 @@ export function ChatView({
                 <p className="fine">
                   {building
                     ? "Review tools before you run them."
-                    : claude
-                      ? "Claude is AI and can make mistakes. Please double-check responses."
-                      : "Codex can make mistakes. Check important info."}
+                    : "Browser can use local CLI tools without asking."}
                 </p>
               </div>
             </>
           ) : (
             <div className="empty">
               <h1 className="greet">
-                {claude && <Icon html={claudeMark(28)} />}
                 <span>
                   {building
                     ? tool
@@ -819,9 +831,7 @@ export function ChatView({
                       : "What should we build?"
                     : app
                       ? "Change " + app.name
-                      : claude
-                        ? hello()
-                        : "What are you working on?"}
+                      : hello()}
                 </span>
               </h1>
               {alerts}
@@ -913,7 +923,7 @@ function hello() {
 export function ScriptsBanner() {
   return (
     <div id="warn" role="note">
-      <span>Cotools can’t change pages yet. Turn on “Allow User Scripts”.</span>
+      <span>Tansy can’t change pages yet. Turn on “Allow User Scripts”.</span>
       <button
         className="btn small press"
         onClick={() =>

@@ -1,9 +1,10 @@
-import { sp, esc, I, claudeMark, gptMark } from './kit.js';
+import { sp, esc, ic, claudeMark, gptMark } from './brand.js';
 import { liquidLogo } from './logo.js';
-import { getSettings, saveSettings, APP, copyText } from './connect.js';
+import { getSettings, saveSettings, APP } from './connect.js';
 import { AGENTS, accountOf, builtinReady, nativeStatus, signIn } from './ai.js';
 import { WELCOME } from './sites.js';
 
+__ui.mount(document.body, { theme: { mode: 'dark' } });
 const $ = s => document.querySelector(s);
 const wide = () => innerWidth > 860;
 $('#word').innerHTML = sp.word(24);
@@ -13,18 +14,19 @@ try {
   }
 } catch { /* Keep the static mark if the shader cannot compile. */ }
 
-const button = (label, attr, kind = 'wide') => sp.button(label, { kind, attrs: 'data-' + attr });
-const waiting = text => `<p class="status" role="status"><span class="wait-dot"></span>${text}</p>`;
-const change = '<button type="button" class="link" data-change>Change agent</button>';
+const button = (label, attr, variant = 'primary') => `<button type="button" data-ui="button" data-variant="${variant}" data-wide data-${attr}>${label}</button>`;
+const waiting = text => `<p data-ui="status" data-live role="status">${text}</p>`;
+const change = '<button type="button" data-ui="button" data-variant="ghost" data-size="small" data-change>Change agent</button>';
 const modelNames = { anthropic: 'Anthropic API', openai: 'OpenAI API', builtin: 'Chrome’s built-in model' };
 
 function show(step, bold, rest, title, body) {
   const n = { connect: 1, allow: 2, done: 3 }[step];
   document.body.dataset.step = step;
-  $('.progress').style.setProperty('--p', n / 3);
-  $('.progress').setAttribute('aria-valuenow', n);
+  $('progress').value = n;
   $('h1').innerHTML = `<b>${esc(bold)}</b> ${rest}`;
-  $('#card').innerHTML = `<div class="panel-card">${title}<div class="box-in">${body}</div></div>`;
+  const choosing = document.activeElement?.hasAttribute('data-agent');
+  $('#card').innerHTML = `<div data-ui="card">${title}${body}</div>`;
+  if (choosing) $(`[data-agent="${agent}"]`)?.focus({ preventScroll: true });
   $('#error').textContent = '';
 }
 
@@ -42,12 +44,15 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
   agent = selected;
   account = selectedAccount;
   const app = APP[agent];
-  const pills = sp.pills([['claude', APP.claude, claudeMark(15)], ['codex', APP.codex, gptMark(15)]], agent, 'data-agent');
+  const pills = `<div data-ui="segmented" data-wide data-value="${agent}" aria-label="Your agent">
+    <button value="claude" data-agent="claude">${claudeMark(15)}${APP.claude}</button>
+    <button value="codex" data-agent="codex">${gptMark(15)}${APP.codex}</button>
+  </div>`;
   function card(content) {
     show('connect', 'Change any website by asking.', 'Choose the agent you use on this computer.', pills,
-      content + '<button type="button" class="link" data-models>Use an API key or Chrome’s built-in model for tools</button>');
+      content + '<button type="button" data-ui="button" data-variant="ghost" data-size="small" data-models>Use an API key or Chrome’s built-in model for tools</button>');
   }
-  if (login) card(waiting(`Finish signing in to ${app} in your browser.`) + button('Cancel', 'retry', 'quiet'));
+  if (login) card(waiting(`Finish signing in to ${app} in your browser.`) + button('Cancel', 'retry', 'ghost'));
   else if (!existing) card(waiting(`Checking ${app}…`));
   else timer = setTimeout(() => card(waiting(`Checking ${app}…`)), 600);
   let status, error;
@@ -64,19 +69,25 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
   clearTimeout(timer);
   if (status?.provider === agent && status.signedIn) {
     if (existing) return checkScripts(signal, true);
-    card(`<p class="ready" role="status">${I.check} Signed in to ${app}</p>
+    card(`<p data-ui="status" data-tone="ok" role="status">Signed in to ${app}</p>
       <p>In agent mode, ${app} can run commands, edit files and change pages without asking for approval.</p>
       ${button(`Continue with ${app}`, 'continue')}`);
   } else if (status?.provider === agent || login) {
     const command = agent === 'codex' ? 'codex login' : 'claude auth login';
-    card(`<p role="status">${error ? esc(error.message) : `Sign in to ${app} to use your account in Cotools.`}</p>
+    card(`<p role="status">${error ? esc(error.message) : `Sign in to ${app} to use your account in Tansy.`}</p>
       ${button(`Sign in to ${app}`, 'login')}
-      <p class="hint">You can also run <code>${command}</code> in Terminal, then <button class="link" data-retry>check again</button>.</p>`);
+      <div data-ui="row" data-align="between">
+        <span class="muted">Or run <code>${command}</code> in Terminal.</span>
+        <button data-ui="button" data-size="small" data-retry>Check again</button>
+      </div>`);
   } else {
-    const message = error?.offline ? 'Chrome couldn’t reach the Cotools host.' : `Couldn’t detect ${app} on this computer.`;
+    const message = error?.offline ? 'Chrome couldn’t reach the Tansy host.' : `Couldn’t detect ${app} on this computer.`;
     card(`<p role="status">${message}</p>
-      <ol class="steps"><li>Make sure ${app} is installed.</li><li>Run this in Terminal from the Cotools folder.</li></ol>
-      <div class="command">${sp.prompt('npm run setup')}<button type="button" aria-label="Copy setup command" data-copy>${I.copy}</button></div>
+      <ol data-ui="steps"><li>Make sure ${app} is installed.</li><li>Run this in Terminal from the Tansy folder.</li></ol>
+      <div data-ui="row">
+        <pre data-ui="code" id="prompt" class="prompt" data-grow>pnpm run setup</pre>
+        <button type="button" data-ui="button" data-icon="copy" data-square aria-label="Copy setup command" data-copy="#prompt"></button>
+      </div>
       ${button('Check again', 'retry')}`);
   }
 }
@@ -89,16 +100,16 @@ async function checkScripts(signal, refresh = false) {
   const source = modelNames[settings.provider] || APP[agent];
   if (refresh || document.body.dataset.step !== step) {
     if (!allowed) {
-      show(step, `${source} is ready.`, 'One switch lets Cotools run your changes on websites.',
-        '<h2>Let Cotools change pages</h2>',
-        `<ol class="steps"><li>Open the extension’s settings in Chrome.</li><li>Turn on “Allow User Scripts”.</li><li>Come back here.</li></ol>
+      show(step, `${source} is ready.`, 'One switch lets Tansy run your changes on websites.',
+        '<h2>Let Tansy change pages</h2>',
+        `<ol data-ui="steps"><li>Open the extension’s settings in Chrome.</li><li>Turn on “Allow User Scripts”.</li><li>Come back here.</li></ol>
         ${button('Open settings', 'settings')}${waiting('Waiting for the switch…')}${change}`);
     } else {
       show(step, settings.name ? `You’re set, ${settings.name}.` : 'You’re set.', 'Choose an example to open the site with a prompt ready to send.',
         '<h2>Try one</h2>',
-        `<div class="asks">${WELCOME.map((w, i) => `<button type="button" class="press" data-try="${i}"><span class="mark">${w.icon}</span><span>${esc(w.ask)}</span>${I.right}</button>`).join('')}</div>
-        ${button('Open Cotools', 'open')}
-        <div class="selection"><span>${source}</span>${change}</div>`);
+        `<div data-ui="list">${WELCOME.map((w, i) => `<button type="button" data-ui="item" data-try="${i}"><span data-part="tile">${w.icon}</span><div><b>${esc(w.ask)}</b></div>${ic('right')}</button>`).join('')}</div>
+        ${button('Open Tansy', 'open')}
+        <div data-ui="row" data-align="between"><span class="muted">${source}</span>${change}</div>`);
     }
   }
   timer = setTimeout(() => checkScripts(signal), 1000);
@@ -135,14 +146,9 @@ async function useAgent() {
 // so a failed open cannot leave a stale prompt for a later session.
 async function handleClick(button) {
   const data = button.dataset;
-  if (data.agent) return checkAgent(data.agent);
   if ('change' in data) return load(true);
   if ('continue' in data) return useAgent();
   if ('login' in data || 'retry' in data) return checkAgent(agent, { login: 'login' in data, selectedAccount: account });
-  if ('copy' in data) {
-    if (!await copyText(button, $('.prompt').textContent)) throw new Error('Select the command and copy it manually.');
-    return;
-  }
   if ('settings' in data) return chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
   if ('models' in data || 'try' in data || 'open' in data) {
     await chrome.sidePanel.open({ windowId });
@@ -155,9 +161,17 @@ async function handleClick(button) {
   }
 }
 
+$('#card').addEventListener('change', event => {
+  if (event.target.matches('[data-ui=segmented]')) checkAgent(event.target.dataset.value);
+});
 $('#card').addEventListener('click', event => {
   const button = event.target.closest('button');
-  if (!button) return;
+  if (!button || button.hasAttribute('data-copy')) return;
+  if (button.dataset.agent) {
+    // A click may arrive before the design system mounts the radio group.
+    if (button.dataset.agent !== agent) checkAgent(button.dataset.agent);
+    return;
+  }
   button.disabled = true;
   $('#error').textContent = '';
   handleClick(button).catch(error => { $('#error').textContent = error.message; })

@@ -20,7 +20,7 @@ export type App = {
 export type AppChange = Partial<Omit<App, "createdAt" | "updatedAt">>;
 
 export const userScriptsHelp =
-  "Turn on “Allow User Scripts” for Cotools in chrome://extensions (Details), then try again.";
+  "Turn on “Allow User Scripts” for Tansy in chrome://extensions (Details), then try again.";
 
 // Chrome documents a synchronous throw as the way to detect the user toggle.
 export function userScriptsAvailable() {
@@ -33,7 +33,7 @@ export function userScriptsAvailable() {
 }
 
 // run_js uses its own world so that eval-style compilation is allowed there.
-export const runWorld = "cotools";
+export const runWorld = "tansy";
 let configured: Promise<void> | undefined;
 export function configureWorlds() {
   configured ??= Promise.all([
@@ -61,7 +61,7 @@ export async function listApps(): Promise<App[]> {
 // Adds, replaces or removes (empty css) the app's stylesheet in a document.
 export function styleCode(id: string, css: string) {
   return `(() => {
-  const styles = (globalThis.__cotoolsStyles ??= {});
+  const styles = (globalThis.__tansyStyles ??= {});
   let sheet = styles[${JSON.stringify(id)}];
   const css = ${JSON.stringify(css)};
   if (!css.trim()) {
@@ -81,8 +81,8 @@ export function scriptCode(app: Pick<App, "id" | "name" | "js">) {
   return `(async () => {
 ${app.js}
 })().catch((error) => {
-  (globalThis.__cotoolsErrors ??= {})[${JSON.stringify(app.id)}] = String((error && error.stack) || error);
-  console.error(${JSON.stringify("[Cotools] " + app.name + ":")}, error);
+  (globalThis.__tansyErrors ??= {})[${JSON.stringify(app.id)}] = String((error && error.stack) || error);
+  console.error(${JSON.stringify("[Tansy] " + app.name + ":")}, error);
 });`;
 }
 
@@ -126,7 +126,7 @@ const appScriptId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-(?:css|js)$/i;
 // an old snapshot after a save has completed in another extension context.
 export async function syncScripts() {
   if (!userScriptsAvailable()) return false;
-  await navigator.locks.request("cotools-apps", async () => {
+  await navigator.locks.request("tansy-apps", async () => {
     await reconcile(await listApps());
   });
   return true;
@@ -159,7 +159,7 @@ async function commitApps(before: App[], next: App[]) {
   } catch (error) {
     await reconcile(before).catch((rollbackError) =>
       console.warn(
-        "Cotools could not restore app registrations.",
+        "Tansy could not restore app registrations.",
         rollbackError,
       ),
     );
@@ -190,7 +190,7 @@ export async function applyStyles(app: App, removed = false) {
 
 export async function saveApp(change: AppChange) {
   if (!userScriptsAvailable()) throw new Error(userScriptsHelp);
-  return navigator.locks.request("cotools-apps", async () => {
+  return navigator.locks.request("tansy-apps", async () => {
     const apps = await listApps();
     const existing = change.id
       ? apps.find((a) => a.id === change.id)
@@ -233,7 +233,7 @@ export async function saveApp(change: AppChange) {
 
 export async function deleteApp(id: string) {
   if (!userScriptsAvailable()) throw new Error(userScriptsHelp);
-  return navigator.locks.request("cotools-apps", async () => {
+  return navigator.locks.request("tansy-apps", async () => {
     const apps = await listApps();
     const app = apps.find((a) => a.id === id);
     if (!app) throw new Error("No app has id " + id);

@@ -1,8 +1,6 @@
-/* The chat's component block. A skin only changes tokens, so it looks native in either chat. */
+/* The chat's component block, on the design system's tokens. */
 :host { display: block; margin: 16px 0; }
 .tool-block { --edge: var(--line); border-radius: var(--b-r, 18px); background: var(--surface); box-shadow: 0 0 0 1px var(--line); overflow: clip; font: 14px/1.45 var(--sans); color: var(--ink); }
-.tool-block[data-skin=claude] { --surface: light-dark(#fff, #30302e); --ink: light-dark(#141413, #faf9f5); --ink-2: light-dark(#6b6a65, #b0aea5); --line: light-dark(rgb(31 30 29/.14), rgb(222 220 209/.16)); --edge: var(--line); --solid: light-dark(#141413, #faf9f5); --on-solid: light-dark(#fff, #141413); --stage: light-dark(#f5f4ed, #262624); --r-control: 8px; --h: 32px; --b-r: 12px; }
-.tool-block[data-skin=gpt] { --surface: light-dark(#fff, #212121); --ink: light-dark(#0d0d0d, #fff); --ink-2: light-dark(#6b6b6b, #afafaf); --line: light-dark(rgb(0 0 0/.1), rgb(255 255 255/.15)); --edge: var(--line); --solid: light-dark(#0d0d0d, #fff); --on-solid: light-dark(#fff, #0d0d0d); --stage: light-dark(#f4f4f4, #2f2f2f); --r-control: 99px; --h: 34px; --b-r: 18px; }
 .tool-block [data-part=stage] { display: grid; justify-items: center; padding: 20px 16px; background: var(--stage, var(--inset)); }
 .tool-block iframe { display: block; width: 100%; max-width: 280px; height: 120px; border: 0; border-radius: 18px; background: none; box-shadow: 0 0 0 1px rgb(0 0 0/.07), 0 1px 3px rgb(0 0 0/.06), 0 12px 32px -10px rgb(0 0 0/.2); }
 .tool-block[data-grow] iframe { transition: height var(--mid) var(--out); }

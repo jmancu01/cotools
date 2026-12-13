@@ -4,8 +4,8 @@ import { browserTools } from "../shared/browser-tools";
 import type { ToolReply } from "../shared/protocol";
 
 // A minimal MCP stdio server (JSON-RPC, one message per line). Each tool call
-// is relayed to the Cotools host, which asks the side panel to execute it.
-const socketPath = process.env.COTOOLS_SOCKET;
+// is relayed to the Tansy host, which asks the side panel to execute it.
+const socketPath = process.env.TANSY_SOCKET;
 const timeout = 5 * 60 * 1000;
 let socket: Socket | undefined;
 let next = 0;
@@ -17,14 +17,14 @@ function failure(text: string): ToolReply {
 
 function bridge() {
   if (socket && !socket.destroyed) return socket;
-  if (!socketPath) throw new Error("COTOOLS_SOCKET is not set.");
+  if (!socketPath) throw new Error("TANSY_SOCKET is not set.");
   const s = connect(socketPath);
   socket = s;
   s.on("error", () => {});
   s.on("close", () => {
     if (socket === s) socket = undefined;
     for (const done of waiting.values())
-      done(failure("The Cotools side panel disconnected."));
+      done(failure("The Tansy side panel disconnected."));
     waiting.clear();
   });
   createInterface({ input: s, crlfDelay: Infinity }).on("line", (line) => {
@@ -58,7 +58,7 @@ function call(name: string, input: unknown) {
     } catch (error) {
       waiting.delete(id);
       clearTimeout(timer);
-      resolve(failure("Cotools is not connected: " + (error as Error).message));
+      resolve(failure("Tansy is not connected: " + (error as Error).message));
     }
   });
 }
@@ -83,7 +83,7 @@ createInterface({ input: process.stdin, crlfDelay: Infinity }).on(
         return reply({
           protocolVersion: params?.protocolVersion ?? "2025-06-18",
           capabilities: { tools: {} },
-          serverInfo: { name: "cotools", version: "0.2.0" },
+          serverInfo: { name: "tansy", version: "0.2.0" },
           instructions:
             "Work in the Chrome tab selected when the user sent this message. Start with list_controls and inspect. Verify changes with inspect and observe. Use screenshot only for visual details while the target tab is active. Use run_js for temporary changes and save_app for persistent changes.",
         });

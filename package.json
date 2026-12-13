@@ -1,5 +1,5 @@
 {
-  "name": "cotools",
+  "name": "tansy",
   "version": "0.3.0",
   "private": true,
   "type": "module",
@@ -9,22 +9,30 @@
   "scripts": {
     "postinstall": "wxt prepare",
     "build:host": "esbuild host/main.ts host/mcp.ts --bundle --platform=node --format=esm --target=node22 --outdir=dist --out-extension:.js=.mjs",
-    "build": "wxt build && npm run build:host",
-    "setup": "npm run build && node scripts/install.mjs",
+    "build": "pnpm build:sdk && wxt build && pnpm build:host",
+    "setup": "pnpm build && node scripts/install.mjs",
     "uninstall:host": "node scripts/install.mjs --uninstall",
     "typecheck": "wxt prepare && tsc --noEmit",
-    "test": "npm run build:host && tsx --test tests/*.test.ts",
-    "test:browser": "npm run build && node tests/browser.mjs",
-    "test:tools": "npm run build && node test/e2e.mjs",
-    "test:ui": "npm run build && node test/ui.mjs && node test/shifts.mjs",
-    "test:all": "npm run typecheck && npm test && npm run test:browser && node test/e2e.mjs && node test/ui.mjs && node test/shifts.mjs"
+    "test": "pnpm build:sdk && pnpm build:host && tsx --test tests/*.test.ts",
+    "test:browser": "pnpm build && node tests/browser.mjs",
+    "build:sdk": "esbuild src/ai-sdk.js --bundle --format=esm --target=chrome138 --minify --legal-comments=eof --define:process.env.NODE_ENV='\"production\"' --outfile=extension/vendor/ai-sdk.js",
+    "prepare": "pnpm build:sdk",
+    "test:extension": "pnpm build && node test/ui.mjs && node test/e2e.mjs",
+    "board": "vercel --scope gettansy board",
+    "test:ui": "pnpm build && node test/ui.mjs && node test/shifts.mjs",
+    "test:tools": "pnpm build && node test/e2e.mjs",
+    "test:all": "pnpm typecheck && pnpm test && pnpm test:browser && node test/e2e.mjs && node test/ui.mjs && node test/shifts.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
     "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-markdown": "^10.1.0"
+    "react-markdown": "^10.1.0",
+    "@ai-sdk/anthropic": "^4.0.120",
+    "@ai-sdk/openai-compatible": "^3.0.105",
+    "ai": "^7.1.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
@@ -37,6 +45,7 @@
     "prettier": "^3.10.2",
     "tsx": "^4.23.16",
     "typescript": "5.9",
-    "wxt": "^0.21.5"
+    "wxt": "^0.21.5",
+    "vercel": "^69.1.0"
   }
 }

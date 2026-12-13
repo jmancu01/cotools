@@ -24,7 +24,7 @@ export function extensionId(key) {
 function quote(value) {
   return "'" + value.replaceAll("'", "'\\''") + "'";
 }
-const name = "com.cotools.bridge";
+const name = "com.tansy.bridge";
 const key = readFileSync(
   new URL("../extension-key.txt", import.meta.url),
   "utf8",
@@ -77,7 +77,7 @@ export function install({ support, hosts, claude, codex, uninstall = false }) {
     JSON.stringify(
       {
         name,
-        description: "Cotools local CLI bridge",
+        description: "Tansy local CLI bridge",
         path: launcher,
         type: "stdio",
         allowed_origins: [origin],
@@ -107,7 +107,7 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
         }
       });
   install({
-    support: join(base, "Cotools"),
+    support: join(base, "Tansy"),
     hosts: join(base, "Google/Chrome/NativeMessagingHosts"),
     claude: findCLI("claude"),
     codex: findCLI("codex"),
@@ -122,17 +122,17 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     if (
       !uninstall &&
       Array.isArray(allowed) &&
-      !allowed.some((entry) => entry?.serverName === "cotools")
+      !allowed.some((entry) => entry?.serverName === "tansy")
     )
       console.warn(
-        'Warning: ~/.claude/settings.json has an allowedMcpServers list without Cotools. Add {"serverName": "cotools"} so Claude Code can use the browser tools.',
+        'Warning: ~/.claude/settings.json has an allowedMcpServers list without Tansy. Add {"serverName": "tansy"} so Claude Code can use the browser tools.',
       );
   } catch {
     /* No Claude Code settings. */
   }
   console.log(
     uninstall
-      ? "Cotools host removed."
+      ? "Tansy host removed."
       : "Registered " +
           origin +
           "\nLoad unpacked from " +

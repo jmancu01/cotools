@@ -23,12 +23,12 @@ import {
 
 // Exercise the same extension API and framed host as Chrome, without touching real sign-ins.
 function setup(t: TestContext, claude = resolve("test/fake-agent.mjs")) {
-  const dir = mkdtempSync(resolve(tmpdir(), "cotools-assistant-"));
+  const dir = mkdtempSync(resolve(tmpdir(), "tansy-assistant-"));
   const children = new Set<ReturnType<typeof spawn>>();
   const origin = "chrome-extension://test/";
   const requests: Request[] = [];
   const connectNative = (name: string) => {
-    assert.equal(name, "com.cotools.bridge");
+    assert.equal(name, "com.tansy.bridge");
     const child = spawn(
       process.execPath,
       [
@@ -221,7 +221,7 @@ test(
     );
     assert.match(answer, /^codex-2 /);
     assert(!JSON.stringify(events).includes("secret"));
-    const port = connectNative("com.cotools.bridge");
+    const port = connectNative("com.tansy.bridge");
     const reply = new Promise((resolve) =>
       port.onMessage.addListener((event) => {
         if (event.type === "delta" || event.type === "error") resolve(event);

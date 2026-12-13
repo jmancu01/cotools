@@ -10,8 +10,8 @@ export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export async function launch(extensionDir, { claude, codex, env = process.env } = {}) {
   const bin = process.env.CHROME || chromium.executablePath();
-  if (!fs.existsSync(bin)) throw new Error('Install Chrome for Testing with npx playwright install chromium --no-shell, or set CHROME.');
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-profile-'));
+  if (!fs.existsSync(bin)) throw new Error('Install Chrome for Testing with pnpm exec playwright install chromium --no-shell, or set CHROME.');
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'tansy-profile-'));
   let child;
   const close = async () => {
     if (child?.pid && child.exitCode === null && child.signalCode === null) {
@@ -25,7 +25,7 @@ export async function launch(extensionDir, { claude, codex, env = process.env } 
   };
   try {
     if (claude || codex) install({
-      support: path.join(profile, 'Cotools'), hosts: path.join(profile, 'NativeMessagingHosts'), claude, codex,
+      support: path.join(profile, 'Tansy'), hosts: path.join(profile, 'NativeMessagingHosts'), claude, codex,
     });
     fs.mkdirSync(path.join(profile, 'Default'));
     fs.writeFileSync(path.join(profile, 'Default/Preferences'), JSON.stringify({ download: { default_directory: path.join(profile, 'downloads'), prompt_for_download: false } }));

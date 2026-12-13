@@ -30,7 +30,7 @@ export async function chat(
   signal: AbortSignal,
   mcp: McpServer,
 ) {
-  const server = "mcp_servers.cotools.";
+  const server = "mcp_servers.tansy.";
   const args = [
     "exec",
     "--json",

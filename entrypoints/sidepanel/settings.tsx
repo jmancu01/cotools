@@ -347,7 +347,7 @@ export function SettingsView({
     }
   }
   async function remove(a: Account) {
-    if (!confirm("Remove " + (a.email || a.id) + " from Cotools?")) return;
+    if (!confirm("Remove " + (a.email || a.id) + " from Tansy?")) return;
     try {
       await signOut(settings, a.id);
       choose({ provider: a.agent });

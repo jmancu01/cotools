@@ -1,5 +1,5 @@
 // The icon a tool names in its header ("icon":"clock"), drawn on the same 24px grid and line weight.
-import { svg } from './kit.js';
+import { svg } from './brand.js';
 
 const PATHS = {
   alert: '<path d="M12 4 2.800 19.500h18.400zM12 10v4.500M12 17v.01"/>',

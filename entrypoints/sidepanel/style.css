@@ -1,4 +1,4 @@
-/* Side panel layout and controls built on the shared Cotools styles. */
+/* Side panel layout and controls built on the shared Tansy styles. */
 #root,
 .i {
   display: contents;
@@ -256,4 +256,40 @@ summary {
   overflow-wrap: anywhere;
   max-height: 40vh;
   overflow: auto;
+}
+
+.chat .greet {
+  font: 600 26px/1.2 var(--display);
+  letter-spacing: -0.03em;
+}
+.chat .step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.chat .model {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.chat .model svg {
+  flex: none;
+}
+.chat .foot .fine {
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-top: 6px;
+}
+.chat form[data-ui="ask"] > .scope {
+  width: fit-content;
+  height: auto;
+  color: var(--ink);
+  margin-bottom: 0;
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
 }

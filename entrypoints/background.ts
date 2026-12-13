@@ -9,10 +9,10 @@ export default defineBackground(() => {
     // Earlier versions registered restricted content scripts per site.
     void browser.scripting.unregisterContentScripts().catch(console.warn);
     void syncScripts().catch((error) =>
-      console.warn("Cotools could not register apps.", error),
+      console.warn("Tansy could not register apps.", error),
     );
     void restoreTools().catch((error: unknown) =>
-      console.warn("Cotools could not restore tools.", error),
+      console.warn("Tansy could not restore tools.", error),
     );
   }
 

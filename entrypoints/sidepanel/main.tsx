@@ -35,7 +35,9 @@ import {
   type Settings,
 } from "./settings";
 import { LibraryProvider, ToolsView, type Tool } from "./library";
+import "../../extension/ui/ui.css";
 import "../../extension/kit.css";
+import "./panel.css";
 import "../../extension/connect.css";
 import "../../extension/panel.css";
 import "./style.css";
@@ -243,11 +245,6 @@ function Root({
       browser.storage.onChanged.removeListener(changed);
     };
   }, [state.running]);
-
-  // The whole panel takes the look of the agent that answers.
-  useEffect(() => {
-    document.body.dataset.skin = state.provider === "codex" ? "gpt" : "claude";
-  }, [state.provider]);
 
   const [writeHistory] = useState(() => historyWriter(saved.chats));
   // Save the prompt immediately, batch streamed fragments and flush on completion.

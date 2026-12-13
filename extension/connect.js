@@ -26,7 +26,7 @@ export async function copyText(button, text) {
 // Only local HTML file sync needs a pairing code. Keep the agent and model intact.
 export function mountConnect(box, { onCopy = () => {} } = {}) {
   box.innerHTML = `<div class="panel-card"><div class="box-in">
-    <ol class="steps"><li>Open Terminal in the Cotools folder.</li><li>Run this command with this panel open.</li></ol>
+    <ol class="steps"><li>Open Terminal in the Tansy folder.</li><li>Run this command with this panel open.</li></ol>
     ${sp.prompt('')}${sp.copyButton('Copy command')}
     <p class="status" role="status">Syncs HTML files from the tools folder on this computer.</p></div></div>`;
   const card = box.firstElementChild;
@@ -42,7 +42,7 @@ export function mountConnect(box, { onCopy = () => {} } = {}) {
   async function start() {
     const code = await pairingCode();
     if (!card.isConnected || controller.signal.aborted) return;
-    const command = `node bridge/cotools.mjs connect ${code}`;
+    const command = `node bridge/tansy.mjs connect ${code}`;
     card.querySelector('.prompt').textContent = command;
     copy.disabled = false;
     const waiting = () => { status.innerHTML = '<span class="wait-dot"></span>Waiting for the folder…'; onCopy(); };

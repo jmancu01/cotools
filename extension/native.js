@@ -1,6 +1,8 @@
 // Each call has a dedicated port. An approval can only return to the CLI that requested it.
 const approvals = new Map();
-const offline = () => Object.assign(new Error('The Cotools host is unavailable. Run npm run setup and reopen the panel.'), { offline: true });
+const offline = () => Object.assign(new Error('The Tansy host is unavailable. Run pnpm run setup and reopen the panel.'), { offline: true });
+
+const oldHost = () => Object.assign(new Error('Update the Tansy host with pnpm run setup and reopen the panel.'), { old: true, offline: true });
 
 export async function approve(id, allow) {
   const port = approvals.get(id);
@@ -12,7 +14,7 @@ export async function approve(id, allow) {
 export function native(request, { signal, onEvent } = {}) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
-    let port, settled = false, text = '';
+    let port, settled = false;
     const finish = (error, value, disconnected = false) => {
       if (settled) return;
       settled = true;
@@ -31,7 +33,7 @@ export function native(request, { signal, onEvent } = {}) {
     const timer = setTimeout(() => finish(new Error('The local agent did not answer in time.')), long ? 660_000 : 35_000);
     signal?.addEventListener('abort', abort, { once: true });
     try {
-      port = chrome.runtime.connectNative('com.cotools.bridge');
+      port = chrome.runtime.connectNative('com.tansy.bridge');
       port.onDisconnect.addListener(() => {
         // Read Chrome's transient lastError without exposing the host path.
         void chrome.runtime.lastError;
@@ -39,11 +41,16 @@ export function native(request, { signal, onEvent } = {}) {
       });
       port.onMessage.addListener(event => {
         if (settled) return;
-        if (event.type === 'error') return finish(new Error(event.message));
+        if (event.type === 'error') {
+          if (event.message === 'Invalid request.' && request.type !== 'status')
+            return finish(oldHost());
+          return finish(new Error(event.message));
+        }
         if (event.type === 'cancelled') return finish(new DOMException('Cancelled', 'AbortError'));
-        if (event.type === 'status') return finish(null, event);
-        if (event.type === 'result') return finish(null, request.type === 'complete' ? text : event.value);
-        if (event.type === 'text') text += event.text;
+        if (request.type === 'status' && event.type === 'status') return finish(null, event);
+        if (request.type !== 'status' && event.type === 'result') return finish(null, event.value);
+        if (request.type !== 'complete' || !['text', 'thinking', 'approve'].includes(event.type))
+          return finish(oldHost());
         if (event.type === 'approve') approvals.set(event.id, port);
         try { onEvent?.(event); } catch (error) { finish(error); }
       });

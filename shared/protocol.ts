@@ -1,4 +1,4 @@
-export const hostName = "com.cotools.bridge";
+export const hostName = "com.tansy.bridge";
 export const sessionPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export type Provider = "claude" | "codex";
 type Selection = { provider?: Provider; account?: string; model?: string };

@@ -105,14 +105,14 @@ test("Detection filters account details", async () => {
     version: "codex-cli test",
     signedIn: true,
   });
-  process.env.COTOOLS_SIGNED_OUT = "1";
+  process.env.TANSY_SIGNED_OUT = "1";
   try {
     assert.equal(
       ((await codex.detect(fakeCodex)) as { signedIn: boolean }).signedIn,
       false,
     );
   } finally {
-    delete process.env.COTOOLS_SIGNED_OUT;
+    delete process.env.TANSY_SIGNED_OUT;
   }
 });
 
@@ -123,7 +123,7 @@ test("Both CLIs stream a reply, then resume with the same ID", async () => {
     const run = (sessionId?: string) =>
       provider.chat(
         binary,
-        { type: "send", prompt: "Hi", system: "You are Cotools", sessionId },
+        { type: "send", prompt: "Hi", system: "You are Tansy", sessionId },
         (e) => events.push(e),
         AbortSignal.timeout(5000),
         mcp,
@@ -136,7 +136,7 @@ test("Both CLIs stream a reply, then resume with the same ID", async () => {
       events.filter((e) => e.type === "delta").map((e) => e.text),
       provider === claude
         ? ["Hello 🌊", "Resumed conversation"]
-        : ["You are Cotools\n\nHi", "Resumed"],
+        : ["You are Tansy\n\nHi", "Resumed"],
     );
   }
 });
@@ -273,8 +273,8 @@ test(
   "A Codex-only launcher reports a missing Claude CLI and can still connect to Codex",
   { timeout: 8000 },
   async (t) => {
-    const dir = mkdtempSync(resolve(tmpdir(), "cotools-test-"));
-    const manifest = resolve(dir, "com.cotools.bridge.json");
+    const dir = mkdtempSync(resolve(tmpdir(), "tansy-test-"));
+    const manifest = resolve(dir, "com.tansy.bridge.json");
     const { install } = await import(resolve("scripts/install.mjs"));
     const config = {
       support: resolve(dir, "A user's bridge"),

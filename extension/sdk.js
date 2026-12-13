@@ -67,7 +67,7 @@ globalThis.__toolsmith = (() => {
     const send = async (method, params) => {
       if (stopped) throw new Error('This tool is not running');
       const r = await chrome.runtime.sendMessage({ token: meta.token, method, params });
-      if (!r?.ok) throw new Error(r?.error || 'Cotools did not answer');
+      if (!r?.ok) throw new Error(r?.error || 'Tansy did not answer');
       return r.result;
     };
     let port, stopped = false;

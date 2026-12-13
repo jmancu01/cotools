@@ -2,21 +2,21 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Welcome to Cotools</title>
-<link rel="icon" href="assets/cotools-icon-32.png">
-<link rel="stylesheet" href="kit.css">
-<link rel="stylesheet" href="connect.css">
+<title>Welcome to Tansy</title>
+<link rel="icon" href="assets/tansy-icon-32.png">
+<link rel="stylesheet" href="ui/ui.css">
 <link rel="stylesheet" href="welcome.css">
-<body class="dark">
+<body class="ui" data-mode="dark">
 <canvas aria-hidden="true"></canvas>
 <section class="hero">
   <span id="word"></span>
-  <img id="still" src="assets/cotools-mark.svg" alt="">
-  <h1 class="two"></h1>
+  <img id="still" src="assets/tansy-mark.svg" alt="">
+  <h1></h1>
 </section>
 <main class="side connect">
-  <div class="progress" role="progressbar" aria-label="Setup" aria-valuemin="0" aria-valuemax="3" aria-valuenow="1"><i></i></div>
+  <progress max="3" value="1" aria-label="Setup"></progress>
   <div id="card" aria-live="polite"></div>
   <p id="error" role="alert"></p>
 </main>
+<script src="ui/ui.js"></script>
 <script type="module" src="welcome.js"></script>

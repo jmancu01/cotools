@@ -8,3 +8,5 @@ dist/
 .bridge-token
 .bridge.log
 extension/local.json
+extension/vendor/
+.vercel

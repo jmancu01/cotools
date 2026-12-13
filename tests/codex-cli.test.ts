@@ -11,11 +11,11 @@ import type { Event } from "../shared/protocol";
 
 test(
   "Installed Codex CLI completes and resumes with an isolated loopback API",
-  { skip: !process.env.COTOOLS_TEST_CODEX, timeout: 30000 },
+  { skip: !process.env.TANSY_TEST_CODEX, timeout: 30000 },
   async (t) => {
-    const codex = process.env.COTOOLS_TEST_CODEX!;
+    const codex = process.env.TANSY_TEST_CODEX!;
     const mcpServer = join(process.cwd(), "dist/mcp.mjs");
-    const temp = await mkdtemp(join(tmpdir(), "cotools-codex-"));
+    const temp = await mkdtemp(join(tmpdir(), "tansy-codex-"));
     const home = join(temp, "home");
     await mkdir(home);
     const requests: string[][] = [];
@@ -124,10 +124,10 @@ exec "$TEST_CLI" -c 'model_provider="local_fixture"' -c 'model_providers.local_f
         { type: "delta", text: "answer-second" },
       ]);
       assert.equal(requests.length, 2);
-      // The Cotools browser tools reach the model through the MCP server.
+      // The Tansy browser tools reach the model through the MCP server.
       for (const tools of requests)
         assert(
-          tools.some((name) => /cotools/.test(name)),
+          tools.some((name) => /tansy/.test(name)),
           JSON.stringify(tools),
         );
     } finally {

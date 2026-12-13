@@ -11,7 +11,7 @@ test(
   "Optional loopback sync serves paired HTML files without exposing any AI operations",
   { timeout: 5000 },
   async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), "cotools-sync-"));
+    const dir = await mkdtemp(join(tmpdir(), "tansy-sync-"));
     const tokenFile = join(dir, "token");
     const probe = createServer().listen(0, "127.0.0.1");
     await once(probe, "listening");
@@ -22,7 +22,7 @@ test(
     const port = address.port;
     const child = spawn(
       process.execPath,
-      ["bridge/cotools.mjs", "serve", dir],
+      ["bridge/tansy.mjs", "serve", dir],
       {
         env: {
           HOME: dir,

@@ -1,5 +1,5 @@
 // The block a chat reply ships: the component itself, ready to look at, restyle and run.
-//   log.append(toolBlock({ html, skin: 'claude', onRun, onStop, onTheme }))
+//   log.append(toolBlock({ html, onRun, onStop, onTheme }))
 // Lives in a shadow root, so the chat around it and the block can't restyle each other. Needs ui.js loaded first.
 import { parseTool, previewable } from '../parse.js';
 export { previewable };
@@ -24,7 +24,7 @@ const choice = (key, label, options) => `<div data-ui="row" data-align="between"
 let count = 0;
 
 // `grow`: it takes the place of a writingBlock, so its preview eases from that size to its own.
-export function toolBlock({ html, skin = '', mode, previewHeight, grow = false, running = false, runLabel = 'Run', onRun = () => {}, onStop = () => {}, onTheme = () => {} }) {
+export function toolBlock({ html, mode, previewHeight, grow = false, running = false, runLabel = 'Run', onRun = () => {}, onStop = () => {}, onTheme = () => {} }) {
   const tool = parseTool(html), id = `block-${++count}`;
   let theme = themeOf(html);
   const where = tool.surface === 'panel' ? 'Side panel' : tool.surface === 'background' ? 'Background' : tool.matches.includes('<all_urls>') ? 'Every website' : tool.matches.map(m => m.replace(/^[^/]*\/\/(\*\.)?|\/.*$/g, '')).join(', ');
@@ -35,7 +35,6 @@ export function toolBlock({ html, skin = '', mode, previewHeight, grow = false, 
   host.attachShadow({ mode: 'open' }).adoptedStyleSheets = sheets;
   host.shadowRoot.append(el);
   el.className = 'tool-block';
-  el.dataset.skin = skin;
   // With nothing to preview, a tool that was just written keeps its code where it was.
   const showCode = grow && !hasUI;
   el.innerHTML = `<div data-part="source" id="${id}-code"${showCode ? ' data-open' : ' inert'}><div><pre data-part="code" tabindex="0"></pre></div></div>${hasUI ? `<div data-part="stage"><iframe title="Preview of ${esc(tool.name)}" sandbox="allow-scripts"></iframe></div>` : ''}
@@ -105,11 +104,11 @@ export function toolBlock({ html, skin = '', mode, previewHeight, grow = false, 
 }
 
 // The same block while its tool is still being written: the code arrives where the preview will be.
-export function writingBlock(skin = '') {
+export function writingBlock() {
   const host = document.createElement('section');
   host.dataset.toolBlock = 'writing';
   host.attachShadow({ mode: 'open' }).adoptedStyleSheets = sheets;
-  host.shadowRoot.innerHTML = `<div class="tool-block ui" data-skin="${esc(skin)}"><div data-part="source" data-open><div><pre data-part="code"></pre></div></div>
+  host.shadowRoot.innerHTML = `<div class="tool-block ui"><div data-part="source" data-open><div><pre data-part="code"></pre></div></div>
     <div data-part="bar"><div><b></b><small></small></div></div></div>`;
   const $ = s => host.shadowRoot.querySelector(s);
   return Object.assign(host, { update(text) {

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
-// A small MCP stdio client the fake CLIs use to call the Cotools tools the
+// A small MCP stdio client the fake CLIs use to call the Tansy tools the
 // way Claude Code and Codex do.
 export async function connectMcp({ command, args = [], env = {} }) {
   const child = spawn(command, args, {

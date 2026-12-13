@@ -19,7 +19,7 @@ export function mergeHistory(stored: Chat[], before: Chat[], after: Chat[]) {
 export function historyWriter(saved: Chat[]) {
   let before = saved;
   return (chats: Chat[]) =>
-    navigator.locks.request("cotools-history", async () => {
+    navigator.locks.request("tansy-history", async () => {
       if (chats === before) return;
       const stored = await browser.storage.local.get("chats");
       await browser.storage.local.set({

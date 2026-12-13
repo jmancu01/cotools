@@ -106,7 +106,7 @@ const dataPrefix = id => {
 };
 
 async function registerPage(t, token) {
-  if (!await userScriptsReady()) throw new Error('Turn on "Allow User Scripts" for Cotools in chrome://extensions.');
+  if (!await userScriptsReady()) throw new Error('Turn on "Allow User Scripts" for Tansy in chrome://extensions.');
   const id = scriptId(t.id), world = 'USER_SCRIPT';
   await chrome.userScripts.configureWorld({ worldId: worldId(t.id), messaging: true });
   const js = await pageScripts(t, token);
@@ -319,7 +319,7 @@ async function callChrome(t, path, args) {
   }
   if (path === 'notifications.create') {
     const [name, options] = typeof args[0] === 'string' ? args : [crypto.randomUUID(), args[0]];
-    const id = await chrome.notifications.create(prefix + name, { type: 'basic', title: t.name, message: '', ...options, iconUrl: chrome.runtime.getURL('assets/cotools-icon-128.png') });
+    const id = await chrome.notifications.create(prefix + name, { type: 'basic', title: t.name, message: '', ...options, iconUrl: chrome.runtime.getURL('assets/tansy-icon-128.png') });
     return id.slice(prefix.length);
   }
   if (path === 'notifications.clear' || path === 'notifications.update') return target[method](prefix + args[0], ...args.slice(1));

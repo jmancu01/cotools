@@ -24,6 +24,10 @@ const runtimeFiles = [
   "parse.js",
   "capabilities.js",
   "native.js",
+  "brand.js",
+  "builtin.js",
+  "chat.js",
+  "vendor/ai-sdk.js",
   ...["assets", "templates", "ui"].flatMap((dir) =>
     readdirSync("extension/" + dir)
       .filter((name) => !name.startsWith("."))
@@ -44,7 +48,7 @@ export default defineConfig({
     },
   },
   manifest: {
-    name: "Cotools",
+    name: "Tansy",
     description:
       "Inspect and change websites with Claude Code or Codex. Save apps and build tools for pages, the side panel and the background.",
     key: readFileSync("extension-key.txt", "utf8").trim(),
@@ -84,7 +88,7 @@ export default defineConfig({
       "system.display",
     ],
     host_permissions: ["<all_urls>"],
-    action: { default_title: "Open Cotools" },
+    action: { default_title: "Open Tansy" },
     icons: {
       16: "icons/16.png",
       32: "icons/32.png",

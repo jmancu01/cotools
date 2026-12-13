@@ -293,7 +293,7 @@ const stateAttributes = new Set([
 const booleanAttributes = new Set(["open", "hidden", "disabled", "checked"]);
 const ours = (node: Node) =>
   (node instanceof Element ? node : node.parentElement)?.closest(
-    "cotools-overlay",
+    "tansy-overlay",
   ) != null;
 
 export async function observe(input: {

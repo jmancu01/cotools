@@ -109,7 +109,7 @@ const claudeArgs = [
 ];
 // How Claude Code names a connector's tools: mcp__<server>__<tool>
 const prefix = (server) => `mcp__${server.replace(/[^\w-]/g, "_")}__`;
-const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), "cotools-")); // empty, so there is nothing to read
+const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), "tansy-")); // empty, so there is nothing to read
 
 // Claude Code's control protocol: JSON lines both ways over stdin and stdout.
 function control(child) {
@@ -188,7 +188,7 @@ export async function assist(request, binaries, emit, signal) {
     const binary = binaries[agentOf(account)];
     if (!binary)
       throw new Error(
-        `${AGENTS[agentOf(account)]} is not installed. Run npm run setup.`,
+        `${AGENTS[agentOf(account)]} is not installed. Run pnpm run setup.`,
       );
     const env = agentEnv(account);
     const cwd = scratch();
@@ -330,7 +330,7 @@ export async function assist(request, binaries, emit, signal) {
             write({ id: n, method, params });
           });
         await call("initialize", {
-          clientInfo: { name: "cotools", version: "1" },
+          clientInfo: { name: "tansy", version: "1" },
         });
         write({ method: "initialized" });
         const { account: who } = await call("account/read");
@@ -434,7 +434,7 @@ export async function assist(request, binaries, emit, signal) {
 
   async function signOut(id) {
     if (!isExtra(id) || !knownAccount(id))
-      throw new Error("Only accounts added in Cotools can be removed here.");
+      throw new Error("Only accounts added in Tansy can be removed here.");
     await auth(id, "logout");
     fs.rmSync(extraHome(id), { recursive: true, force: true });
   }

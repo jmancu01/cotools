@@ -25,8 +25,10 @@ const site = http.createServer((req, res) => {
     req.on('data', chunk=>{body+=chunk});
     req.on('end',()=>{
       apiRequest=JSON.parse(body);
-      res.setHeader('content-type','application/json');
-      res.end(JSON.stringify({choices:[{message:{content:'From the local API'}}]}));
+      res.setHeader('content-type','text/event-stream');
+      for(const choice of [{delta:{role:'assistant',content:'From the local API'}},{delta:{},finish_reason:'stop'}])
+        res.write('data: '+JSON.stringify({id:'test',choices:[{index:0,...choice}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
     });
     return;
   }
@@ -50,11 +52,11 @@ if (!process.env.REAL) {
   env.PATH = `${path.join(work, 'bin')}:${env.PATH}`;
 }
 const cli = (...args) => new Promise(resolve => {
-  const c = spawn(process.execPath, [path.join(root, 'bridge/cotools.mjs'), ...args], { env });
+  const c = spawn(process.execPath, [path.join(root, 'bridge/tansy.mjs'), ...args], { env });
   let s = ''; for (const o of [c.stdout, c.stderr]) o.on('data', d => { s += d; });
   c.on('close', code => resolve({ code, out: s }));
 });
-const startBridge = () => spawn(process.execPath, [path.join(root, 'bridge/cotools.mjs'), 'serve', path.join(work, 'tools')], { env, stdio: 'ignore' });
+const startBridge = () => spawn(process.execPath, [path.join(root, 'bridge/tansy.mjs'), 'serve', path.join(work, 'tools')], { env, stdio: 'ignore' });
 let bridge = startBridge();
 await sleep(700);
 
@@ -69,8 +71,8 @@ delete manifest.optional_permissions;
 fs.writeFileSync(manifestPath,JSON.stringify(manifest));
 let chrome;
 try {
-const claude=process.env.REAL?process.env.COTOOLS_TEST_CLI:path.join(root,'test/fake-agent.mjs');
-if(!claude)throw new Error("Set COTOOLS_TEST_CLI to the Claude binary for REAL=1.");
+const claude=process.env.REAL?process.env.TANSY_TEST_CLI:path.join(root,'test/fake-agent.mjs');
+if(!claude)throw new Error("Set TANSY_TEST_CLI to the Claude binary for REAL=1.");
 chrome=await launch(extension,{claude,env});
 const page = await chrome.open(SITE);
 const welcome = await chrome.open(`chrome-extension://${chrome.extensionId}/welcome.html`);
@@ -214,6 +216,7 @@ if(!process.env.REAL){
       await idle();
     }
   });
+  const before = await panel.ev(`chrome.storage.local.get('settings').then(s => s.settings)`);
   await check('an API chat uses the builder, then Browser restores the CLI and its model',async()=>{
     await clickIn('[title=Settings]');
     await panel.until('!!document.querySelector("#view .plain")');
@@ -236,6 +239,49 @@ if(!process.env.REAL){
     await panel.until(`document.querySelector('.ready .model span')?.textContent==='Opus 5.5'`);
     await button('Build tool');
   });
+  console.log('API keys');
+  // The providers' replies are stubbed inside the panel, so no key or paid call is needed.
+  await panel.ev(`window.__sent = []; window.__fetch = window.fetch; window.fetch = async (url, init) => {
+    if (!/api\.(anthropic|openai)\.com/.test(url)) return __fetch(url, init);
+    __sent.push({ url: String(url), headers: Object.fromEntries(new Headers(init.headers)), body: JSON.parse(init.body) });
+    const events = list => new Response(list.map(([name, data]) => (name ? 'event: ' + name + String.fromCharCode(10) : '') + 'data: ' + (typeof data === 'string' ? data : JSON.stringify(data)) + String.fromCharCode(10, 10)).join(''), { headers: { 'content-type': 'text/event-stream' } });
+    if (url.includes('openai')) return events([['', { id: '1', choices: [{ index: 0, delta: { role: 'assistant', content: 'From the OpenAI key.' } }] }], ['', { id: '1', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }], ['', '[DONE]']]);
+    const stop = window.__stop || 'end_turn';
+    return events([['message_start', { type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } } }],
+      ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }], ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'From the Anthropic key.' } }], ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+      ['message_delta', { type: 'message_delta', delta: { stop_reason: stop }, usage: { output_tokens: 5 } }], ['message_stop', { type: 'message_stop' }]]);
+  }`);
+  const useKey = async (provider, apiModel) => {
+    await panel.ev(`chrome.storage.local.set({ settings: { provider: '${provider}', apiProvider: '${provider}', apiKey: 'test-key', apiModel: '${apiModel}' } })`);
+    await panel.until(`document.querySelector('.model span')?.textContent===${JSON.stringify(provider==='anthropic'?'Anthropic API':'OpenAI API')}`);
+    await panel.until(`!!document.querySelector('.empty #msg')`);
+  };
+  const lastSaid = () => panel.ev(`[...document.querySelectorAll('.say')].at(-1)?.textContent`);
+  await check('an Anthropic key chats through the AI SDK', async () => {
+    await useKey('anthropic', 'claude-opus-5-5');
+    await type('Hello');
+    await idle();
+    expect(await lastSaid() === 'From the Anthropic key.', await panel.ev(`document.querySelector('.log').textContent`));
+    const sent = await panel.ev(`__sent.at(-1)`);
+    expect(sent.headers['x-api-key'] === 'test-key' && sent.headers['anthropic-dangerous-direct-browser-access'] === 'true', 'headers: ' + JSON.stringify(sent.headers));
+    expect(sent.body.model === 'claude-opus-5-5' && sent.body.fallbacks === 'default' && sent.body.max_tokens === 16000, 'body: ' + JSON.stringify({ ...sent.body, system: 0, messages: 0 }));
+  });
+  await check('a refusal is said, not shown as an empty answer', async () => {
+    await panel.ev(`window.__stop = 'refusal'`);
+    await type('Hello again');
+    await panel.until(`document.querySelector('.err')?.textContent.includes('declined')`);
+    await panel.ev(`window.__stop = ''`);
+  });
+  await check('an OpenAI key chats through the AI SDK', async () => {
+    await useKey('openai', 'test-model');
+    await type('Hello');
+    await idle();
+    expect(await lastSaid() === 'From the OpenAI key.', await panel.ev(`document.querySelector('.log').textContent`));
+    const sent = await panel.ev(`__sent.at(-1)`);
+    expect(sent.url.endsWith('/chat/completions') && sent.body.model === 'test-model' && sent.headers.authorization === 'Bearer test-key', sent.url);
+  });
+  await panel.ev(`window.fetch = __fetch; chrome.storage.local.set({ settings: ${JSON.stringify(before)} })`);
+  await panel.until(`document.querySelector('.ready .model span')?.textContent==='Opus 5.5'`);
   for(const id of Object.keys((await send({type:'status'})).tools))await send({type:'remove',id});
 }
 
