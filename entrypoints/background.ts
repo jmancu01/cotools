@@ -1,9 +1,17 @@
 import { monitorApps } from "../shared/app-monitor";
-import { registerToolRuntime } from "../extension/background.js";
+import "../extension/ui/ui.js";
+import { registerChats } from "../shared/chat/worker";
+import { useLocalCommands } from "./sidepanel/tool-store";
+import {
+  registerToolRuntime,
+  chatToolCommand,
+} from "../extension/background.js";
 import { syncScripts } from "../shared/apps";
 
 export default defineBackground(() => {
   const restoreTools = registerToolRuntime();
+  useLocalCommands(chatToolCommand);
+  registerChats();
   monitorApps();
   void browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 

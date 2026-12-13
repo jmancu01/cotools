@@ -21,6 +21,7 @@ export type Approval = Extract<AssistantEvent, { type: "approve" }>;
 export type Attachment = { page: boolean; connectors: string[] };
 type Options = {
   id: string;
+  generate?: typeof import("../../shared/chat/generation").generate;
   chat?: Chat;
   text: string;
   picks: Picked[];
@@ -45,6 +46,7 @@ export const grantKey = (call: Approval) =>
 export async function buildTool(options: Options) {
   const {
     id,
+    generate = complete,
     chat,
     text,
     picks,
@@ -132,7 +134,7 @@ export async function buildTool(options: Options) {
   }
   const live = { signal, connectors, onEvent };
   signal.throwIfAborted();
-  let reply: string = await complete(settings, system, messages, live);
+  let reply: string = await generate(settings, system, messages, live);
   signal.throwIfAborted();
   if (!reply?.trim()) throw new Error("The model returned an empty response.");
   let { html, note } = extractTool(reply);
@@ -146,7 +148,7 @@ export async function buildTool(options: Options) {
     dispatch({ type: "activity", name: "Repairing the app" });
     streamed = "";
     writing("");
-    reply = await complete(
+    reply = await generate(
       settings,
       system,
       [

@@ -1,32 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import type { Consent as Request } from "../../shared/chat/protocol";
 
-type Request = { name: string } | { sites: string[]; main: boolean };
-
-// Never carry approval across turns, reconnects or concurrent agent requests.
-export function useAppConsent() {
-  const [request, setRequest] = useState<Request>();
-  const pending = useRef<((allow: boolean) => void) | undefined>(undefined);
-  function ask(next: Request) {
-    if (pending.current) return Promise.resolve(false);
-    return new Promise<boolean>((resolve) => {
-      pending.current = resolve;
-      setRequest(next);
-    });
-  }
-  function answer(allow: boolean) {
-    pending.current?.(allow);
-    pending.current = undefined;
-    setRequest(undefined);
-  }
-  return {
-    confirmScope: (sites: string[], main: boolean) => ask({ sites, main }),
-    confirmDelete: (name: string) => ask({ name }),
-    cancel: () => answer(false),
-    dialog: request && <ConsentDialog request={request} answer={answer} />,
-  };
-}
-
-function ConsentDialog({
+export function ConsentDialog({
   request,
   answer,
 }: {

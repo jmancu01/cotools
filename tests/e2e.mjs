@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launch, sleep } from './chrome.mjs';
+import { launch, sleep, modelPage } from './chrome.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shots = process.env.SHOTS || fs.mkdtempSync(path.join(os.tmpdir(), 'ts-shots-'));
@@ -76,7 +76,7 @@ if(!claude)throw new Error("Set TANSY_TEST_CLI to the Claude binary for REAL=1."
 chrome=await launch(extension,{claude,env});
 const page = await chrome.open(SITE);
 const welcome = await chrome.open(`chrome-extension://${chrome.extensionId}/welcome.html`);
-const panel = await chrome.open(`chrome-extension://${chrome.extensionId}/sidepanel.html`);
+let panel = await chrome.open(`chrome-extension://${chrome.extensionId}/sidepanel.html`);
 
 const send = msg => panel.ev(`chrome.runtime.sendMessage(${JSON.stringify(msg)}).then(r => { if (!r.ok) throw new Error(r.error); return r.result; })`);
 const logs = id => panel.ev(`chrome.storage.session.get('logs').then(s => (s.logs || []).filter(l => l.id === ${JSON.stringify(id)}).map(l => l.level + ': ' + l.message))`);
@@ -245,6 +245,48 @@ if(!process.env.REAL){
       await idle();
     }
   });
+  await check('simultaneous connector approvals, grants and queued replies stay in their chats',async()=>{
+    await type('Read a second note');
+    await panel.until('!!document.querySelector(".ask pre")');
+    await clickIn('[title="New chat"]');
+    await limitAccess();
+    await clickIn('.more');
+    await panel.until('!!document.querySelector("#more h2 ~ ul input")');
+    await clickIn('#more h2 ~ ul input');
+    await panel.ev('document.querySelector("#more").hidePopover()');
+    await type('Separate notes chat');
+    await panel.until('!!document.querySelector(".ask pre")');
+    await panel.ev(`(() => {
+      const el=document.querySelector('#msg');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,'Queued note');
+      el.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    await clickIn('[title="Queue message"]');
+    await panel.until('!!document.querySelector(".pending li")');
+    if (process.env.TANSY_TEST_IDLE) {
+      // Leave two native ports waiting for consent beyond Chrome's idle window.
+      await chrome.cdp('Target.closeTarget',{targetId:panel.targetId});
+      await sleep(35_000);
+      expect(await welcome.ev('chrome.action.getBadgeText({}).then(text=>text==="!")'),'pending badge missing');
+      panel = await chrome.open(`chrome-extension://${chrome.extensionId}/sidepanel.html`);
+      await chrome.cdp('Target.activateTarget',{targetId:page.targetId});
+      await panel.until('!!document.querySelector(".ask pre")');
+      if (!await panel.ev('!!document.querySelector(".pending li")')) {
+        await clickIn('[title="Menu"]');
+        await panel.ev(`[...document.querySelectorAll('#past li button span')].find(el=>el.textContent==='Separate notes chat').click()`);
+      }
+      await panel.until('!!document.querySelector(".pending li") && !!document.querySelector(".ask pre")');
+    }
+    await button('Allow for this chat');
+    await panel.until(`document.querySelectorAll('.assistant .say').length===2 && !document.querySelector('.pending')`);
+    await idle();
+    await clickIn('[title="Menu"]');
+    await panel.ev(`[...document.querySelectorAll('#past li button span')].find(el=>el.textContent==='Check my notes').click()`);
+    await panel.until('!!document.querySelector(".ask pre")');
+    await button('Don’t allow');
+    await panel.until(`document.querySelector('.assistant:last-child .say')?.textContent.includes('I did not look.')`);
+    await idle();
+  });
   const before = await panel.ev(`chrome.storage.local.get('settings').then(s => s.settings)`);
   await check('an API chat uses the builder, then selecting a CLI starts a separate chat',async()=>{
     await clickIn('[title=Settings]');
@@ -272,8 +314,8 @@ if(!process.env.REAL){
     await panel.until(`document.querySelector('.ready .model span')?.textContent==='Opus 5.5'`);
   });
   console.log('API keys');
-  // The providers' replies are stubbed inside the panel, so no key or paid call is needed.
-  await panel.ev(`window.__sent = []; window.__fetch = window.fetch; window.fetch = async (url, init) => {
+  const modelDocument = await modelPage(chrome,panel);
+  await modelDocument.ev(`window.__sent = []; window.__fetch = window.fetch; window.fetch = async (url, init) => {
     if (!/api\.(anthropic|openai)\.com/.test(url)) return __fetch(url, init);
     __sent.push({ url: String(url), headers: Object.fromEntries(new Headers(init.headers)), body: JSON.parse(init.body) });
     const events = list => new Response(list.map(([name, data]) => (name ? 'event: ' + name + String.fromCharCode(10) : '') + 'data: ' + (typeof data === 'string' ? data : JSON.stringify(data)) + String.fromCharCode(10, 10)).join(''), { headers: { 'content-type': 'text/event-stream' } });
@@ -294,25 +336,26 @@ if(!process.env.REAL){
     await type('Hello');
     await idle();
     expect(await lastSaid() === 'From the Anthropic key.', await panel.ev(`document.querySelector('.log').textContent`));
-    const sent = await panel.ev(`__sent.at(-1)`);
+    const sent = await modelDocument.ev(`__sent.at(-1)`);
     expect(sent.headers['x-api-key'] === 'test-key' && sent.headers['anthropic-dangerous-direct-browser-access'] === 'true', 'headers: ' + JSON.stringify(sent.headers));
     expect(sent.body.model === 'claude-opus-5-5' && sent.body.fallbacks === 'default' && sent.body.max_tokens === 16000, 'body: ' + JSON.stringify({ ...sent.body, system: 0, messages: 0 }));
   });
   await check('a refusal is said, not shown as an empty answer', async () => {
-    await panel.ev(`window.__stop = 'refusal'`);
+    await modelDocument.ev(`window.__stop = 'refusal'`);
     await type('Hello again');
     await panel.until(`document.querySelector('.err')?.textContent.includes('declined')`);
-    await panel.ev(`window.__stop = ''`);
+    await modelDocument.ev(`window.__stop = ''`);
   });
   await check('an OpenAI key chats through the AI SDK', async () => {
     await useKey('openai', 'test-model');
     await type('Hello');
     await idle();
     expect(await lastSaid() === 'From the OpenAI key.', await panel.ev(`document.querySelector('.log').textContent`));
-    const sent = await panel.ev(`__sent.at(-1)`);
+    const sent = await modelDocument.ev(`__sent.at(-1)`);
     expect(sent.url.endsWith('/chat/completions') && sent.body.model === 'test-model' && sent.headers.authorization === 'Bearer test-key', sent.url);
   });
-  await panel.ev(`window.fetch = __fetch; chrome.storage.local.set({ settings: ${JSON.stringify(before)} })`);
+  await modelDocument.ev(`window.fetch = __fetch; true`);
+  await panel.ev(`chrome.storage.local.set({ settings: ${JSON.stringify(before)} })`);
   await panel.until(`document.querySelector('.ready .model span')?.textContent==='Opus 5.5'`);
   for(const id of Object.keys((await send({type:'status'})).tools))await send({type:'remove',id});
 }

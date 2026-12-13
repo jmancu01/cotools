@@ -23,6 +23,15 @@ export type Message =
       stopped?: boolean;
       fix?: string;
     };
+// A queued prompt is inert on restore. Never persist a port, an API key or a grant.
+export type Pending = {
+  id: string;
+  text: string;
+  picks: Picked[];
+  images: Image[];
+  connectors: string[];
+  target?: { tabId: number; url: string; fingerprint?: string };
+};
 export type Chat = Selection & {
   access: Access;
   // Most recently edited app first. A conversation can create more than one.
@@ -32,6 +41,8 @@ export type Chat = Selection & {
   title: string;
   updatedAt: number;
   messages: Message[];
+  queue?: Pending[];
+  interrupted?: boolean;
 };
 export type State = Selection & {
   access: Access;
@@ -39,8 +50,7 @@ export type State = Selection & {
   // The chat on screen, or undefined for a new chat scoped to draftApp.
   active?: string;
   draftApp?: string;
-  // The chat that receives the running turn.
-  running?: string;
+  running: ReadonlyMap<string, Pending["target"]>;
   status: "connecting" | "ready" | "offline";
   version?: string;
   // The installed connector's version. An older one would drop images.
@@ -51,6 +61,7 @@ export const initial: State = {
   access: "full",
   provider: "claude",
   chats: [],
+  running: new Map(),
   status: "connecting",
 };
 
@@ -65,6 +76,8 @@ export type Action =
     }
   | { type: "reply"; id: string; text: string }
   | { type: "toolError"; id: string; text: string }
+  | { type: "enqueue"; id: string; item: Pending }
+  | { type: "discard"; id: string; itemId: string }
   | { type: "clear" }
   | ({ type: "provider" } & Selection)
   | { type: "remove"; id: string }
@@ -77,8 +90,26 @@ export type Action =
       picks?: Picked[];
       images?: Image[];
       retry?: boolean;
+      queued?: string;
+      target?: Pending["target"];
     }
   | { type: "connecting" | "offline" };
+
+function validPending(item: Pending | null): item is Pending {
+  return (
+    !!item &&
+    typeof item.id === "string" &&
+    typeof item.text === "string" &&
+    Array.isArray(item.images) &&
+    Array.isArray(item.picks) &&
+    Array.isArray(item.connectors) &&
+    item.connectors.every((c) => typeof c === "string") &&
+    (!item.target ||
+      (Number.isInteger(item.target.tabId) &&
+        typeof item.target.url === "string" &&
+        typeof item.target.fingerprint === "string"))
+  );
+}
 
 // Older versions stored assistant replies as plain text.
 export function normalize(chats: unknown): Chat[] {
@@ -150,6 +181,8 @@ export function normalize(chats: unknown): Chat[] {
           (messages[0]?.role === "user" ? messages[0].text : "Chat"),
         updatedAt: chat.updatedAt ?? 0,
         messages,
+        interrupted: chat.interrupted === true,
+        queue: Array.isArray(chat.queue) ? chat.queue.filter(validPending) : [],
       },
     ];
   });
@@ -176,13 +209,28 @@ function lastAssistant(chat: Chat, change: (parts: Part[]) => Part[]): Chat {
   };
 }
 
-function fail(state: State, message: string) {
-  return edit(state, state.running, (c) => {
+function finish(
+  state: State,
+  id: string,
+  outcome: "done" | "cancelled" | "error",
+  message?: string,
+) {
+  const running = new Map(state.running);
+  running.delete(id);
+  return edit({ ...state, running }, id, (c) => {
     const last = c.messages.at(-1);
     return last?.role === "assistant"
       ? {
           ...c,
-          messages: [...c.messages.slice(0, -1), { ...last, failed: message }],
+          interrupted: false,
+          messages: [
+            ...c.messages.slice(0, -1),
+            outcome === "done"
+              ? last
+              : outcome === "cancelled"
+                ? { ...last, stopped: true }
+                : { ...last, failed: message },
+          ],
         }
       : c;
   });
@@ -207,14 +255,18 @@ function focusApp(chat: Chat, key: string) {
   return [key, ...chat.appKeys.filter((other) => other !== key)];
 }
 
-export function reducer(state: State, action: Action): State {
+export function reducer(
+  state: State,
+  action: Action & { chatId?: string },
+): State {
+  const owner = action.chatId;
+  if (owner && !state.running.has(owner)) return state;
   switch (action.type) {
     case "connecting":
       return { ...state, status: "connecting", error: undefined };
     case "offline":
       return {
-        ...fail(state, "The bridge disconnected during this response."),
-        running: undefined,
+        ...state,
         status: "offline",
         error:
           "Connector disconnected. Open Setup and permissions in Settings.",
@@ -233,7 +285,6 @@ export function reducer(state: State, action: Action): State {
             : "Sign in with claude auth login in Terminal, then reconnect.",
       };
     case "open": {
-      if (state.running) return state;
       const chat = state.chats.find((c) => c.id === action.id);
       const access =
         chat?.access ?? action.access ?? (state.api ? "restricted" : "full");
@@ -247,7 +298,12 @@ export function reducer(state: State, action: Action): State {
       // Opening a shared conversation from an app targets the selected app,
       // even if a different one was edited more recently in that chat.
       const focused =
-        chat && key && chat.appKeys[0] !== key && chat.appKeys.includes(key)
+        chat &&
+        !state.running.has(chat.id) &&
+        !chat.queue?.length &&
+        key &&
+        chat.appKeys[0] !== key &&
+        chat.appKeys.includes(key)
           ? edit(state, chat.id, (c) => ({ ...c, appKeys: focusApp(c, key) }))
           : state;
       return {
@@ -257,11 +313,11 @@ export function reducer(state: State, action: Action): State {
         active: chat?.id,
         draftApp: chat ? undefined : action.key,
         status: next.api ? "ready" : changed ? "connecting" : state.status,
-        error: changed ? undefined : state.error,
+        error: changed || state.status === "ready" ? undefined : state.error,
       };
     }
     case "provider": {
-      if (state.running) return state;
+      if (state.active && state.running.has(state.active)) return state;
       const chat = state.chats.find((c) => c.id === state.active);
       const keep = sameAccount(state, action);
       const key = keep ? state.draftApp : (chat?.appKeys[0] ?? state.draftApp);
@@ -317,8 +373,18 @@ export function reducer(state: State, action: Action): State {
           },
         ],
       }));
+    case "enqueue":
+      return edit(state, action.id, (c) => ({
+        ...c,
+        queue: [...(c.queue ?? []), action.item],
+      }));
+    case "discard":
+      return edit(state, action.id, (c) => ({
+        ...c,
+        queue: c.queue?.filter((item) => item.id !== action.itemId),
+      }));
     case "clear":
-      return state.running
+      return state.running.size || state.chats.some((c) => c.queue?.length)
         ? state
         : {
             ...state,
@@ -327,6 +393,11 @@ export function reducer(state: State, action: Action): State {
             draftApp: undefined,
           };
     case "remove":
+      if (
+        state.running.has(action.id) ||
+        state.chats.find((c) => c.id === action.id)?.queue?.length
+      )
+        return state;
       return {
         ...state,
         chats: state.chats.filter((c) => c.id !== action.id),
@@ -334,6 +405,11 @@ export function reducer(state: State, action: Action): State {
       };
     case "start": {
       const existing = state.chats.find((c) => c.id === action.id);
+      if (
+        state.running.has(action.id) ||
+        (action.queued && existing?.queue?.[0]?.id !== action.queued)
+      )
+        return state;
       const chat: Chat = existing ?? {
         id: action.id,
         appKeys: state.draftApp ? [state.draftApp] : [],
@@ -345,7 +421,9 @@ export function reducer(state: State, action: Action): State {
       };
       const next: Chat = {
         ...chat,
-        ...selection(state),
+        ...selection(action.queued ? chat : state),
+        interrupted: true,
+        queue: action.queued ? chat.queue?.slice(1) : chat.queue,
         updatedAt: Date.now(),
         messages: [
           ...(action.retry && chat.access === "restricted"
@@ -362,20 +440,20 @@ export function reducer(state: State, action: Action): State {
       };
       return {
         ...state,
-        active: action.id,
-        draftApp: undefined,
-        running: action.id,
-        error: undefined,
+        ...(action.queued
+          ? {}
+          : { active: action.id, draftApp: undefined, error: undefined }),
+        running: new Map(state.running).set(action.id, action.target),
         chats: [next, ...state.chats.filter((c) => c.id !== action.id)],
       };
     }
     case "session":
-      return edit(state, state.running, (c) => ({
+      return edit(state, owner, (c) => ({
         ...c,
         sessionId: action.id,
       }));
     case "delta":
-      return edit(state, state.running, (c) =>
+      return edit(state, owner, (c) =>
         lastAssistant(c, (parts) => {
           const last = parts.at(-1);
           if (last?.kind === "text")
@@ -388,7 +466,7 @@ export function reducer(state: State, action: Action): State {
         }),
       );
     case "activity":
-      return edit(state, state.running, (c) =>
+      return edit(state, owner, (c) =>
         lastAssistant(c, (parts) => [
           ...parts,
           { kind: "tool", name: action.name, detail: action.detail },
@@ -397,29 +475,23 @@ export function reducer(state: State, action: Action): State {
     case "tool":
       return state;
     case "notice":
+      if (owner && owner !== state.active)
+        return edit(state, owner, (c) =>
+          lastAssistant(c, (parts) => [
+            ...parts,
+            { kind: "text", text: action.message },
+          ]),
+        );
       return { ...state, error: action.message };
     case "cancelled":
-      return {
-        ...edit(state, state.running, (c) => {
-          const m = c.messages.at(-1);
-          return m?.role === "assistant"
-            ? {
-                ...c,
-                messages: [...c.messages.slice(0, -1), { ...m, stopped: true }],
-              }
-            : c;
-        }),
-        running: undefined,
-      };
     case "done":
-      return { ...state, running: undefined };
+      return owner ? finish(state, owner, action.type) : state;
     case "error":
-      if (!state.running)
-        return {
-          ...state,
-          status: state.status === "connecting" ? "offline" : state.status,
-          error: action.message,
-        };
-      return { ...fail(state, action.message), running: undefined };
+      if (owner) return finish(state, owner, "error", action.message);
+      return {
+        ...state,
+        status: state.status === "connecting" ? "offline" : state.status,
+        error: action.message,
+      };
   }
 }

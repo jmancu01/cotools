@@ -62,16 +62,7 @@ export function fromSettings(s: Settings): Selection {
   const provider = s.provider === "codex" ? "codex" : "claude";
   return { provider, account: s.account ?? provider, model: s.model };
 }
-export function applied(s: Settings, choice: Selection): Settings {
-  return {
-    ...s,
-    native: true,
-    provider:
-      choice.api ?? (choice.provider === "claude" ? "claude-code" : "codex"),
-    account: choice.api ? undefined : (choice.account ?? choice.provider),
-    model: choice.model,
-  };
-}
+export { applied } from "../../shared/chat/settings";
 export const apiNames = {
   anthropic: "Anthropic API",
   openai: "OpenAI API",

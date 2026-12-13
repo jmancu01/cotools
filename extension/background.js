@@ -35,7 +35,7 @@ async function ensureOffscreen() {
     url: 'offscreen.html', reasons: ['IFRAME_SCRIPTING'], justification: 'Runs background tools in a sandbox'
   });
 }
-async function offscreen(message) {
+export async function offscreen(message) {
   creating ??= ensureOffscreen().finally(() => { creating = null; });
   await creating;
   for (let i = 0; i < 20; i++) {
@@ -651,6 +651,16 @@ async function checkApp(id, updatedAt) {
   return { state: app.surface === 'panel' ? 'panel' : 'background', missing };
 }
 
+// Calls from chat tools use the same lifecycle queue as panel commands.
+export function chatToolCommand(type, m) {
+  switch (type) {
+    case 'checkApp': return lifecycle(() => checkApp(m.id, m.updatedAt));
+    case 'save': return lifecycle(() => save(m));
+    case 'remove': return lifecycle(() => remove(m.id, m.updatedAt));
+    default: throw new Error('Unknown chat tool command');
+  }
+}
+
 function onMessage(m, sender, reply) {
   if (!m || m.to || sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(''))) return;
   const ops = {
@@ -660,12 +670,12 @@ function onMessage(m, sender, reply) {
       const result = await status();
       return m.summary ? { running: result.running } : result;
     }),
-    checkApp: () => lifecycle(() => checkApp(m.id, m.updatedAt)),
-    save: () => lifecycle(() => save(m)),
+    checkApp: () => chatToolCommand(m.type, m),
+    save: () => chatToolCommand(m.type, m),
     restoreApp: () => lifecycle(() => save({ id: m.id, updatedAt: m.updatedAt }, 'restore')),
     run: () => lifecycle(() => run(m.id, m.updatedAt, sender.documentId)),
     stop: () => lifecycle(() => stop(m.id)),
-    remove: () => lifecycle(() => remove(m.id, m.updatedAt)),
+    remove: () => chatToolCommand(m.type, m),
     approve: () => lifecycle(() => approve(m)),
     pair: async () => {
       if (!(await get('settings', {})).bridgeToken) throw new Error('Missing pairing code');

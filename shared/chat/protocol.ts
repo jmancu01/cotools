@@ -1,0 +1,111 @@
+import type {
+  Access,
+  Action,
+  Chat,
+  Pending,
+  Selection,
+} from "../../entrypoints/sidepanel/state";
+import type { Approval } from "../../entrypoints/sidepanel/builder";
+import type { ToolContext } from "../../entrypoints/sidepanel/tools";
+
+export const channel = "tansy-chat";
+export type Consent = { name: string } | { sites: string[]; main: boolean };
+export type Live = {
+  turn: string;
+  target?: Pending["target"];
+  writing: string;
+  approvals: Approval[];
+  questions: { id: string; request: Consent }[];
+};
+export type Decision = "chat" | "once" | "deny";
+export type Command =
+  | {
+      type: "send";
+      id: string;
+      item: Pending;
+      windowId: number;
+      retry: boolean;
+      draft?: Selection & { access: Access; key?: string };
+      model?: string;
+      removal?: ToolContext["removal"];
+      queuedBehind?: string;
+    }
+  | { type: "resume"; id: string; itemId: string; windowId: number }
+  | { type: "stop"; id: string; turn: string }
+  | {
+      type: "answer";
+      id: string;
+      turn: string;
+      question: string;
+      decision: Decision;
+    }
+  | { type: "focus"; id: string; key: string }
+  | Extract<
+      Action,
+      { type: "discard" | "clear" | "remove" | "toolError" | "unlink" }
+    >;
+export type Update =
+  | { type: "ack"; token: string; error?: string }
+  | { type: "change"; action: Action & { chatId: string } }
+  | { type: "live"; id: string; live?: Live }
+  | { type: "storage"; failed: boolean }
+  | {
+      type: "sync";
+      order: string[];
+      changed: Chat[];
+      live: [string, Live][];
+      initial: boolean;
+      tabs?: [number, string][];
+      failed: boolean;
+    };
+
+export function pageAddress(url = "") {
+  if (!/^https?:/.test(url)) return "";
+  const u = new URL(url);
+  return u.origin + u.pathname;
+}
+
+export async function fingerprint(url = "") {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(url),
+  );
+  return btoa(String.fromCharCode(...new Uint8Array(digest)));
+}
+
+// History can span many turns with image attachments. Chrome rejects oversized
+// messages synchronously. Split only those snapshots, keeping deltas cheap.
+type Frame = Update | { type: "fragment"; data: string; last: boolean };
+export function postUpdate(
+  port: { postMessage(frame: Frame): void },
+  update: Update,
+) {
+  try {
+    port.postMessage(update);
+  } catch (error) {
+    if (update.type !== "sync" || !/length|size|too large/i.test(String(error)))
+      throw error;
+    const json = JSON.stringify(update);
+    const step = 4 * 1024 * 1024;
+    for (let i = 0; i < json.length; i += step) {
+      port.postMessage({
+        type: "fragment",
+        data: json.slice(i, i + step),
+        last: i + step >= json.length,
+      });
+    }
+  }
+}
+
+// Ports preserve send order. Discard an unfinished snapshot on disconnect.
+export function readUpdates(receive: (update: Update) => void) {
+  let chunks: string[] = [];
+  return (frame: Frame) => {
+    if (frame.type !== "fragment") return receive(frame);
+    chunks.push(frame.data);
+    if (!frame.last) return;
+    const update = JSON.parse(chunks.join(""));
+    chunks = [];
+    receive(update);
+  };
+}

@@ -2,7 +2,7 @@
 // Prompt API so the suite works on machines that cannot download Gemini Nano.
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { launch } from './chrome.mjs';
+import { launch, modelPage } from './chrome.mjs';
 
 const chrome = await launch(resolve('build/chrome'));
 try {
@@ -34,7 +34,7 @@ try {
   await click('[data-change]');
   await click('[data-apps]');
   assert.equal(await welcome.ev('!!document.querySelector("[data-nano]")'), false);
-  const panel = await chrome.open(base + 'sidepanel.html');
+  let panel = await chrome.open(base + 'sidepanel.html');
   await panel.until('!!document.querySelector("[data-template]")');
   console.log('  ok   Templates without a model');
   await welcome.ev("window.availability = 'downloadable'");
@@ -57,7 +57,8 @@ try {
   await click('[data-example]');
   assert.equal(await provider(), 'builtin');
   await panel.until('document.querySelector("#msg")?.value.includes("five-minute timer") && document.querySelector(".ready .model")?.innerText.includes("Gemini Nano")');
-  await panel.ev(`
+  const model = await modelPage(chrome,panel);
+  await model.ev(`
     void Object.defineProperty(window, 'LanguageModel', {value:{
       availability: async () => 'available',
       create: async ({initialPrompts}) => {
@@ -67,19 +68,29 @@ try {
           promptStreaming(input) {
             window.request = input;
             return new ReadableStream({start(c) {
-              c.enqueue('Review this timer.\\n<!-- tansy {"name":"Timer","surface":"panel"} -->');
-              c.enqueue('<p>05:00</p>');
-              c.close();
+              window.finishGeneration = () => {
+                c.enqueue('Review this timer.\\n<!-- tansy {"name":"Timer","surface":"panel"} -->');
+                c.enqueue('<p>05:00</p>');
+                c.close();
+              };
             }});
           }
         };
       }
     }});
+  `);
+  await panel.ev(`
     document.querySelector("button[type=submit]").click();
   `);
-  await panel.until('window.released && !!document.querySelector("[data-tool-block]")');
-  assert.equal(await panel.ev('window.request'), 'Build a five-minute timer in the side panel');
-  assert.ok(await panel.ev('window.initialPrompts[0].content.length < 2500'));
+  await model.until('!!window.finishGeneration');
+  await chrome.cdp('Target.closeTarget',{targetId:panel.targetId});
+  await model.ev('window.finishGeneration()');
+  await model.until('window.released');
+  await welcome.until('chrome.storage.local.get("chats").then(({chats})=>chats?.[0]?.appKeys.length && !chats[0].interrupted)');
+  panel = await chrome.open(base + 'sidepanel.html');
+  await panel.until('!!document.querySelector("[data-tool-block]")');
+  assert.equal(await model.ev('window.request'), 'Build a five-minute timer in the side panel');
+  assert.ok(await model.ev('window.initialPrompts[0].content.length < 2500'));
   const [chat] = await panel.until('chrome.storage.local.get("chats").then(r=>r.chats?.[0]?.appKeys.length && r.chats)');
   assert.equal(chat.api, 'builtin');
   assert.equal(chat.access, 'restricted');

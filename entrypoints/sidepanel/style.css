@@ -507,3 +507,41 @@ summary {
   margin: 0;
   padding: 8px 14px 12px;
 }
+
+#go { display:flex; gap:4px; align-items:center; }
+#past li button small {
+  display:block;
+  color:var(--ink-2);
+  font-size:12px;
+  padding-bottom:4px;
+}
+.pending {
+  font-size:13px;
+  border-bottom:1px solid var(--line);
+  margin-bottom:8px;
+  padding-bottom:4px;
+}
+.pending ol { max-height:min(20vh, 126px); overflow:auto; }
+.pending > div, .pending li {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.pending li span {
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  overflow:hidden;
+  color:var(--ink-2);
+}
+.pending .ib {width:26px; height:26px;}
+.pending li span { flex:1; }
+.pending li small { max-width:38%; }
+.pending li small, .next-tab, .turn-host, #past li button small {
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  color:var(--ink-2);
+  font-size:12px;
+}
+.next-tab { margin-bottom:6px; }

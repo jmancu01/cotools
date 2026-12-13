@@ -2,6 +2,14 @@
 
 Use one chat to inspect a website, change it or build an app for the page, side panel or background. With Claude Code or Codex, you can do all three in the same conversation.
 
+Choose **New chat** while a reply is running to work in parallel in one Chrome window. **Menu → Chats** shows activity, approvals and queued messages. Switching back to a web tab brings up the last chat you sent a message from on that tab while the background session is active. You can also select any chat manually.
+
+With Claude Code or Codex, the browser agent can inspect and interact with its target tab in the background. Screenshots require the target to be visible. If you switch tabs, the current reply keeps its target and a new message uses the tab selected when you send it. For independent work, use separate tabs. Two chats targeting the same tab share that page.
+
+Press **Enter** during a reply to queue another message in that chat. Each message keeps its attachments and target tab. Replies run in order within each chat. **Stop response** affects only that chat. You can close the panel after sending. Keep Chrome and any target tabs open. The toolbar badge shows the number of running chats or **!** when a chat needs approval. Reopen the panel to answer. Provider timeouts still apply.
+
+Stopping or failing a reply pauses its queue. If Chrome exits or the background process restarts, Tansy marks unfinished replies as interrupted and leaves pending messages paused. Check any changes already made before retrying. Use **Resume queue** to continue or remove individual messages.
+
 Open **Menu → Apps** to find saved apps and templates. Select an app to see its code, version and chats. **Undo** and **Redo** swap the current and previous revision without a model call. Running state and permission grants stay separate from revision history.
 
 - Site customizations save automatically for the current host. Tansy asks before expanding a change to other hosts or allowing access to the site’s own JavaScript. Ask for a temporary preview to try a change first. Use **Remove with AI** to remove one feature.

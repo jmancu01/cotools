@@ -49,7 +49,7 @@ function shutdown() {
   connected = false;
   lifetime.abort();
   turn?.abort();
-  bridge?.failAll("The Tansy side panel closed.");
+  bridge?.failAll("The Tansy connection closed.");
   bridge?.close();
 }
 process.stdout.on("error", shutdown);
