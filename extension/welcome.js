@@ -15,7 +15,7 @@ const card = (title, body) => { $('#card').innerHTML = `<div data-ui="card"><h2>
 const head = (bold, rest) => { $('h1').innerHTML = `<b>${bold}</b> ${rest}`; };
 const progress = n => { $('progress').value = n; };
 
-// Ends onboarding: this tab turns into the site the example is about, with Splodge open beside it.
+// Ends onboarding: this tab turns into the site the example is about, with Cotools open beside it.
 let leaving = false;
 function finish(url = WELCOME[0].url) {
   if (leaving) return;
@@ -33,8 +33,8 @@ const STEPS = {
   async allow() {
     progress(2);
     const agent = (await getSettings()).provider === 'codex' ? 'codex' : 'claude';
-    head(`${APP[agent]} is connected.`, 'One switch left, and Splodge can change pages.');
-    card('Let Splodge change pages', `<ol data-ui="steps"><li>Open Splodge’s settings in Chrome</li><li>Turn on “Allow User Scripts”</li><li>Come back here</li></ol>
+    head(`${APP[agent]} is connected.`, 'One switch left, and Cotools can change pages.');
+    card('Let Cotools change pages', `<ol data-ui="steps"><li>Open Cotools’ settings in Chrome</li><li>Turn on “Allow User Scripts”</li><li>Come back here</li></ol>
       <button data-ui="button" data-variant="primary" data-wide data-settings>Open settings</button><p data-ui="status" data-live role="status">Waiting for the switch…</p>`);
   },
   async done() {

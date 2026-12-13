@@ -66,7 +66,7 @@ globalThis.__toolsmith = (() => {
   function startPage(meta, run) {
     const send = async (method, params) => {
       const r = await chrome.runtime.sendMessage({ token: meta.token, method, params });
-      if (!r?.ok) throw new Error(r?.error || 'Splodge did not answer');
+      if (!r?.ok) throw new Error(r?.error || 'Cotools did not answer');
       return r.result;
     };
     let port, stopped = false;

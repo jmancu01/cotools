@@ -1,5 +1,11 @@
+node_modules/
+.wxt/
+.output/
+dist/
+.DS_Store
+.env*
+*.log
 .bridge-token
 .bridge.log
 extension/local.json
-node_modules/
 extension/vendor/

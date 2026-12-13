@@ -1,5 +1,8 @@
 # Design system
-Plain HTML, CSS and JavaScript. No framework, no build step, no dependencies.
+Plain HTML, CSS and JavaScript. The design system itself has no framework, build step or dependencies.
+
+The extension's own screens (side panel, welcome page, chat) are built from the same parts, with one look whichever model is connected.
+`panel.css` and `welcome.css` only lay things out. Parts marked `app: true` in `registry.js` are for those screens and are left out of the chat's instructions.
 
 A tool writes normal elements and names the part: `<input type="checkbox" data-ui="switch">`. The stylesheet makes it
 look right and the script adds keyboard, focus, labels, gestures and motion. `data-ui` belongs to the system; classes

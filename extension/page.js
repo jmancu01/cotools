@@ -35,7 +35,7 @@ function outline(limit, target) {
 
 // Runs inside the page: lets the user click one element.
 async function pick(limit) {
-  const { tk } = globalThis.__splodgePick;
+  const { tk } = globalThis.__cotoolsPick;
   const el = await tk();
   if (!el) return null;
   const one = s => { try { return document.querySelectorAll(s).length === 1; } catch { return false; } };
@@ -52,8 +52,8 @@ async function pick(limit) {
 
 // Runs inside the page: outlines what is under the pointer until a click or Escape.
 const chooser = () => {
-  globalThis.__splodgePick?.cancel?.();
-  const state = globalThis.__splodgePick = {};
+  globalThis.__cotoolsPick?.cancel?.();
+  const state = globalThis.__cotoolsPick = {};
   state.tk = () => new Promise(resolve => {
     const box = document.createElement('div'), tip = document.createElement('div');
     box.style.cssText = 'all:initial;position:fixed;pointer-events:none;z-index:2147483646;border:2px solid #111;box-shadow:0 0 0 1.5px #fff;border-radius:8px;display:none';
@@ -84,4 +84,4 @@ export async function currentPage() {
 }
 export const readPage = page => inPage(page.tabId, `(${outline})(14000)`);
 export const pickOnPage = page => inPage(page.tabId, `${outline};(${chooser})();(${pick})(2500)`);
-export const cancelPick = page => inPage(page.tabId, 'globalThis.__splodgePick?.cancel?.()').catch(() => {});
+export const cancelPick = page => inPage(page.tabId, 'globalThis.__cotoolsPick?.cancel?.()').catch(() => {});

@@ -19,8 +19,8 @@ async function pairingCode() {
 
 async function promptFor(agent) {
   const { bridge } = await fetch('local.json').then(r => r.json()).catch(() => ({}));
-  const run = `${bridge ? `node "${bridge}"` : 'node bridge/splodge.mjs'} connect ${await pairingCode()} --agent ${agent}`;
-  return `Connect yourself to the Splodge extension in my Chrome. ${bridge ? 'Run' : 'In the Splodge folder, run'} \`${run}\` and tell me when it says Connected. It leaves a small local bridge running on this computer.`;
+  const run = `${bridge ? `node "${bridge}"` : 'node bridge/cotools.mjs'} connect ${await pairingCode()} --agent ${agent}`;
+  return `Connect yourself to the Cotools extension in my Chrome. ${bridge ? 'Run' : 'In the Cotools folder, run'} \`${run}\` and tell me when it says Connected. It leaves a small local bridge running on this computer.`;
 }
 
 export async function mountConnect(box, { onCopy = () => {} } = {}) {

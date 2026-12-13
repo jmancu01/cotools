@@ -1,0 +1,176 @@
+/* Cotools's own screens, then the chat, which follows whichever agent is connected. */
+body{margin:0;height:100vh;overflow:hidden;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+button:disabled{cursor:default}
+.phead{display:flex;align-items:center;justify-content:space-between;gap:8px;height:48px;padding:0 8px 0 10px;flex:none;background:var(--head,var(--bg));transition:background-color 260ms ease}
+/* Once an agent is connected, its look is the whole panel's: every screen is built from these tokens. */
+body[data-skin=claude]{--bg:#faf9f5;--inset:#f0eee6;--ink:#141413;--ink-2:#5e5d59;--line:rgb(31 30 29/.1);--solid:#141413;--solid-hover:#3d3d3a;--sans:"Anthropic Sans","Styrene B",system-ui,sans-serif;--display:"Anthropic Serif","Tiempos Text",ui-serif,"New York",Georgia,serif}
+body[data-skin=gpt]{--bg:#fff;--ink:#0d0d0d;--ink-2:#5d5d5d;--solid:#0d0d0d;--sans:"OpenAI Sans",system-ui,-apple-system,sans-serif;--display:var(--sans)}
+#title{flex:1;min-width:0;font:600 17px/1.3 var(--display);letter-spacing:-.015em}#title:empty{visibility:hidden}
+.actions{display:flex;align-items:center;gap:2px;margin-left:auto}.phead .ib{color:var(--ink-2)}
+#view{flex:1;min-height:0;display:flex;flex-direction:column}
+#warn{display:flex;align-items:center;gap:12px;margin:0 8px 8px;padding:10px 10px 10px 14px;border-radius:14px;background:var(--surface);box-shadow:var(--ring);font-size:13px;line-height:1.4}#warn span{flex:1}
+.muted{color:var(--ink-2);font-size:13px}.link{align-self:center;font-size:13px;color:var(--ink-2);height:40px;padding:0 12px}
+.join{flex:1;overflow:auto;display:flex;flex-direction:column;gap:20px;padding:20px 16px 32px}.join::before,.join::after{content:"";margin:auto}.join .two{padding:0 4px}
+
+.plain{flex:1;overflow:auto;padding:8px 12px 24px}.plain h2{font:600 14px/1.3 var(--display);margin:24px 4px 10px}
+.t{border-radius:6px}.item .t{flex:1;min-width:0;text-align:left}.item .t small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.group .item{width:100%;min-height:56px;text-align:left;position:relative}
+.group .item+.item{border-top:0}.group .item+.item::before{content:"";position:absolute;top:0;left:14px;right:0;height:1px;background:var(--line)}
+.group button.item{transition:background-color 150ms ease}.group button.item:active{background:var(--inset)}.group button:focus-visible{outline-offset:-2px}
+.group .ico{color:var(--ink)}.group .t small{white-space:normal}.group .item>svg{color:var(--ink-2)}.group [aria-expanded] svg:last-child{transition:transform 180ms var(--out)}.group [aria-expanded=true]>svg{transform:rotate(180deg)}
+.tick{display:grid;place-items:center;width:17px;flex:none}.note{margin:8px 14px 0;font-size:12px;line-height:1.45;color:var(--ink-2)}
+#api{display:flex;flex-direction:column;gap:10px;margin-top:10px;scroll-margin-bottom:24px}#api.in{transition:opacity 200ms var(--out),transform 200ms var(--out)}@starting-style{#api.in{opacity:0;transform:translateY(-6px)}}
+#api label.item{min-height:48px}#api label>span{width:68px;flex:none;font-weight:500}#api input:not([type=hidden]){flex:1;min-width:0;height:28px;border:0;background:none;font:400 13px/1.4 var(--sans);color:inherit}#api input::placeholder{color:var(--ink-2)}#api label:focus-within{background:var(--inset)}
+.group.last{margin-top:24px}.group .danger{justify-content:center;min-height:46px;font-weight:500;color:#c0291c}
+
+/* Tools: one flat list. The icon tile is the only box in a row, and it carries the state: flat, added, on. */
+.fold{display:grid;grid-template-rows:0fr;visibility:hidden;opacity:0;transition:grid-template-rows 320ms var(--move),opacity 180ms ease,visibility 320ms}.fold>div{min-height:0;overflow:hidden}.fold.open{grid-template-rows:1fr;visibility:visible;opacity:1}
+#library{position:relative;margin:0 -4px}#library .row{position:relative;display:flex;align-items:center;gap:12px;min-height:56px;padding:8px;border-radius:14px;transition:background-color 150ms ease}
+#library li{position:relative}#library .lift{z-index:2}#library .lift .row{background:var(--bg)!important;transition:none}#library .gone{position:absolute;left:0;right:0;pointer-events:none}
+#library .ico{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;flex:none;background:rgb(0 0 0/.045);color:var(--ink-2);transition:background-color 200ms ease,color 200ms ease,box-shadow 200ms ease,transform 150ms ease-out}#library .ico svg{transition:transform 320ms var(--out)}
+#library li:not([data-kind=ready]) .ico{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px rgb(0 0 0/.07),0 1px 2px rgb(0 0 0/.05)}#library li.on .ico{background:var(--solid);color:var(--on-solid);box-shadow:none}
+.fav{width:22px;height:22px;border-radius:5px}#library li.on .ico:has(.fav){background:var(--surface);box-shadow:0 0 0 1.5px var(--solid)}
+#library .t{flex:1;min-width:0;text-align:left;outline:0}#library .t::before{content:"";position:absolute;inset:0;border-radius:14px}#library .row:has(.t:focus-visible){outline:2px solid #111;outline-offset:-2px}
+#library b{display:block;font-size:14px;font-weight:500;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#library small{font-size:12.5px;line-height:17px;color:var(--ink-2);text-wrap:pretty;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#library .end{display:flex;align-items:center;gap:8px;flex:none;color:var(--ink-2)}#library .end button{z-index:1}
+.plus{display:grid;place-items:center;width:32px;height:32px;pointer-events:none;color:var(--ink);transition:opacity 150ms ease,transform 220ms var(--out)}
+#library .row:has(.t:active){background:rgb(0 0 0/.06)}#library .row:has(.t:active) .ico{transform:scale(.94)}
+/* The plus only shows on the row you are about to add. Touch has no hover, so there it stays. */
+@media(hover:hover) and (pointer:fine){#library .row:hover{background:rgb(0 0 0/.035)}#library .row:not(:hover,:has(.t:focus-visible)) .plus{opacity:0;transform:translateX(-6px)}
+#library [data-kind=ready] .row:hover .ico{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px rgb(0 0 0/.07),0 2px 6px -1px rgb(0 0 0/.1)}#library .row:hover .ico svg{transform:scale(1.12) rotate(-6deg)}#library .end .ib:hover{background:rgb(0 0 0/.06)}}
+
+/* Nothing made yet: two tools slide out from behind the mark, and tuck back in once there is a first one. */
+.blank{display:flex;flex-direction:column;align-items:center;padding:16px 24px 36px;text-align:center}.plain .blank h2{margin:20px 0 4px;font-size:16px;letter-spacing:-.015em}.blank p{max-width:30ch;margin-bottom:16px;font-size:13px;color:var(--ink-2);text-wrap:balance}
+.fan{isolation:isolate;display:grid;place-items:center;height:76px}.fan i{grid-area:1/1;display:grid;place-items:center;width:52px;height:52px;border-radius:15px;background:var(--surface);color:var(--ink-2);box-shadow:0 0 0 1px rgb(0 0 0/.07),0 4px 12px -4px rgb(0 0 0/.14);transition:transform 700ms var(--out)}
+.fan i:last-child{z-index:1;width:60px;height:60px;border-radius:18px;background:var(--solid);color:var(--on-solid);box-shadow:0 8px 20px -8px rgb(0 0 0/.45)}
+.open .fan i:nth-child(1){transform:translate(-46px,5px) rotate(-10deg)}.open .fan i:nth-child(2){transform:translate(46px,5px) rotate(10deg)}
+@starting-style{.open .fan i:nth-child(-n+2){transform:scale(.8)}.open .fan i:last-child{transform:scale(.92)}}
+@media(hover:hover) and (pointer:fine){.open .blank:hover .fan i:nth-child(1){transform:translate(-54px,3px) rotate(-14deg)}.open .blank:hover .fan i:nth-child(2){transform:translate(54px,3px) rotate(14deg)}}
+
+#viewer{position:fixed;inset:0;z-index:1;background:var(--surface);display:flex;flex-direction:column;--head:var(--surface);transition:opacity 220ms var(--out),transform 220ms var(--out),display 220ms allow-discrete}@starting-style{#viewer{opacity:0;transform:translateX(12px)}}#viewer[hidden]{opacity:0;transform:translateX(12px);pointer-events:none}
+#viewer .phead{justify-content:flex-start;padding-left:6px;gap:4px}#viewer h1{flex:1;min-width:0;font:600 15px/1.3 var(--display);letter-spacing:-.015em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#stage{flex:1;display:flex}#stage iframe{flex:1;border:0;width:100%}
+dialog{width:calc(100vw - 32px);max-width:420px;border:0;border-radius:22px;padding:20px;background:var(--surface);color:var(--ink);box-shadow:var(--raised);opacity:0;transform:scale(.97);transition:opacity 180ms var(--out),transform 180ms var(--out),display 180ms allow-discrete,overlay 180ms allow-discrete}dialog[open]{opacity:1;transform:none}
+dialog::backdrop{background:rgb(0 0 0/.35);opacity:0;transition:opacity 180ms ease,display 180ms allow-discrete,overlay 180ms allow-discrete}dialog[open]::backdrop{opacity:1}@starting-style{dialog[open]{opacity:0;transform:scale(.97)}dialog[open]::backdrop{opacity:0}}
+dialog h2{font:600 18px/1.3 var(--display);letter-spacing:-.02em;overflow-wrap:anywhere}#approveList{margin:12px 0}#approveList li{padding:10px 0;border-top:1px solid var(--line)}.two-btn{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+#code pre{margin:0 0 16px;max-height:64vh;overflow:auto;font:12px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin}
+#recents{position:fixed;inset:50px auto auto 8px;margin:0;width:min(280px,calc(100vw - 20px));max-height:60vh;overflow:auto;border:0;border-radius:16px;padding:8px;background:#fff;color:var(--ink);box-shadow:var(--raised);transform-origin:top left}
+#recents nav button{display:flex;align-items:center;gap:10px;width:100%;min-height:38px;padding:0 10px;border-radius:9px}#past:not(:empty){margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
+#recents h2{font-size:12px;font-weight:500;color:var(--ink-2);padding:6px 10px}#recents li button{display:block;width:100%;min-height:38px;padding:0 10px;border-radius:9px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#recents [aria-current]{background:#f1f1f1}#recents .link{padding:0 10px}
+#toasts{position:fixed;z-index:3;left:16px;right:16px;top:58px;display:flex;justify-content:center;pointer-events:none}#toasts .toast{height:auto;min-height:40px;padding-block:9px;border-radius:20px;line-height:1.4;transition:opacity 200ms var(--out),transform 200ms var(--out)}#toasts .gone{opacity:0;transform:translateY(-8px)}#view[data-name=tools]~#toasts{top:auto;bottom:20px}@starting-style{#toasts .toast{opacity:0;transform:translateY(-8px)}}
+
+/* Chat: shared skeleton */
+.chat{flex:1;display:flex;flex-direction:column;min-height:0}@keyframes fade{from{opacity:0}}
+.ib{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;position:relative;flex:none}
+.ib::before{content:"";position:absolute;inset:-4px 0}
+.log{flex:1;overflow:auto;padding:12px 18px 24px}
+.empty{flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 14px 72px}
+.chat textarea{display:block;width:100%;border:0;outline:0;resize:none;background:none;padding:0;line-height:24px}
+@media(pointer:coarse){textarea{font-size:16px!important}}
+.tool{display:flex;align-items:center;gap:12px;width:100%}
+.tool .t{flex:1;min-width:0;text-align:left}.tool b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tool small{display:block;font-size:12px}
+.acts{display:flex;gap:2px;margin-left:-7px}
+
+/* Claude */
+.claude{--c-bg:#faf9f5;--c-ink:#141413;--c-2:#5e5d59;--serif:"Anthropic Serif","Tiempos Text",ui-serif,"New York",Georgia,serif;background:var(--c-bg);color:var(--c-ink);font-family:"Anthropic Sans","Styrene B",system-ui,sans-serif}
+.claude .greet{display:flex;align-items:center;justify-content:center;gap:10px;font:400 29px/1.2 var(--serif);letter-spacing:-.025em;color:#3d3d3a;margin-bottom:26px}
+.claude .box{background:#fff;border-radius:20px;padding:16px 12px 10px 14px;box-shadow:0 0 0 1px rgb(31 30 29/.1),0 4px 20px rgb(0 0 0/.035);transition:box-shadow 150ms ease}
+.claude .box:focus-within{box-shadow:0 0 0 1px rgb(31 30 29/.22),0 4px 20px rgb(0 0 0/.075)}
+.claude textarea{font-size:15px;min-height:24px;padding:0 2px}.claude textarea::placeholder{color:#73726c;opacity:1}
+.claude .tools{display:flex;align-items:center;gap:4px;margin-top:12px}.claude .tools .ib{margin-left:-6px}
+.ctx{display:flex;align-items:center;gap:6px;font-size:12.5px;min-width:0}.ctx span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.claude .ctx{height:28px;padding:0 9px;border-radius:8px;background:#f5f4ed;color:var(--c-2)}
+.claude .model{margin-left:auto;display:flex;align-items:center;gap:5px;font-size:13px;white-space:nowrap;padding:0 6px;height:32px}.claude .model em{font-style:normal;color:#73726c}
+.claude .go{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:#c6613f;color:#fff;flex:none;position:relative}
+.claude .me{width:fit-content;max-width:85%;margin:0 0 20px auto;background:#f0eee6;border-radius:12px;padding:10px 14px;font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+.claude .say{font:400 16px/1.6 var(--serif);letter-spacing:-.005em}
+.claude .step{display:flex;align-items:center;gap:6px;color:#73726c;font-size:14px;margin-bottom:12px}
+.claude .tool{margin:16px 0;padding:0 14px;height:72px;border-radius:12px;background:#fff;box-shadow:0 0 0 1px rgb(31 30 29/.12);overflow:hidden}
+.claude .tool small{color:#73726c}
+.claude .sheet{align-self:flex-end;width:44px;height:54px;margin-bottom:-8px;border-radius:6px;background:var(--c-bg);box-shadow:0 0 0 1px rgb(31 30 29/.15);transform:rotate(6deg);display:grid;place-items:center;color:#73726c}
+.claude .acts{color:#73726c}.claude .sig{margin-top:18px}
+.claude .foot{padding:0 10px 8px}.claude .foot .box{padding-top:14px}
+.fine{font-size:11px;text-align:center;margin-top:7px;color:#73726c}
+@media(hover:hover) and (pointer:fine){.claude .ib:not([aria-disabled]):hover{background:#f0eee6}.claude .go:hover{background:#b05334}.gpt .ib:not([aria-disabled]):hover{background:#f4f4f4}}
+
+.claude .go:disabled{background:#e9c4b4;cursor:default}
+
+/* ChatGPT */
+.gpt{background:#fff;color:#0d0d0d;font-family:"OpenAI Sans",system-ui,-apple-system,sans-serif}
+.gpt .greet{font-size:26px;line-height:1.25;letter-spacing:-.01em;font-weight:400;text-align:center;margin-bottom:28px}
+.gpt .box{border-radius:28px;transition:box-shadow 150ms ease;background:#fff;padding:14px 10px 10px 18px;box-shadow:0 0 0 1px rgb(0 0 0/.12),0 2px 6px rgb(0 0 0/.06)}
+.gpt textarea{font-size:16px}.gpt textarea::placeholder{color:#757575;opacity:1}
+.gpt .tools{display:flex;align-items:center;gap:2px;margin:10px 0 0 -10px}.gpt .tools .ib{border-radius:50%}
+.gpt .ctx{color:#0169cc;font-size:14px;padding:0 8px;height:32px}.gpt .grow{flex:1}
+.gpt .go{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#000;color:#fff;flex:none;margin-left:2px}
+.gpt .go:disabled{background:#d7d7d7;color:#fff;cursor:default}
+.gpt .me{width:fit-content;max-width:75%;margin:0 0 24px auto;background:#f4f4f4;border-radius:22px;padding:10px 16px;font-size:16px;line-height:1.5;overflow-wrap:anywhere}
+.gpt .say{font-size:16px;line-height:1.65}.gpt .step{font-size:15px;color:#757575;margin-bottom:12px;display:flex;align-items:center;gap:4px}
+.gpt .tool{margin:16px 0;padding:12px 12px 12px 14px;border-radius:18px;box-shadow:0 0 0 1px rgb(0 0 0/.1)}.gpt .tool small{color:#757575}
+.gpt .sheet{width:40px;height:40px;border-radius:10px;background:#f4f4f4;display:grid;place-items:center;order:-1}
+.gpt .acts{color:#5d5d5d}.gpt .foot{padding:0 12px 8px}
+
+
+/* Both chats */
+.ib:disabled{opacity:.35}.ib[aria-pressed=true]{background:rgb(0 0 0/.08)}
+.claude .tools .ib{margin-left:0}#context{display:flex;align-items:center;gap:4px;min-width:0;margin-left:-6px}#go{flex:none}.grow{flex:1}
+.ctx{position:relative;cursor:pointer;transition:opacity 150ms ease}.ctx::before{content:"";position:absolute;inset:-6px 0}.ctx[aria-pressed=false]{opacity:.55}.ctx[aria-pressed=false] span{text-decoration:line-through}
+.picked{display:inline-flex;align-items:center;gap:7px;max-width:100%;height:32px;padding:0 4px 0 10px;margin-bottom:10px;border-radius:9px;background:rgb(0 0 0/.055);font-size:13px}.picked>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.picked button{display:grid;place-items:center;width:26px;height:26px;position:relative}.picked button::before{content:"";position:absolute;inset:-7px}
+.turn+.turn,.turn+.err,.err+.turn,#messages+#live{margin-top:24px}.log .me{margin-bottom:0}.log{scrollbar-width:thin;outline:0}.me{white-space:pre-wrap}
+.about{display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:12px;color:#73726c;margin-bottom:6px}
+.say p+p,.say p+ul,.say p+ol,.say ul+p,.say ol+p,.say pre{margin-top:.8em}.say ul{list-style:disc;padding-left:1.3em}.say ol{list-style:decimal;padding-left:1.4em}.say li+li{margin-top:.3em}.say{overflow-wrap:anywhere}
+.say code,.say pre{font:.82em/1.6 var(--mono);background:rgb(0 0 0/.055);border-radius:5px;padding:.12em .35em}.say pre{padding:12px;border-radius:10px;white-space:pre-wrap}
+.hint{margin-top:16px;text-align:center;font-size:13px;color:#73726c;text-wrap:balance}
+.item .ib{margin-right:-8px;color:var(--ink-2)}
+.acts{margin-top:8px}.acts .swap>span{display:grid}
+.step{min-height:21px}
+/* The activity line, and the timeline it opens into. */
+.trail{margin-bottom:12px}.trail>.step{width:100%;margin:0;text-align:left;border-radius:6px;cursor:pointer}
+.trail>.step span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trail>.step svg{flex:none;transition:transform 180ms var(--out)}.trail[data-open]>.step svg{transform:rotate(90deg)}
+.trail ol{list-style:none;margin:0;padding:10px 0 2px;font-size:13px;color:#73726c}.trail li{display:flex;gap:10px;position:relative;padding-bottom:12px}.trail li:last-child{padding-bottom:0}
+.trail li:not(:last-child)::before{content:"";position:absolute;left:7px;top:20px;bottom:3px;width:1px;background:rgb(0 0 0/.12)}
+.trail i{display:grid;place-items:center;width:15px;height:20px;flex:none}.trail li>div{min-width:0;overflow-wrap:anywhere}
+.trail .thought{max-height:180px;overflow:auto;line-height:1.55;scrollbar-width:thin}.thought p+p,.thought p+ul,.thought ul+p{margin-top:.6em}.thought ul{list-style:disc;padding-left:1.2em}.slot:empty,.say:empty,.tail:empty{display:none}
+/* The room below is where the buttons of the finished reply go, so finishing doesn't scroll the chat. */
+#live .sig{display:flex;align-items:center;gap:10px;margin:18px 0 40px;font-size:14px}.work small{font-size:12px;color:#73726c;font-variant-numeric:tabular-nums}.work .spark{animation:breathe 1.6s ease-in-out infinite}@keyframes breathe{50%{transform:scale(.82) rotate(45deg)}}
+.shine{background:linear-gradient(90deg,#8a8983 35%,#1c1c1a 50%,#8a8983 65%) 100%/300% 100%;background-clip:text;color:transparent!important;animation:shine 1.8s linear infinite}@keyframes shine{to{background-position:0 0}}
+#live [data-tool-block]{animation:rise 260ms var(--out)}[data-fresh=ask]>.turn:last-child{animation:rise 260ms var(--out)}[data-fresh=reply]>.turn:last-child .acts{animation:fade 260ms ease}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}}@keyframes fade{from{opacity:0}}
+.err{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 14px;border-radius:14px;background:#fff;box-shadow:0 0 0 1px rgb(160 40 20/.28);font-size:13px;line-height:1.45}.err p{flex:1;min-width:0;overflow-wrap:anywhere}
+@media(hover:hover) and (pointer:fine){.phead .ib:hover{background:rgb(0 0 0/.05)}#recents :is(nav,li) button:hover{background:#f6f6f6}.link:hover{color:var(--ink)}.group button.item:hover{background:var(--inset)}.group button.item:hover .ico{background:var(--surface)}}
+@media(pointer:coarse){input,select{font-size:16px!important}}
+@media(hover:hover) and (pointer:fine){.trail>.step:hover{color:var(--ink)}}
+@media(prefers-reduced-motion:reduce){.trail .fold{transition:opacity 150ms ease}#api.in{transition:opacity 150ms ease;transform:none!important}.work .spark,.shine,#live [data-tool-block],#messages *{animation:none!important}.shine{color:#73726c!important;background:none}#viewer{transition:opacity 150ms ease;transform:none!important}dialog,#toasts .toast{transition:opacity 150ms ease;transform:none!important}}
+
+/* The + menu and the model menu */
+.more{display:flex;align-items:center;justify-content:center;gap:3px;width:auto;min-width:32px;padding:0 6px;anchor-name:--more}.more em{font:500 12px/1 system-ui;font-style:normal}
+.model{display:flex;flex:0 1 auto;align-items:center;gap:4px;height:32px;min-width:0;max-width:100%;padding:0 6px 0 8px;border-radius:8px;font-size:13px;white-space:nowrap;color:inherit;anchor-name:--model}.model span{overflow:hidden;text-overflow:ellipsis}#pickModel{display:flex;min-width:0;max-width:60%}.tools .grow{min-width:8px}.model svg{flex:none;color:var(--ink-2)}
+.model:active{background:rgb(0 0 0/.06)}@media(hover:hover) and (pointer:fine){.model:hover{background:rgb(0 0 0/.05)}}
+:is(#more,#models,#toolMenu){position:fixed;inset:auto auto 126px 12px;margin:0;width:min(260px,calc(100vw - 24px));max-height:60vh;overflow:auto;border:0;border-radius:16px;padding:8px;background:#fff;color:var(--ink);box-shadow:var(--raised);font-size:13px;transform-origin:bottom left}
+:is(#more,#models,#toolMenu) h2{font-size:12px;font-weight:500;color:var(--ink-2);padding:6px 10px}
+:is(#more,#models,#toolMenu) li>*{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:38px;padding:0 10px}:is(#more,#models,#toolMenu) label{cursor:pointer}:is(#more,#models,#toolMenu) small{font-size:12px;color:var(--ink-2)}
+:is(#more,#models,#toolMenu) input{width:16px;height:16px;accent-color:#141414}:is(#more,#models,#toolMenu) p{padding:6px 10px;color:var(--ink-2);font-size:12px}:is(#more,#models,#toolMenu) .link{padding:0 10px}
+.ask{margin-top:12px;padding:12px;border-radius:14px;background:#fff;box-shadow:0 0 0 1px rgb(0 0 0/.14);font:13px/1.5 system-ui,sans-serif}.ask p{margin-bottom:8px;overflow-wrap:anywhere}
+.ask pre{max-height:140px;overflow:auto;margin-bottom:10px;padding:8px 10px;border-radius:8px;background:#f5f5f5;font:11.5px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}.ask div{display:flex;flex-wrap:wrap;gap:8px}
+.approval:empty{display:none}
+#more{inset:auto;margin:8px 0;position-anchor:--more;position-area:block-start span-inline-end;position-try-fallbacks:flip-block;transform-origin:bottom left}
+#models{inset:auto;margin:8px 0;position-anchor:--model;position-area:block-start span-inline-start;position-try-fallbacks:flip-block;transform-origin:bottom right;width:min(280px,calc(100vw - 24px))}
+:is(#more,#models,#toolMenu) li>button{width:100%;border-radius:9px;text-align:left;justify-content:flex-start}:is(#more,#models,#toolMenu) li>button>span{flex:1;min-width:0}:is(#more,#models,#toolMenu) li>button:disabled{opacity:.45}
+#more li>button small{display:block}#more ul+h2,#models ul+h2{margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}#models h2 small{margin-left:6px;font-size:12px;font-weight:400}#models .link{margin-top:4px}
+@media(hover:hover) and (pointer:fine){:is(#more,#models,#toolMenu) li>button:not(:disabled):hover{background:#f6f6f6}}
+#toolMenu{inset:auto;margin:4px 0;width:min(240px,calc(100vw - 24px));position-anchor:--tool;position-area:block-end span-inline-start;position-try-fallbacks:flip-block;transform-origin:top right}
+#toolMenu p{line-height:1.45;overflow-wrap:anywhere}#toolMenu p+ul{border-top:1px solid var(--line);padding-top:6px}#toolMenu .danger{color:#c0291c}
+#models h2{display:flex;align-items:center;gap:7px}#models h2 small{margin-left:-1px}
+:is(#more,#models) li>* span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.logo{display:grid;place-items:center;width:20px;height:20px;border-radius:5px;overflow:hidden;flex:none;font:600 11px/1 system-ui,sans-serif;font-style:normal}.logo img{width:100%;height:100%;object-fit:contain}.logo:empty{background:rgb(0 0 0/.07);color:var(--ink-2)}.logo:empty::before{content:attr(data-letter)}
+.ask .logo{display:inline-grid;vertical-align:-5px;margin-right:8px}.trail .logo{width:15px;height:15px;border-radius:4px;font-size:9px}
+
+/* Everything that opens over the panel grows out of what opened it: quick to leave, eased on the way in. */
+:is(#recents,#more,#models,#toolMenu){opacity:0;transform:scale(.95);transition:opacity 130ms ease,transform 130ms ease,display 130ms allow-discrete,overlay 130ms allow-discrete}
+:is(#recents,#more,#models,#toolMenu):popover-open{opacity:1;transform:none;transition-duration:220ms;transition-timing-function:var(--out)}
+@starting-style{:is(#recents,#more,#models,#toolMenu):popover-open{opacity:0;transform:scale(.95)}}
+@media(prefers-reduced-motion:reduce){:is(#recents,#more,#models,#toolMenu){transition-property:opacity,display,overlay;transform:none!important}}
+
+/* Keyboard: no movement. Reduced motion: fades only. */
+[data-still] :is(.fold,.fan i,#viewer,#recents,#more,#models,#toolMenu){transition:none}
+@media(prefers-reduced-motion:reduce){.fold{transition:opacity 150ms ease}.fan i,#library .ico,#library .ico svg{transition:none}.plus{transition:opacity 150ms ease}#library .row .ico svg,#library .row .plus,#toasts .gone{transform:none!important}}

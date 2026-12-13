@@ -74,7 +74,7 @@ const matchingTabs = matches => chrome.tabs.query({ url: matches });
 
 async function start(t) {
   if (t.surface === 'page') {
-    if (!await userScriptsReady()) throw new Error('Turn on "Allow User Scripts" for Splodge in chrome://extensions.');
+    if (!await userScriptsReady()) throw new Error('Turn on "Allow User Scripts" for Cotools in chrome://extensions.');
     // Each tool gets its own world (so tools can't read each other's tokens), and messaging is per world.
     await chrome.userScripts.configureWorld({ worldId: worldId(t.id), messaging: true });
     const js = await pageScripts(t);
@@ -204,7 +204,7 @@ async function callChrome(t, path, args) {
   }
   if (path === 'notifications.create') {
     const [name, options] = typeof args[0] === 'string' ? args : [crypto.randomUUID(), args[0]];
-    const id = await chrome.notifications.create(prefix + name, { type: 'basic', title: t.name, message: '', ...options, iconUrl: chrome.runtime.getURL('assets/splodge-icon-128.png') });
+    const id = await chrome.notifications.create(prefix + name, { type: 'basic', title: t.name, message: '', ...options, iconUrl: chrome.runtime.getURL('assets/cotools-icon-128.png') });
     return id.slice(prefix.length);
   }
   if (path === 'declarativeNetRequest.updateDynamicRules') {

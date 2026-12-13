@@ -1,0 +1,134 @@
+/* The look is kit.css and panel.css, next to this file. Only the parts this panel
+   has and Cotools's own does not are styled here. */
+#root,
+.i {
+  display: contents;
+}
+#warn {
+  margin-top: 0;
+}
+#view > .chat {
+  flex: 1;
+}
+.composer textarea {
+  field-sizing: content;
+  min-height: 24px;
+  max-height: 28vh;
+}
+#pickModel {
+  align-items: center;
+  gap: 6px;
+  max-width: 70%;
+}
+#pickModel small {
+  font-size: 12px;
+  opacity: 0.6;
+}
+.foot .err,
+.empty .err {
+  margin-bottom: 10px;
+}
+.trail li small {
+  display: block;
+  font-size: 12px;
+  opacity: 0.8;
+}
+.trail .shine {
+  display: inline-block;
+}
+.say > :is(ul, ol, pre, p) + :is(ul, ol, pre, p) {
+  margin-top: 0.8em;
+}
+.say a {
+  color: inherit;
+}
+.turn.user .picks {
+  justify-content: flex-end;
+  margin: 6px 0 0;
+}
+
+/* Elements chosen with the picker, and the app a chat is about. */
+.picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.pick,
+.scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 0 8px 0 10px;
+  border-radius: 9px;
+  background: rgb(0 0 0 / 0.055);
+  font-size: 13px;
+}
+.scope {
+  margin-bottom: 10px;
+}
+.scope small {
+  opacity: 0.6;
+}
+.pickLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pick b {
+  font-weight: 500;
+}
+.pick button {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  font-size: 12px;
+}
+.picking {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+.picking .keys {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* App screens */
+.btn.gap {
+  margin-top: 14px;
+}
+details {
+  margin-top: 20px;
+}
+summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.plain pre {
+  overflow: auto;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--inset);
+  font: 12px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.confirm {
+  margin-top: 24px;
+}
+.say + .trail {
+  margin-top: 12px;
+}
