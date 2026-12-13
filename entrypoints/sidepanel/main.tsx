@@ -23,6 +23,7 @@ import { historyWriter } from "./history";
 import { runTool, currentPage, type ToolContext } from "./tools";
 import { contextBlock, systemPrompt } from "./prompt";
 import { ChatView } from "./Chat";
+import type { Queued } from "./Queue";
 import { AppView, AppsView } from "./Apps";
 import { getSettings, saveSettings } from "../../extension/connect.js";
 import { decide } from "../../extension/ai.js";
@@ -53,6 +54,10 @@ import "../../extension/connect.css";
 import "../../extension/panel.css";
 import "./style.css";
 
+// Opened from the keyboard: no movement (panel.css).
+addEventListener("keydown", () => document.documentElement.setAttribute("data-still", ""), true);
+addEventListener("pointerdown", () => document.documentElement.removeAttribute("data-still"), true);
+
 type View =
   | { screen: "chat" }
   | { screen: "settings" }
@@ -72,6 +77,8 @@ function Root({
 }) {
   const [settings, setSettings] = useState(preferences);
   const sources = useAccounts();
+  // Loaded with the panel, so the model button and menu are right before anyone opens them.
+  useEffect(() => void sources.refresh(), []);
   const [prefill, setPrefill] = useState("");
   const [writing, setWriting] = useState("");
   const [approvals, setApprovals] = useState<Approval[]>([]);
@@ -554,6 +561,75 @@ function Root({
   const chat = state.chats.find((c) => c.id === state.active);
   const scope = apps[chat?.appKeys[0] ?? state.draftApp ?? ""];
   const back = () => setView({ screen: "chat" });
+
+  // Follow-ups written while a turn runs. Held here because the chat view remounts between chats.
+  const [queues, setQueues] = useState<Record<string, Queued[]>>({});
+  const forced = useRef(false);
+  const lastRunning = useRef<string | undefined>(undefined);
+  const queued = (state.active && queues[state.active]) || [];
+  function setQueued(change: (list: Queued[]) => Queued[]) {
+    const id = current.current.active;
+    if (id) setQueues((all) => ({ ...all, [id]: change(all[id] ?? []) }));
+  }
+  function move(item: string, to: number) {
+    setQueued((list) => {
+      const found = list.find((q) => q.id === item);
+      if (!found || to < 0 || to >= list.length) return list;
+      const rest = list.filter((q) => q !== found);
+      return [...rest.slice(0, to), found, ...rest.slice(to)];
+    });
+  }
+  async function sendQueued(id: string) {
+    const at = queued.findIndex((q) => q.id === id);
+    const item = queued[at];
+    if (!item || sending.current) return;
+    if (item.picks.length && item.url !== page?.url)
+      return dispatch({
+        type: "notice",
+        message:
+          "The page changed since you queued this. Edit it and pick again.",
+      });
+    // Leave the queue at once, and come back to the same place if it can't be sent.
+    setQueued((list) => list.filter((q) => q.id !== id));
+    if (!(await send(item.text, item.picks, false, item.images)))
+      setQueued((list) => [...list.slice(0, at), item, ...list.slice(at)]);
+  }
+  // A clean finish sends the next one. After Stop or an error the queue waits for you.
+  useEffect(() => {
+    const ended = lastRunning.current;
+    lastRunning.current = state.running;
+    if (!ended || state.running || ended !== state.active) return;
+    const now = forced.current;
+    forced.current = false;
+    const reply = state.chats.find((c) => c.id === ended)?.messages.at(-1);
+    const clean =
+      reply?.role === "assistant" && !reply.stopped && !reply.failed;
+    const next = queued[0];
+    if (next && (now || clean)) void sendQueued(next.id);
+  }, [state.running]);
+  const queue = {
+    items: queued,
+    add(item: Omit<Queued, "id" | "url">, now = false) {
+      const id = crypto.randomUUID();
+      setQueued((list) => {
+        const added = { ...item, id, url: page?.url };
+        return now ? [added, ...list] : [...list, added];
+      });
+      if (now) {
+        forced.current = true;
+        stop();
+      }
+    },
+    remove: (id: string) => setQueued((list) => list.filter((q) => q.id !== id)),
+    move,
+    clear: () => setQueued(() => []),
+    sendNow(id: string) {
+      if (!current.current.running) return void sendQueued(id);
+      move(id, 0);
+      forced.current = true;
+      stop();
+    },
+  };
   function edit(key: string) {
     const existing = state.chats.find((c) => c.appKeys.includes(key));
     // Keep folder imports isolated. Edits always create an independent local copy.
@@ -664,6 +740,7 @@ function Root({
             scripts={scripts}
             storageError={storageError}
             send={send}
+            queue={queue}
             stop={stop}
             reconnect={connect}
             setProvider={choose}

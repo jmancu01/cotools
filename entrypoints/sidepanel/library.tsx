@@ -59,6 +59,11 @@ function PermissionDialog({
   }, []);
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState("");
+  // Close before unmounting, so focus returns to what opened the dialog.
+  function done(allow: boolean) {
+    ref.current?.close();
+    answer(allow);
+  }
   async function approve() {
     setWaiting(true);
     try {
@@ -75,7 +80,7 @@ function PermissionDialog({
         throw new Error(
           "Chrome did not grant access. This app has not started.",
         );
-      answer(true);
+      done(true);
     } catch (e) {
       setWaiting(false);
       setError((e as Error).message);
@@ -86,7 +91,7 @@ function PermissionDialog({
       id="approve"
       ref={ref}
       aria-labelledby="approveName"
-      onCancel={() => answer(false)}
+      onCancel={() => done(false)}
     >
       <h2 id="approveName">{approval.name} wants to</h2>
       <ul id="approveList">
@@ -100,7 +105,7 @@ function PermissionDialog({
         <button
           value="no"
           className="btn quiet press"
-          onClick={() => answer(false)}
+          onClick={() => done(false)}
         >
           Cancel
         </button>
@@ -280,18 +285,48 @@ export function LibraryProvider({
     browser.runtime.onMessage.addListener(receive);
     return () => browser.runtime.onMessage.removeListener(receive);
   }, [refresh, report]);
+  const lastViewer = useRef(viewer);
+  if (viewer) lastViewer.current = viewer;
   useEffect(() => {
+    if (!viewer) return;
     for (const frame of stage.current!.querySelectorAll("iframe"))
       frame.hidden = frame.dataset.tool !== viewer;
   }, [viewer]);
+  useEffect(() => {
+    if (!viewer) return;
+    const opener = document.activeElement as HTMLElement | null;
+    document
+      .querySelector<HTMLElement>('#viewer [title="Close viewer"]')
+      ?.focus({ preventScroll: true });
+    const escape = (e: KeyboardEvent) => {
+      if (
+        e.key === "Escape" &&
+        !document.querySelector(":popover-open, dialog[open]")
+      )
+        setViewer(undefined);
+    };
+    addEventListener("keydown", escape);
+    return () => {
+      removeEventListener("keydown", escape);
+      opener?.focus({ preventScroll: true });
+    };
+  }, [viewer]);
+  // Keep the last message mounted so the toast can leave instead of vanishing.
+  const lastNotice = useRef(notice);
+  if (notice) lastNotice.current = notice;
   return (
     <Library.Provider
       value={{ apps, running, run, stop, edit, remove, report }}
     >
       {children}
-      <section id="viewer" hidden={!viewer}>
+      <section
+        id="viewer"
+        hidden={!viewer}
+        inert={!viewer}
+        aria-hidden={!viewer}
+      >
         <Head
-          title={apps[viewer ?? ""]?.name}
+          title={apps[lastViewer.current ?? ""]?.name}
           left={
             <BackButton
               title="Close viewer"
@@ -318,10 +353,10 @@ export function LibraryProvider({
           answer={(allow) => answer(approval, allow)}
         />
       )}
-      {notice && (
+      {lastNotice.current && (
         <div id="toasts">
-          <div role="alert" className="toast">
-            {notice}
+          <div role="alert" className={notice ? "toast" : "toast gone"}>
+            {lastNotice.current}
           </div>
         </div>
       )}

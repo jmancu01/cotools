@@ -8,7 +8,8 @@ import {
 import { RepairNotice } from "./AppHealth";
 import { AppUndo } from "./AppUndo";
 import Markdown from "react-markdown";
-import { I } from "../../extension/kit.js";
+import { Queue, type Queued } from "./Queue";
+import { claudeMark, gptMark, I } from "../../extension/kit.js";
 import {
   ModelMenu,
   Connectors,
@@ -314,7 +315,25 @@ function Picks({
   );
 }
 
+// Today, Yesterday, then everything older. Chats arrive newest first.
+function byDay<T extends { updatedAt: number }>(chats: T[]) {
+  const today = new Date().setHours(0, 0, 0, 0);
+  const yesterday = new Date(today - 1).setHours(0, 0, 0, 0);
+  const days = new Map<string, T[]>();
+  for (const chat of chats) {
+    const day =
+      chat.updatedAt >= today
+        ? "Today"
+        : chat.updatedAt >= yesterday
+          ? "Yesterday"
+          : "Earlier";
+    days.set(day, [...(days.get(day) ?? []), chat]);
+  }
+  return [...days];
+}
+
 export function ChatView({
+  queue,
   windowId,
   options,
   state,
@@ -334,6 +353,14 @@ export function ChatView({
 }: {
   windowId: number;
   state: State;
+  queue: {
+    items: Queued[];
+    add: (item: Omit<Queued, "id" | "url">, now?: boolean) => void;
+    remove: (id: string) => void;
+    move: (id: string, to: number) => void;
+    clear: () => void;
+    sendNow: (id: string) => void;
+  };
   app?: CatalogApp;
   scripts: boolean;
   storageError: boolean;
@@ -372,13 +399,30 @@ export function ChatView({
   const busy = !!running;
   const restricted = state.access === "restricted";
   const [draft, setDraft] = useState(options.prefill);
-  const [showConnectors, setShowConnectors] = useState(false);
+  const [menuOpens, setMenuOpens] = useState(0);
   const { approval, page } = options;
   const activeModel = state.api
     ? undefined
     : options.sources.accounts
         .find((a) => a.id === (state.account ?? provider))
         ?.models.find((m) => (state.model ? m.id === state.model : m.main));
+  // The button names the model from its first paint: the last name seen for this
+  // choice, or one read from its id, until the account list arrives.
+  const nameKey = `modelName:${state.account ?? provider}:${state.model ?? ""}`;
+  const shownModel =
+    activeModel?.name ||
+    (!state.api && localStorage.getItem(nameKey)) ||
+    (state.model && modelName(state.model)) ||
+    label(state, options.settings);
+  // On a first open nothing is known yet: show the name once, rather than swap it.
+  const unnamed =
+    !state.api &&
+    !state.model &&
+    !localStorage.getItem(nameKey) &&
+    !options.sources.loaded;
+  useEffect(() => {
+    if (activeModel) localStorage.setItem(nameKey, activeModel.name);
+  }, [nameKey, activeModel?.name]);
   useEffect(() => {
     if (options.prefill) setDraft(options.prefill);
   }, [options.prefill]);
@@ -449,12 +493,14 @@ export function ChatView({
     const observer = new ResizeObserver(() => {
       if (follow.current) el.scrollTop = el.scrollHeight;
     });
+    observer.observe(el);
     observer.observe(el.firstElementChild);
     return () => observer.disconnect();
   }, [state.active]);
   useEffect(() => {
     follow.current = true;
-    if (!busy) input.current?.focus();
+    if (!busy || document.activeElement === document.body)
+      input.current?.focus();
   }, [busy, state.active]);
   const [picks, setPicks] = useState<Picked[]>([]);
   const [picking, setPicking] = useState<PickSession | null>(null);
@@ -508,16 +554,32 @@ export function ChatView({
     if (last?.role === "user")
       void send(last.text, last.picks ?? [], true, last.images);
   }
-  async function submit() {
+  const written = !!draft.trim() || images.length > 0;
+  function reset() {
+    setDraft("");
+    setImages([]);
+    setFileError("");
+    setPicks([]);
+  }
+  // While a turn runs, what you write joins the queue. `now` stops the turn and sends it.
+  async function submit(now = false) {
     const text = draft.trim();
-    if ((!text && !images.length) || busy || status !== "ready") return;
+    if (!written) return;
     follow.current = true;
-    if (await send(text, picks, false, images)) {
-      setDraft("");
-      setImages([]);
-      setFileError("");
-      setPicks([]);
+    if (busy) {
+      queue.add({ text, picks, images }, now);
+      return reset();
     }
+    if (status !== "ready") return;
+    if (await send(text, picks, false, images)) reset();
+  }
+  // Back into the composer, ahead of anything already typed there.
+  function edit(item: Queued) {
+    queue.remove(item.id);
+    setDraft((d) => [item.text, d].filter(Boolean).join("\n"));
+    setImages((list) => [...item.images, ...list].slice(0, maxImages));
+    setPicks(item.url === page?.url ? item.picks : []);
+    input.current?.focus();
   }
   const skin = "tansy";
   const filled = !!chat?.messages.length;
@@ -619,7 +681,9 @@ export function ChatView({
         id="msg"
         aria-label="Message"
         placeholder={
-          picks.length
+          busy
+            ? "Queue a follow-up…"
+            : picks.length
             ? picks.length > 1 || picks[0]?.all
               ? "What should happen to these?"
               : "What should change here?"
@@ -639,9 +703,16 @@ export function ChatView({
           void addFiles(files);
         }}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
-            void submit();
+            void submit(e.metaKey || e.ctrlKey);
+          }
+          // Up in an empty box takes back the last queued message.
+          const last = queue.items.at(-1);
+          if (e.key === "ArrowUp" && !draft && !images.length && last) {
+            e.preventDefault();
+            edit(last);
           }
         }}
       />
@@ -704,13 +775,37 @@ export function ChatView({
             data-variant="ghost"
             popoverTarget="models"
             aria-label="AI provider"
+            style={unnamed ? { visibility: "hidden" } : undefined}
             disabled={busy}
           >
-            <span>{activeModel?.name || state.model || label(state, options.settings)}</span>
+            <i
+              className="mark"
+              aria-hidden="true"
+              dangerouslySetInnerHTML={{
+                __html:
+                  state.api === "builtin"
+                    ? I.chip
+                    : (state.api ?? provider) === "anthropic" || (!state.api && provider === "claude")
+                      ? claudeMark(14)
+                      : gptMark(14),
+              }}
+            />
+            <span>{shownModel}</span>
             <Icon html={I.down} />
           </button>
         </span>
         <span id="go">
+          {busy && written && (
+            <button
+              type="submit"
+              className="go press add-queue"
+              data-part="send"
+              title="Add to queue (Enter). ⌘ Enter sends it now"
+              aria-label="Add to queue"
+            >
+              <Icon html={I.up} />
+            </button>
+          )}
           {busy ? (
             <button
               type="button"
@@ -771,6 +866,56 @@ export function ChatView({
         )}
       </Head>
       <div id="recents" popover="auto">
+        {/* The one chat history: every chat, newest first, grouped by day. */}
+        <div id="past">
+          {!state.chats.length && <p>No chats</p>}
+          {byDay(state.chats).map(([day, chats]) => (
+            <section key={day}>
+              <h2>{day}</h2>
+              <ul>
+                {chats.map((c) => (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      title={c.title}
+                      aria-current={c.id === state.active || undefined}
+                      disabled={busy}
+                      onClick={() => {
+                        close("recents");
+                        openChat(c.id);
+                      }}
+                    >
+                      {c.title}
+                    </button>
+                    <button
+                      type="button"
+                      className="ib"
+                      title="Remove from history"
+                      aria-label={"Remove " + c.title + " from history"}
+                      disabled={busy}
+                      onClick={() => removeChat(c.id)}
+                    >
+                      <Icon html={I.x} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          {state.chats.length > 0 && (
+            <button
+              type="button"
+              className="link"
+              disabled={busy}
+              onClick={() => {
+                close("recents");
+                clearChats();
+              }}
+            >
+              Clear all
+            </button>
+          )}
+        </div>
         <nav aria-label="Tansy">
           <button type="button" title="Apps" onClick={openApps}>
             <Icon html={I.tool} />
@@ -781,42 +926,6 @@ export function ChatView({
             Settings
           </button>
         </nav>
-        {/* The one chat history: every chat, newest first, in the menu. */}
-        {state.chats.length > 0 && (
-          <div id="past">
-            <h2>Chats</h2>
-            <ul>
-              {state.chats.map((c) => (
-                <li key={c.id}>
-                  <button
-                    type="button"
-                    aria-current={c.id === state.active || undefined}
-                    disabled={busy}
-                    onClick={() => {
-                      close("recents");
-                      openChat(c.id);
-                    }}
-                  >
-                    {c.title}
-                  </button>
-                  <button
-                    type="button"
-                    className="ib"
-                    title="Remove from history"
-                    aria-label={"Remove " + c.title + " from history"}
-                    disabled={busy}
-                    onClick={() => removeChat(c.id)}
-                  >
-                    <Icon html={I.x} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <button type="button" className="link" disabled={busy} onClick={() => { close("recents"); clearChats(); }}>
-              Clear all
-            </button>
-          </div>
-        )}
       </div>
       <main id="view">
         {!scripts && <ScriptsBanner />}
@@ -827,6 +936,10 @@ export function ChatView({
                 className="log"
                 data-ui="thread"
                 ref={log}
+                onClickCapture={(e) => {
+                  if ((e.target as Element).closest("[aria-expanded], summary"))
+                    follow.current = false;
+                }}
                 onScroll={(e) => {
                   const m = e.currentTarget;
                   follow.current =
@@ -1008,12 +1121,16 @@ export function ChatView({
                   </button>
                 )}
                 {alerts}
+                <Queue
+                  items={queue.items}
+                  busy={busy}
+                  remove={queue.remove}
+                  edit={edit}
+                  sendNow={queue.sendNow}
+                  move={queue.move}
+                  clear={queue.clear}
+                />
                 {composer}
-                <p className="fine">
-                  {restricted
-                    ? "Review apps before you run them."
-                    : "The agent can run local commands without asking."}
-                </p>
               </div>
             </>
           ) : needsSetup ? (
@@ -1028,11 +1145,7 @@ export function ChatView({
             <div className="empty">
               <h1 className="greet">
                 <span>
-                  {app
-                    ? "Edit " + app.name
-                    : page
-                      ? "What should change on this page?"
-                      : hello()}
+                  {app ? "Edit " + app.name : "What are we shipping?"}
                 </span>
               </h1>
               {alerts}
@@ -1044,7 +1157,9 @@ export function ChatView({
       <div
         id="more"
         popover="auto"
-        onBeforeToggle={(e) => setShowConnectors(e.newState === "open")}
+        onBeforeToggle={(e) => {
+          if (e.newState === "open") setMenuOpens((n) => n + 1);
+        }}
       >
         <ul>
           <li>
@@ -1083,8 +1198,9 @@ export function ChatView({
         </ul>
         {provider === "claude" &&
           !state.api &&
-          showConnectors && (
+          menuOpens > 0 && (
             <Connectors
+              key={menuOpens}
               account={state.account ?? "claude"}
               enabled={options.connectors}
               change={restricted ? options.setConnectors : undefined}
@@ -1101,15 +1217,6 @@ export function ChatView({
       />
     </>
   );
-}
-
-function hello() {
-  const h = new Date().getHours();
-  return h < 5 || h >= 18
-    ? "Good evening"
-    : h < 12
-      ? "Good morning"
-      : "Good afternoon";
 }
 
 export function ScriptsBanner() {
@@ -1195,4 +1302,12 @@ export function BackButton({
       <Icon html={I.left} />
     </button>
   );
+}
+
+// "claude-opus-5-5" reads as "Opus 5.5"; anything else is left as it is.
+function modelName(id: string) {
+  const [, family, major, minor] =
+    id.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/) ?? [];
+  if (!family) return id;
+  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${[major, minor].filter(Boolean).join(".")}`;
 }

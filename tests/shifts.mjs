@@ -203,9 +203,8 @@ try {
     await scenario(`settings ${w}`, panelURL, size, async (tab, step) => {
       await step('open Settings', menu('Settings'));
       await visible('[title="Back to chat"]')(tab);
-      await step('unfold Add', `[...document.querySelectorAll('button')].find(b => b.textContent.includes('Add account or key')).click()`);
-      await step('unfold OpenAI', `[...document.querySelectorAll('button')].find(b => b.textContent.includes('OpenAI API')).click()`);
-      await visible('#api input[name=baseUrl]')(tab);
+      await step('unfold Add', `[...document.querySelectorAll('button')].find(b => b.textContent.includes('Add account')).click()`);
+      await visible('.choices')(tab);
     });
     await scenario(`templates ${w}`, panelURL, size, async (tab, step) => {
       await step('open Apps', menu('Apps'));

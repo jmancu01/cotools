@@ -213,7 +213,7 @@ export function reducer(state: State, action: Action): State {
       return { ...state, status: "connecting", error: undefined };
     case "offline":
       return {
-        ...fail(state, "The bridge disconnected during this response."),
+        ...fail(state, "The connector disconnected during this response."),
         running: undefined,
         status: "offline",
         error:
