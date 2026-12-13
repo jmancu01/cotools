@@ -1,0 +1,37 @@
+<!-- toolsmith {"name":"Calculator","description":"A calculator in the side panel","icon":"calculator","surface":"panel"} -->
+<style>#screen { height: 64px; padding-inline: 4px; box-shadow: none; background: none; font-size: 34px; font-weight: 600; letter-spacing: -.02em; text-align: end; } #keys > button { height: 52px; font-size: 17px; }</style>
+<div data-ui="stack">
+  <input id="screen" placeholder="0" aria-label="Sum" inputmode="decimal" autocomplete="off">
+  <div data-ui="grid" data-cols="4" id="keys"></div>
+</div>
+<script>
+const screen = root.querySelector('#screen');
+const solve = src => {
+  const tokens = src.match(/\d*\.?\d+|[-+*/()]/g) || [];
+  let i = 0;
+  const atom = () => { const t = tokens[i++]; if (t === '-') return -atom(); if (t === '(') { const v = sum(); i++; return v; } return Number(t); };
+  const product = () => { let v = atom(); while (tokens[i] === '*' || tokens[i] === '/') v = tokens[i++] === '*' ? v * atom() : v / atom(); return v; };
+  const sum = () => { let v = product(); while (tokens[i] === '+' || tokens[i] === '-') v = tokens[i++] === '+' ? v + product() : v - product(); return v; };
+  return sum();
+};
+const finish = () => {
+  if (!screen.value.trim()) return;
+  const v = solve(screen.value);
+  Number.isFinite(v) ? screen.value = String(Number(v.toPrecision(12))) : tk.toast('That sum has no answer', { tone: 'info' });
+};
+for (const k of ['(', ')', 'C', '/', '7', '8', '9', '*', '4', '5', '6', '-', '1', '2', '3', '+', '0', '.', '⌫', '=']) {
+  const b = document.createElement('button');
+  b.dataset.ui = 'button';
+  b.textContent = k;
+  if (k === '=') b.dataset.variant = 'primary';
+  if (k === '⌫') b.setAttribute('aria-label', 'Delete');
+  b.addEventListener('click', () => {
+    if (k === 'C') screen.value = '';
+    else if (k === '⌫') screen.value = screen.value.slice(0, -1);
+    else if (k === '=') finish();
+    else screen.value += k;
+  });
+  root.querySelector('#keys').append(b);
+}
+screen.addEventListener('keydown', e => { if (e.key === 'Enter') finish(); });
+</script>

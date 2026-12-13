@@ -1,68 +1,38 @@
-# Cotools
+# Splodge
+Change any website by asking. A Chrome side panel that chats with your own Claude Code or Codex, and runs what it writes as part of the browser.
 
-Chat with Claude Code or Codex from Chrome's side panel to look at, understand and change any site. The agent sees the active tab, inspects and runs JavaScript in it, checks its work with screenshots and observed changes and, when you want a change to stay, saves it as an app that Chrome runs on every visit.
+## Install
+1. In this folder: `node bridge/splodge.mjs setup` (tells the extension where the connect command is).
+2. Chrome → `chrome://extensions` → turn on **Developer mode** → **Load unpacked** → choose the `extension` folder.
+3. The welcome page opens. Copy its prompt into Claude Code or Codex, then turn on **Allow User Scripts** when it asks.
+4. Pick something to try, such as hiding YouTube Shorts. The site opens with the prompt ready to send. After that, use it on any website.
 
-<img src="docs/panel.png" width="300" alt="The agent looks at the page, runs JavaScript, saves an app and verifies it"> <img src="docs/apps.png" width="300" alt="An app with its chats">
+## How the connection works
+The prompt runs `node bridge/splodge.mjs connect <code>`. That starts a small server on 127.0.0.1 and pairs it with the extension using the one-time code.
+Each message runs `claude -p` or `codex exec` on your plan, with their tools and local settings switched off, so they can only return text.
+Connectors are off until you switch them on with the plug button under the message box (Claude Code only). Claude then asks you before each call. Tools it writes cannot call connectors.
+With the page button on, the text and layout of the open page go along with your message. Typed-in values and URL queries do not.
+If you update this folder while it is running, use `node bridge/splodge.mjs restart`.
+The server stays on until `node bridge/splodge.mjs stop`, Disconnect in Settings, or a restart. After that, the chat offers to reconnect.
+You can use an API key or Chrome's built-in model instead, in Settings.
 
-## Install on macOS
+## Where tools run
+- **page**: a card on web pages, or an invisible content script
+- **panel**: full UI in the side panel
+- **background**: no UI; schedules, menus, shortcuts, browser events
 
-Use Google Chrome 135 or later, Node.js 22.12 or later, npm and at least one local CLI. Cotools was tested with Claude Code 2.1.346 and Codex CLI 0.177.4. Check the account in Terminal with `claude auth status` or `codex login status`. If needed, run `claude auth login` or `codex login`.
+## Limits
+An installed extension cannot add to its own manifest, so tools cannot replace the new tab page, add DevTools panels,
+use the debugger or proxy APIs, or talk to native apps. Permissions not in `manifest.json` need adding there.
 
-```sh
-npm ci
-npm run setup
-```
+## Safety
+A page tool can read the page it runs on and could send it elsewhere. A tool with `pages`, `cookies` or `network`
+can reach much more. Read the code of anything you did not write.
 
-1. Open `chrome://extensions` and enable **Developer mode**.
-2. Click **Load unpacked**. Press **Cmd+Shift+G** in the file picker and paste the absolute path ending in `.output/chrome-mv3` printed by setup.
-3. Open the Cotools **Details** page and turn on **Allow User Scripts**. Cotools uses it to run code on pages and to keep your apps.
-4. Pin Cotools and click its toolbar icon to open the side panel. Choose Claude Code or Codex below the message box. A green dot means the CLI reports a signed-in account.
+## What is in this repo
+| Folder | What it is |
+|---|---|
+| `extension/`, `bridge/`, `test/` | Splodge, the main UI. No build step. Test with `node test/e2e.mjs` and `node test/ui.mjs`. |
+| `entrypoints/`, `host/`, `page/`, `shared/`, `tests/` | The browser agent: page inspection, element picker, saved apps, Native Messaging. See [its README](docs/cotools-agent.md). |
 
-If `~/.claude/settings.json` has an `allowedMcpServers` list, add `{"serverName": "cotools"}` to it. Otherwise Claude Code blocks the browser tools. Setup prints a warning when the entry is missing.
-
-After code changes, run `npm run setup` again and reload Cotools on the extensions page. To remove the bridge, run `npm run uninstall:host`.
-
-## Use it
-
-- **Chat.** Ask anything about the page or describe a change, for example “Quiero YouTube sin Shorts, que se mantenga siempre.” The agent takes a screenshot, inspects the page, applies the change and takes another screenshot to verify it. Changes stay temporary until you ask to keep them.
-- **Select.** Click **Select** below the message box and point at something on the page. Hover shows the element, its size and how many similar elements exist; ↑ and ↓ pick the parent or child, Esc cancels, and the selecting click never reaches the page. Each selection becomes a chip. **+N** applies your message to every similar element, hovering a chip outlines the element again, and the agent receives the selectors with your message.
-- **Investigate a site.** Ask how something works or how to rebuild it. The agent clicks through it while recording exactly what changes, reports observed behavior, hypotheses and unknowns, and can check a rebuilt version against the original. See [Inspect and replicate a site's behavior](docs/inspection.md).
-- **Keep a change.** Say “keep it”, “always” or similar. The agent saves an app with CSS and JavaScript for the site's URL patterns, reloads the page and checks the result again. The chat becomes one of the app's chats.
-- **Apps.** Lists your apps with a switch to turn each one on or off. Styles change immediately in open tabs. Script changes apply when the page reloads.
-- **An app's chats.** Open an app to see the chats that built it, continue one, or start **New chat about this app** to change it. The agent reads the app's code and updates it in place. **Code** shows the saved CSS and JavaScript.
-- **History** reopens any chat with the CLI that created it. Switching CLIs starts a new chat.
-
-## How it works
-
-- Setup installs a Node host in `~/Library/Application Support/Cotools` and registers it with Chrome through [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The host only accepts the Cotools extension origin.
-- For each message the host starts the selected CLI without permission prompts: Claude Code with `--dangerously-skip-permissions`, Codex with `--dangerously-bypass-approvals-and-sandbox`. Both keep their normal tools, configuration and MCP servers, and also get the `cotools` MCP server.
-- The `cotools` MCP server relays tool calls through a private Unix socket to the host and over Native Messaging to the side panel, which runs them in the active tab:
-  - `screenshot` captures the visible tab.
-  - `list_controls` lists visible buttons, links, tabs, disclosures and inputs with their state and selectors.
-  - `inspect` describes one element: selector, box, visibility, attributes, state, styles, text, similar elements and subtree.
-  - `observe` clicks or runs JavaScript, waits for the page to settle and reports what changed: visibility, attributes, added and removed elements, text, request counts and URL. `compare_to` checks that another implementation changes the same things.
-  - `run_js` runs JavaScript in the page with [`chrome.userScripts.execute`](https://developer.chrome.com/docs/extensions/reference/api/userScripts), either isolated from or alongside the page's own scripts.
-  - `navigate` opens a URL, goes back or forward, or reloads.
-  - `list_apps`, `save_app` and `delete_app` manage apps.
-- The inspection tools and the picker live in `inspector.js`, which the side panel injects into the same user script world as `run_js`. The picker's overlay sits in a closed shadow root so page styles cannot reach it.
-- An app is CSS, injected at `document_start`, plus optional JavaScript that runs at the chosen time. Chrome registers both as user scripts for the app's match patterns, so apps run on future visits without the bridge or a model call.
-- Chrome local storage keeps apps and chats with their CLI session IDs. Each CLI keeps its own session files.
-
-## Development
-
-```sh
-npm run typecheck
-npm test
-npx playwright install chromium --no-shell
-npm run test:browser
-```
-
-The browser test loads the extension in a temporary Chromium profile, turns on user scripts, and uses test CLIs that call the real MCP server. It covers screenshots, JavaScript in both worlds, syntax errors, saving and verifying an app, listing controls, inspecting, observing a flow and verifying a replica, the picker, app switches and chats, a restart without the bridge, and Codex.
-
-To check the installed CLIs against loopback API fixtures with isolated configuration, set the corresponding environment variables.
-
-```sh
-COTOOLS_TEST_CLI="$(command -v claude)" COTOOLS_TEST_CODEX="$(command -v codex)" npm test
-```
-
-Run `npm run build` to rebuild without installing the bridge. Run `node scripts/icons.mjs` to regenerate the PNG icons after editing the SVG.
+The two are separate extensions for now. Where they overlap, Splodge's UI wins.

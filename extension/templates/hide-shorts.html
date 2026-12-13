@@ -1,0 +1,12 @@
+<!-- toolsmith {"name":"Hide YouTube Shorts","description":"Removes Shorts from the home page, search, channels and the menu","icon":"eye-off","surface":"page","ui":false,"runAt":"document_start","matches":["https://www.youtube.com/*"]} -->
+<script>
+const style = document.createElement('style');
+style.textContent = `
+  ytd-rich-shelf-renderer[is-shorts], ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
+  ytd-reel-shelf-renderer, grid-shelf-view-model:has(a[href^="/shorts/"]),
+  ytd-video-renderer:has(a[href^="/shorts/"]), ytd-rich-item-renderer:has(a[href^="/shorts/"]),
+  ytd-guide-entry-renderer:has(a[title="Shorts"]), ytd-mini-guide-entry-renderer:has(a[title="Shorts"]),
+  yt-tab-shape[tab-title="Shorts"] { display: none !important; }`;
+document.documentElement.append(style);
+tk.onCleanup(() => style.remove());
+</script>
