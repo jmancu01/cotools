@@ -37,11 +37,20 @@ test(
     globalThis.fetch = (async (path: string) =>
       new Response(readFileSync(bundled[path]!))) as typeof fetch;
     t.after(() => (globalThis.fetch = realFetch));
-    const { buildInstaller } = await import("../extension/installer.js");
+    const { buildInstaller, setupCommand } = await import("../extension/installer.js");
     const { name, script, prompt } = await buildInstaller();
     assert.match(name, /^tansy-connect-[0-9a-f]{8}\.sh$/);
     assert.ok(prompt.includes(createHash("sha256").update(script).digest("hex")));
-    assert.ok(prompt.includes(`sh ~/Downloads/${name}`));
+    assert.ok(prompt.includes(`~/Downloads/${name}`));
+    // Pasted in a shell, the whole prompt reaches the agent as one argument.
+    assert.equal(
+      execFileSync(
+        "sh",
+        ["-c", setupCommand("claude", { prompt }).replace("claude", "printf %s")],
+        { encoding: "utf8" },
+      ),
+      prompt,
+    );
 
     const home = mkdtempSync(join(tmpdir(), "tansy-home-"));
     t.after(() => rmSync(home, { recursive: true, force: true }));

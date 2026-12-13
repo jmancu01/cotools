@@ -21,7 +21,7 @@ Open **Menu → Apps** to find saved apps and templates. Select an app to see it
 
 Load the prebuilt `build/chrome` folder in Chrome 138 or later using **Developer mode → Load unpacked**. Choose **Browse apps and templates** for ready-made apps. To change websites, turn on **Allow User Scripts** in the extension details.
 
-For the full browser agent on macOS, choose **Connect Claude Code or Codex**. Install the corresponding CLI and download the connector. Paste the setup prompt into your agent or run the displayed command in Terminal. If you saved the script outside Downloads, adjust its path. Keep the setup tab open to finish signing in. The installer reuses Node.js 22+ or downloads a private, checksum-verified copy from nodejs.org for Apple Silicon or Intel. It does not require a global Node installation or pnpm.
+For the full browser agent on macOS, choose **Connect Claude Code or Codex**. Install the corresponding CLI, click **Copy agent setup** and paste it in Terminal. The click also saves the installer to Downloads. Your agent opens, verifies the installer and runs it. Approve its commands when asked and keep the setup tab open: it continues on its own. To install without an agent, use the command under **Set up without an agent**. The installer reuses Node.js 22+ or downloads a private, checksum-verified copy from nodejs.org for Apple Silicon or Intel. It does not require a global Node installation or pnpm.
 
 ## Build or update from source on macOS
 
