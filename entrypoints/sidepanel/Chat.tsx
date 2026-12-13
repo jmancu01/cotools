@@ -36,12 +36,60 @@ export const Icon = ({ html }: { html: string }) => (
   <span className="i" aria-hidden dangerouslySetInnerHTML={{ __html: html }} />
 );
 
+// The header's one sign of work in progress: a count that lists the chats and jumps to one.
+function Running({
+  chats,
+  waiting,
+  open,
+}: {
+  chats: { id: string; title: string; host?: string }[];
+  waiting: string[];
+  open: (id: string) => void;
+}) {
+  const asking = waiting.length > 0;
+  return (
+    <>
+      <button
+        type="button"
+        className="running press"
+        data-waiting={asking || undefined}
+        popoverTarget="running"
+      >
+        <i aria-hidden="true" />
+        <span role="status">
+          {asking ? "Awaiting approval" : `${chats.length} running`}
+        </span>
+      </button>
+      <div id="running" popover="auto">
+        <ul>
+          {chats.map((c) => (
+            <li key={c.id}>
+              <button
+                type="button"
+                onClick={() => {
+                  document.getElementById("running")?.hidePopover();
+                  open(c.id);
+                }}
+              >
+                <span>{c.title}</span>
+                <small>
+                  {waiting.includes(c.id) ? "Awaiting approval" : c.host}
+                </small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
+
 export function Head({
   title,
   left,
   children,
 }: {
-  title?: string;
+  title?: ReactNode;
   left: ReactNode;
   children?: ReactNode;
 }) {
@@ -868,7 +916,23 @@ export function ChatView({
   return (
     <>
       <Head
-        title={options.waiting.length ? "Awaiting approval" : running.size ? `${running.size} running` : chat?.title}
+        title={
+          running.size ? (
+            <Running
+              chats={state.chats
+                .filter((c) => running.has(c.id))
+                .map((c) => ({
+                  id: c.id,
+                  title: c.title,
+                  host: targetHost(running.get(c.id)?.url),
+                }))}
+              waiting={options.waiting}
+              open={openChat}
+            />
+          ) : (
+            chat?.title
+          )
+        }
         left={
           <button
             type="button"

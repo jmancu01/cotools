@@ -599,3 +599,20 @@ button:not(:disabled), label:has(input:not(:disabled)), summary { cursor: pointe
 @media (prefers-reduced-motion: reduce) { .queue li, .add-queue { transition-property: opacity, background-color; } }
 /* While you write a follow-up, queuing it is the main action and Stop steps back. */
 #go:has(.add-queue) [aria-label="Stop response"] { background: var(--fill); color: var(--ink); }
+
+/* Chats at work: one quiet pill in the middle of the header. */
+.phead #title:has(.running) { display: flex; justify-content: center; overflow: visible; }
+.running { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 14px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font: 500 12px/1 var(--sans); letter-spacing: 0; color: var(--ink-2); white-space: nowrap; anchor-name: --running; }
+.running i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-2); animation: breathe 1.8s ease-in-out infinite; }
+.running[data-waiting] { color: var(--ink); }
+.running[data-waiting] i { background: var(--ink); animation: none; }
+#running { position-anchor: --running; position-area: bottom; margin: 6px 0 0; padding: 6px; width: 260px; max-height: 50vh; overflow: auto; border: 0; border-radius: 14px; background: #fff; box-shadow: var(--raised); font: 400 13px/1.3 var(--sans); letter-spacing: 0; }
+#running button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 0 10px; border-radius: 10px; text-align: left; }
+#running span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#running small { color: var(--ink-2); }
+@media (hover: hover) and (pointer: fine) {
+  .running:hover { color: var(--ink); }
+  #running button:hover { background: var(--fill); }
+}
+@keyframes breathe { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .running i { animation: none; } }
