@@ -195,7 +195,8 @@
 .app-panel :is(button[data-ui="button"], summary) {
   font-size: 13px;
 }
-.app-panel select {
+.ui .app-panel select {
+  height: 28px;
   min-height: 28px;
   padding-block: 0;
   font-size: 13px;
