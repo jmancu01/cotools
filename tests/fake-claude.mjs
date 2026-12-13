@@ -86,6 +86,10 @@ if (args[0] === "--version") {
     assert(bad.isError && /does not parse/.test(textOf(bad)), textOf(bad));
     const saved = await use("save_app", {
       name: "No Shorts",
+      features: [
+        { id: "shorts", name: "Hide Shorts" },
+        { id: "marker", name: "Mark page" },
+      ],
       matches: ["http://127.0.0.1/*"],
       css: ".short{display:none!important}",
       js: "document.body.dataset.tansy = 'on';",
@@ -194,6 +198,32 @@ if (args[0] === "--version") {
       "You picked " +
       inspected.split(" — ")[0] +
       (/chose all 2 similar elements/.test(context) ? " and its twin" : "");
+  } else if (prompt.startsWith('Remove the feature "Hide Shorts"')) {
+    const [app] = JSON.parse(textOf(await use("list_apps")));
+    assert.equal(app.version, 2);
+    assert(!Object.hasOwn(app, "previous"));
+    assert(context.includes(app.id));
+    const edit = {
+      id: app.id,
+      css: "",
+      features: [app.features[1]],
+      verify:
+        "getComputedStyle(document.querySelector('.short')).display !== 'none' && document.body.dataset.tansy === 'on'",
+    };
+    for (const [change, reason] of [
+      [{ features: [] }, /only the requested/],
+      [{ verify: "" }, /requires a verify script/],
+      [{ matches: ["<all_urls>"] }, /execution settings/],
+      [{ js: 'throw new Error("broken startup")' }, /broken startup/],
+      [{ verify: "return false" }, /verification failed/],
+    ]) {
+      const failed = await use("save_app", { ...edit, ...change });
+      assert(failed.isError && reason.test(textOf(failed)), textOf(failed));
+      assert.deepEqual(JSON.parse(textOf(await use("list_apps"))), [app]);
+    }
+    const result = await use("save_app", edit);
+    assert.match(textOf(result), /Verification passed/);
+    reply = "Removed Shorts and kept the marker.";
   } else if (prompt === "Rename the app") {
     assert(context.includes('This chat is about the app "No Shorts"'));
     const apps = JSON.parse(textOf(await use("list_apps")));

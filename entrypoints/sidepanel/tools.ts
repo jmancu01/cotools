@@ -26,6 +26,8 @@ type Tab = Browser.tabs.Tab;
 export type ToolContext = {
   tabId: number | undefined;
   onSaved: (app: App) => void;
+  readVersions?: Map<string, number>;
+  removal?: { appId: string; featureId: string; updatedAt: number };
 };
 
 const maxText = 100_000;
@@ -144,7 +146,7 @@ const __error = (error) => String((error && error.stack) || error);`;
 
 // The isolated world compiles the code itself so syntax errors are reported
 // and a bare expression returns its value.
-function isolatedRunner(code: string) {
+function isolatedRunner(code: string, verify = false) {
   return `(async () => {
 ${serializer}
   try {
@@ -156,7 +158,8 @@ ${serializer}
     } catch {
       run = new AsyncFunction(source);
     }
-    return { ok: true, value: __serialize(await run()) };
+    const value = await run();
+    return { ok: true, value: ${verify ? "value === true" : "__serialize(value)"} };
   } catch (error) {
     return { ok: false, value: __error(error) };
   }
@@ -423,6 +426,28 @@ function appChange(input: Record<string, unknown>): AppChange {
   string("name");
   string("css");
   string("js");
+  if (input.features !== undefined) {
+    if (!Array.isArray(input.features))
+      throw new Error("Pass a list of features.");
+    const ids = new Set<string>();
+    change.features = input.features.map((feature) => {
+      const id = feature?.id;
+      const name = feature?.name;
+      if (
+        typeof id !== "string" ||
+        !/^[a-z0-9_-]{1,64}$/i.test(id) ||
+        ids.has(id) ||
+        typeof name !== "string" ||
+        !name.trim() ||
+        name.length > 120
+      )
+        throw new Error(
+          "Each feature needs a unique short ID and a descriptive name.",
+        );
+      ids.add(id);
+      return { id, name: name.trim() };
+    });
+  }
   if (input.matches !== undefined) {
     const matches =
       typeof input.matches === "string" ? [input.matches] : input.matches;
@@ -444,6 +469,33 @@ function appChange(input: Record<string, unknown>): AppChange {
   return change;
 }
 
+// A pending promise in generated code must not hold the app write lock forever.
+async function verifyBehavior(tab: Tab, check: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = await Promise.race([
+      execute<{ ok: boolean; value: boolean | string }>(
+        tab,
+        isolatedRunner(check, true),
+        "USER_SCRIPT",
+        runWorld,
+      ),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("App verification timed out.")),
+          8000,
+        );
+      }),
+    ]);
+    if (!result?.ok || result.value !== true)
+      throw new Error(
+        "App verification failed: " + (result?.value ?? "no result"),
+      );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function save(
   tab: Tab,
   context: ToolContext,
@@ -462,46 +514,116 @@ async function save(
     if (problem)
       throw new Error("The app's JavaScript does not parse: " + problem);
   }
-  const app = await saveApp(change);
+  const current = change.id
+    ? (await listApps()).find((a) => a.id === change.id)
+    : undefined;
+  const removal = context.removal;
+  if (removal) {
+    if (
+      !current ||
+      current.id !== removal.appId ||
+      current.updatedAt !== removal.updatedAt
+    )
+      throw new Error("Only edit the selected version of this app.");
+    const keep = current.features.filter((f) => f.id !== removal.featureId);
+    if (
+      keep.length === current.features.length ||
+      JSON.stringify(keep) !== JSON.stringify(change.features)
+    )
+      throw new Error(
+        "Remove only the requested feature. Keep all other IDs, names and order.",
+      );
+    if (
+      (change.matches &&
+        JSON.stringify(change.matches) !== JSON.stringify(current.matches)) ||
+      (change.enabled ?? current.enabled) !== current.enabled ||
+      (change.world ?? current.world) !== current.world ||
+      (change.runAt ?? current.runAt) !== current.runAt
+    )
+      throw new Error(
+        "Keep the app's sites, status and execution settings unchanged.",
+      );
+  }
+  const codeChanged =
+    (change.js ?? current?.js ?? "") !== (current?.js ?? "") ||
+    (change.css ?? current?.css ?? "") !== (current?.css ?? "");
+  const removesFeature = current?.features.some(
+    (f) => change.features && !change.features.some((next) => next.id === f.id),
+  );
+  const check = typeof input.verify === "string" ? input.verify.trim() : "";
+  const enabled = change.enabled ?? current?.enabled ?? true;
+  const matches = change.matches ?? current?.matches ?? [];
+  const canTest = enabled && matchesUrl(matches, tab.url);
+  if (removesFeature) {
+    if (!codeChanged)
+      throw new Error("Update the implementation as well as the feature list.");
+    if (!check || !canTest)
+      throw new Error(
+        "Removing a feature requires a verify script and an enabled app on a matching tab.",
+      );
+  }
+  if (codeChanged && !change.features)
+    throw new Error("Pass features with the complete list of active features.");
+  if (check && !canTest)
+    throw new Error("Cannot verify this app on the target tab.");
+  const reload = canTest && (codeChanged || !!check || input.reload !== false);
+  let reloaded = false;
+  const app = await saveApp(change, {
+    expectedUpdatedAt:
+      current && (context.readVersions?.get(current.id) ?? current.updatedAt),
+    verify: async (candidate) => {
+      if (!reload) return;
+      const target = await targetTab(tab.id);
+      if (!matchesUrl(candidate.matches, target.url))
+        throw new Error("The target page changed.");
+      reloaded = true;
+      await waitForLoad(tab.id!, () => browser.tabs.reload(tab.id!));
+      // document_idle may run shortly after the load event.
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      const loaded = await targetTab(tab.id);
+      if (
+        loaded.status !== "complete" ||
+        !matchesUrl(candidate.matches, loaded.url)
+      )
+        throw new Error(
+          "The target page did not finish loading on a matching URL.",
+        );
+      if (candidate.js.trim()) {
+        const status = await execute<{ started: boolean; error?: string }>(
+          loaded,
+          `(() => { const error = globalThis.__tansyErrors?.[${JSON.stringify(candidate.id)}]; return {started: error !== undefined, error}; })()`,
+          candidate.world,
+        );
+        if (!status?.started)
+          throw new Error("The app's JavaScript did not start.");
+        if (status.error != null)
+          throw new Error("The app's JavaScript threw: " + status.error);
+      }
+      if (check) await verifyBehavior(loaded, check);
+    },
+  }).catch(async (error) => {
+    // Registrations have been restored by commitApps. Discard DOM changes too.
+    if (reloaded) {
+      const target = await browser.tabs.get(tab.id!).catch(() => undefined);
+      if (matchesUrl(matches, target?.url))
+        await browser.tabs.reload(tab.id!).catch(() => {});
+    }
+    throw error;
+  });
+  context.readVersions?.set(app.id, app.updatedAt);
   context.onSaved(app);
   const lines = [
-    `Saved app ${JSON.stringify(app.name)} (id ${app.id}, ${app.enabled ? "enabled" : "disabled"}) for ${app.matches.join(", ")}.`,
+    `Saved app ${JSON.stringify(app.name)} (id ${app.id}, v${app.version}, ${app.enabled ? "enabled" : "disabled"}) for ${app.matches.join(", ")}.`,
   ];
-  if (
-    input.reload !== false &&
-    app.enabled &&
-    matchesUrl(app.matches, tab.url)
-  ) {
-    await waitForLoad(tab.id!, () => browser.tabs.reload(tab.id!));
-    // document_idle can run shortly after the load event.
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    lines.push(
-      "Reloaded the target tab with the saved app. " +
-        (await describeTab(tab.id!)),
-    );
-    if (app.js.trim()) {
-      const error = await execute<string | null>(
-        tab,
-        `globalThis.__tansyErrors?.[${JSON.stringify(app.id)}] ?? null`,
-        app.world,
-      ).catch(() => null);
-      lines.push(
-        error
-          ? "The app's JavaScript threw: " + error
-          : "No startup error was recorded for the app's JavaScript.",
-      );
-    }
+  if (reloaded) {
+    lines.push("Reloaded the target tab with the saved app.");
+    if (app.js.trim())
+      lines.push("No startup error was recorded for the app's JavaScript.");
+    if (check) lines.push("Verification passed.");
     lines.push(
       "Verify the result with inspect or observe. A screenshot is optional for visual details.",
     );
-  } else if (app.enabled)
-    lines.push(
-      matchesUrl(app.matches, tab.url)
-        ? "The target tab was not reloaded."
-        : "The target tab (" +
-            tab.url +
-            ") does not match, so nothing changed here.",
-    );
+  } else lines.push("The app was not tested on the target tab.");
   return [text(lines.join("\n"))];
 }
 
@@ -511,9 +633,24 @@ export async function runTool(
   context: ToolContext,
 ): Promise<ToolReply> {
   try {
-    if (name === "list_apps")
-      return { content: [text(JSON.stringify(await listApps(), null, 2))] };
+    if (name === "list_apps") {
+      const apps = await listApps();
+      for (const app of apps) context.readVersions?.set(app.id, app.updatedAt);
+      return {
+        content: [
+          text(
+            JSON.stringify(
+              apps.map(({ previous, ...app }) => app),
+              null,
+              2,
+            ),
+          ),
+        ],
+      };
+    }
     if (name === "delete_app") {
+      if (context.removal)
+        throw new Error("Edit the selected app instead of deleting it.");
       if (typeof input.id !== "string") throw new Error("Pass id.");
       const app = await deleteApp(input.id);
       return {

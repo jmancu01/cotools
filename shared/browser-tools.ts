@@ -132,6 +132,27 @@ export const browserTools = [
           description:
             "Chrome match patterns, for example https://www.youtube.com/* or *://*.example.com/*.",
         },
+        features: {
+          type: "array",
+          description:
+            "Required on code changes. Complete list of active user-facing features, preserving stable IDs. Omit a feature only when explicitly removed.",
+          items: {
+            type: "object",
+            properties: {
+              id: {
+                type: "string",
+                description: "Stable slug, e.g. hide-shorts.",
+              },
+              name: { type: "string", description: "Short user-facing label." },
+            },
+            required: ["id", "name"],
+          },
+        },
+        verify: {
+          type: "string",
+          description:
+            "Read-only JavaScript returning true if the requested edit and retained features work on the reloaded page. Required when removing features. A failed check rejects the edit.",
+        },
         css: { type: "string" },
         js: { type: "string" },
         runAt: {
@@ -148,7 +169,7 @@ export const browserTools = [
         reload: {
           type: "boolean",
           description:
-            "Reload the target tab when it matches. Defaults to true.",
+            "Defaults to true. Code edits and verification always reload matching tabs.",
         },
       },
     },

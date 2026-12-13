@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { AppUndo } from "./AppUndo";
 import Markdown from "react-markdown";
 import { I } from "../../extension/kit.js";
 import {
@@ -415,16 +416,21 @@ export function ChatView({
         </button>
       )}
       {app && (
-        <button
-          type="button"
-          className="scope"
-          data-ui="chip"
-          onClick={() => openApp(app.id)}
-        >
-          <Icon html={I.tool} />
-          <span>{app.name}</span>
-          <small>{app.enabled ? "On" : "Off"}</small>
-        </button>
+        <div className="revision">
+          <button
+            type="button"
+            className="scope"
+            data-ui="chip"
+            onClick={() => openApp(app.id)}
+          >
+            <Icon html={I.tool} />
+            <span>{app.name}</span>
+            <small>
+              {!app.enabled && "Paused · "}v{app.version}
+            </small>
+          </button>
+          <AppUndo app={app} busy={busy} />
+        </div>
       )}
       {picks.length > 0 && (
         <Picks
@@ -841,7 +847,7 @@ export function ChatView({
                   ? "Create a tool for a page, the side panel or the background. Preview it before running."
                   : app
                     ? "The agent updates this app, reloads the page and checks the result."
-                    : "Ask about this page or describe a change. Say “keep it” to run it on every visit."}
+                    : "Website customizations save automatically. Ask for a preview to try one temporarily."}
               </p>
               {building && !tool && (
                 <button type="button" className="link" onClick={options.tools}>
@@ -1013,30 +1019,39 @@ export function ChatRow({
   open: (id: string) => void;
   remove?: (id: string) => void;
 }) {
+  const summary = (
+    <>
+      <b>{chat.title}</b>
+      <small>
+        {app ? app.name + " · " : ""}
+        {label(chat)}
+        {chat.mode === "tool" ? " · Tool" : ""}
+        {chat.updatedAt
+          ? " · " + new Date(chat.updatedAt).toLocaleDateString()
+          : ""}
+      </small>
+    </>
+  );
+  if (!remove)
+    return (
+      <button data-ui="item" type="button" onClick={() => open(chat.id)}>
+        <div>{summary}</div>
+      </button>
+    );
   return (
     <div className="item">
       <button type="button" className="t" onClick={() => open(chat.id)}>
-        <b>{chat.title}</b>
-        <small>
-          {app ? app.name + " · " : ""}
-          {label(chat)}
-          {chat.mode === "tool" ? " · Tool" : ""}
-          {chat.updatedAt
-            ? " · " + new Date(chat.updatedAt).toLocaleDateString()
-            : ""}
-        </small>
+        {summary}
       </button>
-      {remove && (
-        <button
-          type="button"
-          className="ib"
-          title="Remove from history"
-          aria-label="Remove from history"
-          onClick={() => remove(chat.id)}
-        >
-          <Icon html={I.x} />
-        </button>
-      )}
+      <button
+        type="button"
+        className="ib"
+        title="Remove from history"
+        aria-label="Remove from history"
+        onClick={() => remove(chat.id)}
+      >
+        <Icon html={I.x} />
+      </button>
     </div>
   );
 }

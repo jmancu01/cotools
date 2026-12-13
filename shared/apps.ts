@@ -5,19 +5,34 @@ import type { Browser } from "wxt/browser";
 // run on future visits without the bridge or a model call.
 export type RunAt = "document_start" | "document_end" | "document_idle";
 export type World = "USER_SCRIPT" | "MAIN";
-export type App = {
-  id: string;
+export type Feature = { id: string; name: string };
+type Revision = {
+  version: number;
+  features: Feature[];
   name: string;
   matches: string[];
   css: string;
   js: string;
   runAt: RunAt;
   world: World;
+};
+export type App = Revision & {
+  id: string;
+  previous?: Revision;
   enabled: boolean;
   createdAt: number;
   updatedAt: number;
 };
-export type AppChange = Partial<Omit<App, "createdAt" | "updatedAt">>;
+export type AppChange = Partial<Omit<Revision, "version">> & {
+  id?: string;
+  enabled?: boolean;
+};
+
+// Keep identity, the pause switch and timestamps outside the undo slot.
+function snapshot(app: App): Revision {
+  const { version, features, name, matches, css, js, runAt, world } = app;
+  return { version, features, name, matches, css, js, runAt, world };
+}
 
 export const userScriptsHelp =
   "Turn on “Allow User Scripts” for Tansy in chrome://extensions (Details), then try again.";
@@ -55,7 +70,9 @@ export function configureWorlds() {
 
 export async function listApps(): Promise<App[]> {
   const { apps } = await browser.storage.local.get("apps");
-  return Array.isArray(apps) ? (apps as App[]) : [];
+  return Array.isArray(apps)
+    ? apps.map((app) => ({ version: 1, features: [], ...app }))
+    : [];
 }
 
 // Adds, replaces or removes (empty css) the app's stylesheet in a document.
@@ -78,7 +95,8 @@ export function styleCode(id: string, css: string) {
 }
 
 export function scriptCode(app: Pick<App, "id" | "name" | "js">) {
-  return `(async () => {
+  return `(globalThis.__tansyErrors ??= {})[${JSON.stringify(app.id)}] = null;
+(async () => {
 ${app.js}
 })().catch((error) => {
   (globalThis.__tansyErrors ??= {})[${JSON.stringify(app.id)}] = String((error && error.stack) || error);
@@ -152,18 +170,20 @@ async function reconcile(apps: App[]) {
   if (stale.length) await browser.userScripts.unregister({ ids: stale });
 }
 
-async function commitApps(before: App[], next: App[]) {
+async function commitApps(
+  before: App[],
+  next: App[],
+  verify?: () => Promise<void>,
+) {
   try {
     await reconcile(next);
+    await verify?.();
     await browser.storage.local.set({ apps: next });
   } catch (error) {
     await reconcile(before).catch((rollbackError) =>
-      console.warn(
-        "Tansy could not restore app registrations.",
-        rollbackError,
-      ),
+      console.warn("Tansy could not restore app registrations.", rollbackError),
     );
-    throw new Error("Chrome rejected the app: " + (error as Error).message);
+    throw new Error("App not saved. " + (error as Error).message);
   }
 }
 
@@ -188,7 +208,24 @@ export async function applyStyles(app: App, removed = false) {
   );
 }
 
-export async function saveApp(change: AppChange) {
+type SaveOptions = {
+  expectedUpdatedAt?: number;
+  verify?: (candidate: App) => Promise<void>;
+};
+
+export function restoreApp(app: App) {
+  return updateApp({ id: app.id }, { expectedUpdatedAt: app.updatedAt }, true);
+}
+
+export function saveApp(change: AppChange, options: SaveOptions = {}) {
+  return updateApp(change, options, false);
+}
+
+async function updateApp(
+  change: AppChange,
+  options: SaveOptions,
+  restore: boolean,
+) {
   if (!userScriptsAvailable()) throw new Error(userScriptsHelp);
   return navigator.locks.request("tansy-apps", async () => {
     const apps = await listApps();
@@ -196,15 +233,35 @@ export async function saveApp(change: AppChange) {
       ? apps.find((a) => a.id === change.id)
       : undefined;
     if (change.id && !existing) throw new Error("No app has id " + change.id);
-    const now = Date.now();
-    const app: App = {
-      id: existing?.id ?? crypto.randomUUID(),
+    if (
+      options.expectedUpdatedAt !== undefined &&
+      existing?.updatedAt !== options.expectedUpdatedAt
+    )
+      throw new Error(
+        "This app changed. Review the latest version and try again.",
+      );
+    const now = Math.max(Date.now(), (existing?.updatedAt ?? 0) + 1);
+    const candidate: Revision = {
+      version: existing?.version ?? 1,
+      features: change.features ?? existing?.features ?? [],
       name: change.name?.trim() || existing?.name || "Untitled app",
       matches: change.matches ?? existing?.matches ?? [],
       css: change.css ?? existing?.css ?? "",
       js: change.js ?? existing?.js ?? "",
       runAt: change.runAt ?? existing?.runAt ?? "document_idle",
       world: change.world ?? existing?.world ?? "USER_SCRIPT",
+    };
+    const saved = existing?.previous;
+    if (restore && !saved) throw new Error("No previous version.");
+    const prior = existing && snapshot(existing);
+    const edited = prior && JSON.stringify(prior) !== JSON.stringify(candidate);
+    if (edited)
+      candidate.version =
+        Math.max(prior.version, existing?.previous?.version ?? 0) + 1;
+    const app: App = {
+      ...(restore && saved ? saved : candidate),
+      id: existing?.id ?? crypto.randomUUID(),
+      previous: restore || edited ? prior : existing?.previous,
       enabled: change.enabled ?? existing?.enabled ?? true,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
@@ -220,7 +277,8 @@ export async function saveApp(change: AppChange) {
     const next = existing
       ? apps.map((a) => (a.id === app.id ? app : a))
       : [...apps, app];
-    await commitApps(apps, next);
+    const { verify } = options;
+    await commitApps(apps, next, verify && (() => verify(app)));
     if (
       existing &&
       JSON.stringify(existing.matches) !== JSON.stringify(app.matches)

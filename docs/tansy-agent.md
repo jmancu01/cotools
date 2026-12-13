@@ -2,7 +2,7 @@
 
 Choose **Browser** in the [Tansy side panel](../README.md) to use the full local agent.
 
-Chat with Claude Code or Codex from Chrome's side panel to look at, understand and change any site. The agent sees the active tab, inspects and runs JavaScript in it, checks its work with screenshots and observed changes and, when you want a change to stay, saves it as an app that Chrome runs on every visit.
+Chat with Claude Code or Codex from Chrome's side panel to look at, understand and change any site. The agent sees the active tab, inspects and runs JavaScript in it, checks its work with screenshots and observed changes and saves site customizations automatically as an app that Chrome runs on every visit.
 
 <img src="panel.png" width="300" alt="The agent looks at the page, runs JavaScript, saves an app and verifies it"> <img src="apps.png" width="300" alt="An app with its chats">
 
@@ -26,10 +26,11 @@ After code changes, run `pnpm run setup` again and reload Tansy on the extension
 
 ## Use it
 
-- **Chat.** Ask anything about the page or describe a change, for example “Hide YouTube Shorts on every visit.” The agent takes a screenshot, inspects the page, applies the change and takes another screenshot to verify it. Changes stay temporary until you ask to keep them.
+- **Chat.** Ask anything about the page or describe a change, for example “Hide YouTube Shorts on every visit.” The agent takes a screenshot, inspects the page, applies the change and takes another screenshot to verify it. Ask for a preview to try a customization temporarily.
 - **Select.** Click **+** under the message box, then **Pick something on the page**, and point at something on the page. Hover shows the element, its size and how many similar elements exist; ↑ and ↓ pick the parent or child, Esc cancels, and the selecting click never reaches the page. Each selection becomes a chip. **+N** applies your message to every similar element, hovering a chip outlines the element again, and the agent receives the selectors with your message.
 - **Investigate a site.** Ask how something works or how to rebuild it. The agent clicks through it while recording exactly what changes, reports observed behavior, hypotheses and unknowns, and can check a rebuilt version against the original. See [Inspect and replicate a site's behavior](inspection.md).
-- **Keep a change.** Say “keep it”, “always” or similar. The agent saves an app with CSS and JavaScript for the site's URL patterns, reloads the page and checks the result again. The chat becomes one of the app's chats.
+- **Undo an edit.** Use Undo in the app or its chat to restore the previous code and features without a model call. Redo swaps them back. Each edit replaces the previous backup. Pausing the app leaves both versions intact.
+- **Remove a feature.** Open a matching page with the app enabled. Choose Remove with AI in Apps or describe the change in chat. The agent edits the current code, preserves the other features and supplies a check for the reloaded page. A failed check leaves both saved versions intact. Existing apps gain feature labels on their next code edit.
 - **Apps.** In the menu at the top left. Lists your apps with a switch to turn each one on or off. Styles change immediately in open tabs. Script changes apply when the page reloads.
 - **An app's chats.** Open an app to see the chats that built it, continue one, or start **New chat about this app** to change it. The agent reads the app's code and updates it in place. **Code** shows the saved CSS and JavaScript.
 - **Chat history**, in the same menu, reopens any chat with the CLI that created it. Switching CLIs starts a new chat.

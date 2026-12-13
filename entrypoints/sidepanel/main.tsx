@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { hostName, type Event, type Request } from "../../shared/protocol";
 import {
   listApps,
+  matchesUrl,
   syncScripts,
   userScriptsAvailable,
   type App,
@@ -19,7 +20,7 @@ import {
   sameAccount,
 } from "./state";
 import { historyWriter } from "./history";
-import { runTool } from "./tools";
+import { runTool, type ToolContext } from "./tools";
 import { contextBlock, systemPrompt } from "./prompt";
 import { ChatView, HistoryView } from "./Chat";
 import { AppView, AppsView } from "./Apps";
@@ -102,6 +103,8 @@ function Root({
   const current = useRef(state);
   // The native port handles one request at a time, including resumed chats.
   const targetTabId = useRef<number | undefined>(undefined);
+  const readVersions = useRef(new Map<string, number>());
+  const removal = useRef<ToolContext["removal"]>(undefined);
   current.current = state;
   const appsRef = useRef(apps);
   appsRef.current = apps;
@@ -129,6 +132,8 @@ function Root({
         }
         const reply = await runTool(event.name, event.input, {
           tabId: targetTabId.current,
+          removal: removal.current,
+          readVersions: readVersions.current,
           onSaved: (app) => {
             const running = current.current.running;
             if (running) dispatch({ type: "link", id: running, appId: app.id });
@@ -387,7 +392,12 @@ function Root({
       sending.current = false;
     }
   }
-  async function start(s: State, text: string, picks: Picked[]) {
+  async function start(
+    s: State,
+    text: string,
+    picks: Picked[],
+    selected?: ToolContext["removal"],
+  ) {
     const chat = s.chats.find((c) => c.id === s.active);
     const app = appsRef.current.find(
       (a) => a.id === (chat?.appId ?? s.draftApp),
@@ -397,10 +407,14 @@ function Root({
       .catch(() => []);
     if (
       !port.current ||
-      current.current.active !== s.active ||
+      (!selected && current.current.active !== s.active) ||
       current.current.mode !== s.mode
     )
       return false;
+    if (selected && (!app || !matchesUrl(app.matches, tab?.url)))
+      throw new Error("Open a matching page to test this change.");
+    removal.current = selected;
+    readVersions.current = new Map(app ? [[app.id, app.updatedAt]] : []);
     targetTabId.current = tab?.id;
     try {
       post({
@@ -417,6 +431,7 @@ function Root({
       dispatch({ type: "offline" });
       return false;
     }
+    if (selected) openChat(undefined, selected.appId);
     dispatch({
       type: "start",
       id: chat?.id ?? crypto.randomUUID(),
@@ -525,6 +540,27 @@ function Root({
             chats={state.chats}
             back={() => setView({ screen: "apps" })}
             openChat={(id) => openChat(id)}
+            busy={!!state.running}
+            canEdit={!state.api && state.status === "ready"}
+            removeFeature={async (featureId) => {
+              const feature = app.features.find((f) => f.id === featureId);
+              if (!feature || current.current.running || sending.current)
+                return;
+              sending.current = true;
+              try {
+                const text = `Remove the feature ${JSON.stringify(feature.name)} (id ${featureId}). Keep every other feature and verify the result.`;
+                const sent = await start(
+                  { ...state, active: undefined, draftApp: app.id },
+                  text,
+                  [],
+                  { appId: app.id, featureId, updatedAt: app.updatedAt },
+                );
+                if (!sent)
+                  throw new Error("Connect the browser agent and try again.");
+              } finally {
+                sending.current = false;
+              }
+            }}
             newChat={() => openChat(undefined, app.id)}
             removed={() => {
               dispatch({ type: "unlinkApp", appId: app.id });

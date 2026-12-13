@@ -130,8 +130,67 @@
 }
 
 /* App screens */
-.btn.gap {
-  margin-top: 14px;
+.apps-list [data-part="app"] {
+  text-align: start;
+}
+.revision {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.revision .scope {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0 auto 0 0;
+}
+.revision:has([data-ui="button"]) .scope {
+  max-width: calc(100% - 6rem);
+}
+.revision small,
+.revision svg {
+  flex: none;
+  white-space: nowrap;
+}
+.revision .err {
+  flex-basis: 100%;
+}
+.app-site {
+  padding-inline-start: var(--s1);
+  min-height: var(--h-s);
+  color: var(--ink-2);
+}
+.app-site > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.app-site small {
+  margin-inline-end: auto;
+}
+.app-features li {
+  padding: var(--s1) 0 var(--s1) var(--s1);
+}
+.app-features span,
+.app-code {
+  overflow-wrap: anywhere;
+}
+.app-features button {
+  color: var(--ink-2);
+}
+.app-chats {
+  margin-top: var(--s4);
+}
+.plain .app-chats h2 {
+  margin: 0 var(--s1);
+}
+.app-code {
+  margin-inline: var(--s1);
+}
+.ui .app-delete[data-ui="button"] {
+  margin-top: var(--s5);
+  color: var(--danger);
 }
 details {
   margin-top: 20px;

@@ -2,7 +2,7 @@
 
 One Chrome extension for inspecting websites, saving changes and building browser tools. Open the side panel and choose a mode above the conversation.
 
-- **Browser** uses Claude Code or Codex with the Tansy MCP server. Ask about the current page, select an element, try a change and ask the agent to keep it as an app. Saved apps appear in **Menu → Apps**.
+- **Browser** uses Claude Code or Codex with the Tansy MCP server. Ask about the current page, select an element, or customize a site. Customizations save automatically. Open **Menu → Apps** to undo an edit or remove a feature with AI.
 - **Build tool** creates a single HTML tool for a website, the side panel or the background. Review its preview and code before pressing **Run**. Find saved tools and templates in **Menu → Tools**.
 
 Both modes use the same history. Reopening a chat restores its mode and account. A browser chat can resume its CLI session. Builder prompts have a separate conversation and never reuse that session.

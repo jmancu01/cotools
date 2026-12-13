@@ -3,7 +3,13 @@ import { test } from "node:test";
 import { registerToolRuntime } from "../extension/background.js";
 import { parseTool } from "../extension/parse.js";
 import { hostName } from "../shared/protocol";
-import { deleteApp, listApps, saveApp, syncScripts } from "../shared/apps";
+import {
+  deleteApp,
+  listApps,
+  restoreApp,
+  saveApp,
+  syncScripts,
+} from "../shared/apps";
 
 type RecordMap = Record<string, any>;
 
@@ -419,4 +425,79 @@ test("A sandbox startup failure restores the previous background definition", as
   );
   assert.equal(local.data.tools[id].html, working);
   assert(local.data.running[id]);
+});
+
+test("Apps keep only the last two definitions across edits, undo, pause and retry", async () => {
+  const { scripts, local } = setup();
+  const matches = ["https://example.org/*"];
+  const features = ["a", "b", "c", "d"].map((id) => ({
+    id,
+    name: "Feature " + id,
+  }));
+  const build = (active: typeof features) => ({
+    features: active,
+    css: active.map((f) => "." + f.id + " {display:none}").join("\n"),
+  });
+  let app = await saveApp({ matches, ...build(features.slice(0, 1)) });
+  for (let i = 2; i <= 4; i++) {
+    app = await saveApp({ id: app.id, ...build(features.slice(0, i)) });
+    assert.equal(app.version, i);
+    assert.equal(app.previous?.version, i - 1);
+    assert(!Object.hasOwn(app.previous!, "previous"));
+  }
+  const id = app.id;
+  const undone = await restoreApp(app);
+  assert.equal(undone.version, 3);
+  assert.equal(undone.css, build(features.slice(0, 3)).css);
+  assert.equal(undone.previous?.version, 4);
+  await assert.rejects(restoreApp(app), /app changed/);
+  const redone = await restoreApp(undone);
+  assert.equal(redone.version, 4);
+  const next = await saveApp({ id, ...build(features.slice(1)) });
+  assert.equal(next.version, 5);
+  assert.deepEqual(next.previous?.features, features);
+  assert.deepEqual(next.features, features.slice(1));
+  const paused = await saveApp({ id, enabled: false });
+  assert.deepEqual(paused.previous, next.previous);
+  const back = await restoreApp(paused);
+  assert.equal(back.version, 4);
+  assert.equal(back.enabled, false);
+  assert.equal(scripts.size, 0);
+  const enabled = await saveApp({ id, enabled: true });
+  assert.equal(enabled.previous?.version, 5);
+  assert(scripts.get(id + "-css")?.js[0].code.includes(".a {display:none}"));
+  const before = structuredClone(local.data);
+  const registrations = structuredClone([...scripts.values()]);
+  await assert.rejects(
+    saveApp(
+      { id, js: "throw new Error()" },
+      {
+        verify: async () => {
+          assert.deepEqual(local.data, before);
+          throw new Error("Startup failed");
+        },
+      },
+    ),
+    /Startup failed/,
+  );
+  assert.deepEqual(local.data, before);
+  assert.deepEqual([...scripts.values()], registrations);
+  assert.equal((await saveApp({ id, ...build(features) })).version, 4);
+  assert.equal((await saveApp({ id, name: "Changed" })).version, 6);
+});
+
+test("Legacy app definitions remain recoverable after the first edit", async () => {
+  const { local } = setup();
+  const { version, features, previous, ...legacy } = await saveApp({
+    matches: ["https://example.org/*"],
+    name: "Original",
+    js: "example()",
+  });
+  local.data.apps = [legacy];
+  const migrated = await saveApp({ id: legacy.id, js: "updated()" });
+  assert.equal(migrated.previous?.version, 1);
+  const restored = await restoreApp(migrated);
+  assert.equal(restored.js, legacy.js);
+  assert.deepEqual(restored.features, []);
+  assert.equal(restored.createdAt, legacy.createdAt);
 });

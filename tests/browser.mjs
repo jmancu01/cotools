@@ -327,6 +327,8 @@ try {
   };
   const marked = (page) =>
     page.waitForFunction(() => document.body.dataset.videos === "marked");
+  await site.goto(siteUrl);
+  await site.locator(".short").first().waitFor({ state: "attached" });
   await htmlTool(panel, "save");
   await htmlTool(panel, "run");
   await marked(site);
@@ -352,6 +354,38 @@ try {
   if (process.env.TANSY_APPS)
     await panel.screenshot({ path: process.env.TANSY_APPS });
   console.log("Apps, switches, app chats and app edits passed.");
+
+  await button("Undo to v1").click();
+  await button("Redo to v2").click();
+  await button("Remove Hide Shorts with AI").click();
+  await panel
+    .getByText("Removed Shorts and kept the marker.")
+    .waitFor({ timeout: 12500 })
+    .catch(async (error) => {
+      console.error(await panel.locator("body").innerText());
+      throw error;
+    });
+  await shortsHidden(false);
+  assert.equal(await site.evaluate(() => document.body.dataset.tansy), "on");
+  const savedApp = () =>
+    panel.evaluate(
+      async () => (await chrome.storage.local.get("apps")).apps[0],
+    );
+  const edited = await savedApp();
+  assert.equal(edited.version, 3);
+  assert.deepEqual(
+    edited.features.map((f) => f.id),
+    ["marker"],
+  );
+  assert.equal(edited.previous.version, 2);
+  assert(!edited.previous.previous);
+  await button("Undo to v2").click();
+  await button("Redo to v3").waitFor();
+  await shortsHidden(true);
+  await marked(site);
+  console.log(
+    "Selective feature removal, failed checks and one-click undo passed.",
+  );
 
   // Restart without the bridge. The saved app still runs.
   await context.close();
@@ -397,6 +431,12 @@ try {
   await marked(offline);
   console.log("Apps and HTML tools coexist across edits, stop and restart.");
   await restarted.getByRole("button", { name: "Reconnect" }).waitFor();
+  await restarted.getByRole("button", { name: "Redo to v3" }).click();
+  await restarted.getByRole("button", { name: "Undo to v2" }).click();
+  await restarted.getByRole("button", { name: "Redo to v3" }).waitFor();
+  await offline.waitForFunction(
+    () => getComputedStyle(document.querySelector(".short")).display === "none",
+  );
   install(config);
   await restarted.getByRole("button", { name: "Reconnect" }).click();
   await restarted.locator(".ready").waitFor();
