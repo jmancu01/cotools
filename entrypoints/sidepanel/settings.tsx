@@ -469,7 +469,11 @@ export function SettingsView({
       setAdding(false);
       void sources.refresh();
     } catch (e) {
-      if (!controller.signal.aborted) report(e);
+      if (controller.signal.aborted) return;
+      // No connector to sign in through: go to that agent's setup instead of saying so.
+      if ((e as { offline?: boolean }).offline)
+        void browser.tabs.create({ url: `welcome.html#connect-${provider}` });
+      else report(e);
     } finally {
       setWorking(undefined);
       login.current = null;
@@ -667,14 +671,6 @@ export function SettingsView({
             {sources.loading && !sources.accounts.length && (
               <p className="item">Checking accounts…</p>
             )}
-            {sources.error && (
-              <p className="offline" title={sources.error}>
-                <span>{keyed ? "Claude Code and Codex are unavailable." : sources.error}</span>
-                <button type="button" onClick={() => void sources.refresh()}>
-                  Retry
-                </button>
-              </p>
-            )}
             {working ? (
               <button className="item" onClick={() => working.abort()}>
                 Waiting for sign-in · Cancel
@@ -685,6 +681,8 @@ export function SettingsView({
                 className="item"
                 aria-expanded={adding}
                 onClick={() => {
+                  // Opening the list checks again for a connector that was missing.
+                  if (!adding && sources.error) void sources.refresh();
                   setAdding(!adding);
                   setForm(undefined);
                 }}
@@ -714,7 +712,11 @@ export function SettingsView({
                     >
                       {mark(p)}
                       <span>{providerName[p]}</span>
-                      {missing && <small>Not installed</small>}
+                      {missing ? (
+                        <small>Not installed</small>
+                      ) : (
+                        sources.error && <small title={sources.error}>Unavailable</small>
+                      )}
                     </button>
                   );
                 })}
