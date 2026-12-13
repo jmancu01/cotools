@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
+import { Builder } from "./Builder";
 import { createRoot } from "react-dom/client";
 import Markdown from "react-markdown";
 import {
@@ -26,12 +27,6 @@ import "./style.css";
 
 const ideas = [
   {
-    icon: MousePointer2,
-    label: "Plan a browser shortcut",
-    prompt:
-      "Help me design a keyboard shortcut to save selected text and its source.",
-  },
-  {
     icon: PanelsTopLeft,
     label: "Brainstorm a tab organizer",
     prompt: "Suggest three ways to organize my open tabs by project.",
@@ -44,6 +39,7 @@ const ideas = [
 ];
 
 function App({ saved }: { saved: State }) {
+  const [builder, setBuilder] = useState<"pick" | "list" | null>(null);
   const [state, dispatch] = useReducer(reducer, saved);
   const [draft, setDraft] = useState("");
   const [history, setHistory] = useState(false);
@@ -130,12 +126,23 @@ function App({ saved }: { saved: State }) {
       dispatch({ type: "offline" });
     }
   }
+  if (builder)
+    return (
+      <Builder autoPick={builder === "pick"} close={() => setBuilder(null)} />
+    );
   return (
     <>
       <header>
         <img src="/mark.svg" width="26" alt="" />
         Cotools
         <div className="spacer" />
+        <button
+          title="Page tools"
+          disabled={busy}
+          onClick={() => setBuilder("list")}
+        >
+          <MousePointer2 />
+        </button>
         <button
           title={history ? "Close history" : "Chat history"}
           disabled={busy}
@@ -216,9 +223,13 @@ function App({ saved }: { saved: State }) {
                 <img src="/mark.svg" width="48" alt="" />
                 <h1>What should we build?</h1>
                 <p>
-                  Sketch out a tool or talk through code with Claude Code. Only
-                  what you type is shared from Chrome.
+                  Pick an element to change a page, or start a conversation with
+                  Claude Code.
                 </p>
+                <button className="primary" onClick={() => setBuilder("pick")}>
+                  <MousePointer2 />
+                  Select an element
+                </button>
                 {ideas.map(({ icon: Icon, label, prompt }) => (
                   <button
                     key={label}

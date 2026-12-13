@@ -1,12 +1,25 @@
+import { pageTools } from "./page-tools.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  cpSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { extensionId, install } from "../scripts/install.mjs";
 
 const directory = mkdtempSync(join(tmpdir(), "cotools-"));
-const extension = resolve(".output/chrome-mv3");
+// The test panel runs in a tab. Simulate the toolbar's grant only for our fixture.
+const extension = join(directory, "extension");
+cpSync(resolve(".output/chrome-mv3"), extension, { recursive: true });
+const manifestPath = join(extension, "manifest.json");
+const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+manifest.host_permissions = ["https://shop.test/*"];
+writeFileSync(manifestPath, JSON.stringify(manifest));
 const id = extensionId(
   JSON.parse(readFileSync(join(extension, "manifest.json"))).key,
 );
@@ -90,6 +103,9 @@ try {
   );
   console.log(
     "Extension chat, resume, cancel, errors, close during streaming, history and reconnect passed.",
+  );
+  await pageTools(context, page, (enabled) =>
+    install({ ...config, uninstall: !enabled }),
   );
 } finally {
   await context?.close();

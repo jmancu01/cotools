@@ -278,3 +278,110 @@ i {
 body {
   font: inherit;
 }
+button.primary,
+.welcome button.primary {
+  background: var(--primary);
+  color: white;
+  border-radius: 12px;
+  justify-content: center;
+  padding: 12px;
+  border: 0;
+  font-weight: 620;
+  gap: 8px;
+}
+.welcome button.primary {
+  margin-bottom: 18px;
+}
+.welcome button.primary svg {
+  color: inherit;
+}
+button.primary:hover,
+.welcome button.primary:hover {
+  background: #2435bd;
+  color: white;
+}
+.builder {
+  gap: 15px;
+  padding-top: 28px;
+  overflow-wrap: anywhere;
+}
+.builder > * {
+  flex-shrink: 0;
+}
+.builder h1 {
+  margin: 0;
+}
+.builder h2 {
+  font-size: 21px;
+  line-height: 1.2;
+  letter-spacing: -0.6px;
+}
+.builder p,
+.builder small,
+.toolName small {
+  color: var(--muted);
+}
+.builder small {
+  font-size: 12px;
+  display: block;
+}
+.builder section h2 {
+  margin: 20px 0 14px;
+  font-size: 17px;
+}
+.toolName {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+}
+.builder .target,
+.builder .saved {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.builder .saved {
+  color: #14684d;
+}
+.builder .saved svg {
+  flex-shrink: 0;
+}
+.builder .target code,
+.builder select {
+  color: var(--primary);
+  padding: 8px;
+  background: var(--wash);
+  border-radius: 9px;
+}
+.builder select {
+  font: inherit;
+  min-width: 0;
+  flex: 1;
+  border: none;
+}
+.builder label {
+  font-weight: 600;
+}
+.builder textarea {
+  padding: 12px 14px;
+  border-radius: 12px;
+  field-sizing: fixed;
+  border: 1px solid var(--line);
+  background: white;
+}
+.builder textarea:focus {
+  border-color: var(--primary);
+}
+.builder ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.builder .swatch {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px #0002;
+  vertical-align: middle;
+  margin-right: 6px;
+}

@@ -17,7 +17,28 @@ if (args[0] === "--version") {
   const session_id = resume ? args[args.indexOf("--resume") + 1] : randomUUID();
   write({ type: "system", session_id });
   if (prompt === "Fail") process.exit(1);
-  const reply = resume ? "Resumed conversation" : "Hello 🌊";
+  const builder = prompt.startsWith("Design one Cotools page tool.");
+  if (builder) assert(!/SECRET_PRODUCT|shop.test|private-class/.test(prompt));
+  const reply = builder
+    ? JSON.stringify(
+        prompt.includes("Hide heading")
+          ? { name: "Hide heading", actions: [{ kind: "hide" }] }
+          : prompt.includes("unsafe")
+            ? { name: "Bad", actions: [{ kind: "code", value: "alert(1)" }] }
+            : {
+                name: "Product controls",
+                actions: [
+                  {
+                    kind: "background",
+                    value: prompt.includes("green") ? "#aaffcc" : "#ffeeaa",
+                  },
+                  { kind: "dismiss", value: "Dismiss" },
+                ],
+              },
+      )
+    : resume
+      ? "Resumed conversation"
+      : "Hello 🌊";
   write({
     type: "stream_event",
     event: { delta: { type: "text_delta", text: reply } },

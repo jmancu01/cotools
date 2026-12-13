@@ -6,10 +6,17 @@ export default defineConfig({
   manifest: {
     name: "Cotools",
     description:
-      "Chat with your local Claude Code installation from the Chrome side panel.",
+      "Create and preview site-specific tools from the Chrome side panel with your local Claude Code CLI.",
     key: readFileSync("extension-key.txt", "utf8").trim(),
     minimum_chrome_version: "116",
-    permissions: ["nativeMessaging", "sidePanel", "storage"],
+    permissions: [
+      "nativeMessaging",
+      "sidePanel",
+      "storage",
+      "scripting",
+      "activeTab",
+    ],
+    optional_host_permissions: ["https://*/*", "http://*/*"],
     action: { default_title: "Open Cotools" },
     icons: {
       16: "icons/16.png",
