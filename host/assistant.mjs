@@ -1,5 +1,6 @@
 // Restricted text generation, account discovery and approval-gated Claude connectors.
 import { launch } from "./process";
+import { claudeMessage, imageFiles } from "./images.mjs";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -306,7 +307,9 @@ export async function assist(request, binaries, emit, signal) {
           ["--strict-mcp-config"],
         );
         if (!who?.email && !who?.subscriptionType) return base;
-        const all = new Map(); // "Default" is the same model as one of the others
+        // "Default" is the same model as one of the others: it marks that one rather than being listed.
+        const main = models.find((m) => m.value === "default")?.resolvedModel;
+        const all = new Map();
         for (const m of models)
           if (m.value !== "default")
             all.set(m.resolvedModel || m.value, m.displayName);
@@ -315,7 +318,11 @@ export async function assist(request, binaries, emit, signal) {
           signedIn: true,
           email: who.email || "",
           plan: words(who.subscriptionType),
-          models: [...all].map(([id, name]) => ({ id, name })),
+          models: [...all].map(([id, name]) => ({
+            id,
+            name,
+            main: id === main || undefined,
+          })),
         };
       }
       return await inquire(account, ["app-server"], async (child) => {
@@ -457,6 +464,12 @@ export async function assist(request, binaries, emit, signal) {
     }
     return new Promise((resolve, reject) => {
       let { args, before } = agentCommand(agent, request);
+      const images = request.messages.flatMap((m) => m.images || []);
+      const files =
+        images.length && agent === "codex" ? imageFiles(images) : undefined;
+      if (files) args = [...args.slice(0, -1), ...files.args, "-"];
+      if (images.length && agent === "claude" && !picked.length)
+        args = [...args, "--input-format", "stream-json"];
       if (picked.length) {
         const off = available
           .filter((c) => !picked.includes(c.name))
@@ -471,6 +484,7 @@ export async function assist(request, binaries, emit, signal) {
         ];
       }
       const { child } = start(account, args, 600_000);
+      if (files) child.once("close", files.remove);
       const cli = control(child),
         readOnly = new Set(),
         asked = new Set();
@@ -599,7 +613,12 @@ export async function assist(request, binaries, emit, signal) {
           ? turns[0].content
           : turns.map((m) => `### ${m.role}\n${m.content}`).join("\n\n") +
             "\n\nReply to the last user message only.");
-      if (!picked.length) return child.stdin.end(prompt);
+      if (!picked.length)
+        return child.stdin.end(
+          images.length && agent === "claude"
+            ? claudeMessage(prompt, images)
+            : prompt,
+        );
       cli
         .ask("initialize")
         .then(() => mcpStatus(cli, picked))
@@ -608,10 +627,12 @@ export async function assist(request, binaries, emit, signal) {
             for (const t of s.tools || [])
               if (t.annotations?.readOnly)
                 readOnly.add(prefix(s.name) + t.name);
-          cli.write({
-            type: "user",
-            message: { role: "user", content: prompt },
-          });
+          if (images.length) child.stdin.write(claudeMessage(prompt, images));
+          else
+            cli.write({
+              type: "user",
+              message: { role: "user", content: prompt },
+            });
         });
     });
   }

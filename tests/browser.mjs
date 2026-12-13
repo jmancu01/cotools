@@ -107,7 +107,10 @@ try {
   };
   const pickElement = async () => {
     await button("Add").click();
-    await panel.locator("#more button").click();
+    await panel
+      .locator("#more")
+      .getByRole("button", { name: /Pick something|Stop picking/ })
+      .click();
   };
   const done = () => panel.getByTitle("Send message").waitFor();
   const ready = () => panel.locator(".ready").waitFor();
@@ -294,10 +297,10 @@ try {
     );
   await panel.getByTitle("New chat").click();
   await pickElement();
-  await panel.locator(".picking").waitFor();
+  await panel.locator('.more[aria-pressed="true"]').waitFor();
   await overlay(true);
   await panel.keyboard.press("Escape");
-  await panel.locator(".picking").waitFor({ state: "detached" });
+  await panel.locator('.more[aria-pressed="false"]').waitFor();
   await overlay(false);
   await pickElement();
   await overlay(true);
@@ -329,7 +332,7 @@ try {
     await site.locator("#open").getAttribute("aria-expanded"),
     "false",
   );
-  assert.equal(await panel.locator(".picking").count(), 0);
+  assert.equal(await panel.locator('.more[aria-pressed="true"]').count(), 0);
   await overlay(false);
   await message.fill("Make these green");
   await chip.getByRole("button", { name: "+1" }).click();
@@ -530,8 +533,10 @@ try {
   console.log("Saved apps run after a restart without the bridge.");
 
   await offline.bringToFront();
-  await restarted.getByRole("button", { name: "AI provider" }).click();
-  await restarted.locator("#models").getByText("Codex").click();
+  // This fake Codex reports no account, so the model menu leaves it out. Choose it as saved settings would.
+  await restarted.evaluate(() =>
+    chrome.storage.local.set({ settings: { provider: "codex" } }),
+  );
   await restarted.locator(".ready").waitFor();
   assert.equal(
     await restarted.getByRole("status").getAttribute("title"),

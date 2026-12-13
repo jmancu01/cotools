@@ -12,7 +12,6 @@ import { I } from "../../extension/kit.js";
 import {
   ModelMenu,
   Connectors,
-  shortName,
   label,
   type Settings,
   type Sources,
@@ -20,10 +19,12 @@ import {
 import { useLibrary, ToolPreview, Writing } from "./library";
 import type { Approval } from "./builder";
 import { copyText } from "../../extension/connect.js";
-import { firstAsk } from "../../extension/sites.js";
 import type { Selection } from "./state";
 import { appKey, type CatalogApp } from "../../shared/catalog";
 import type { Picked } from "../../shared/inspection";
+import { maxImages, type Image } from "../../shared/protocol";
+import { readImage, Thumbs } from "./attachments";
+import { connectorStep, Logo, shortName } from "./connectors";
 import type { Chat, Part, State } from "./state";
 import { highlight, startPick, type PickSession } from "./tools";
 
@@ -78,13 +79,45 @@ const toolName = (part: ToolPart) =>
   part.name.replace(/^mcp__(?:tansy|cotools)__/, "");
 const stepOf = (name: string) => steps[name] ?? { label: name, icon: I.tool };
 
-function Trail({ parts, live }: { parts: ToolPart[]; live: boolean }) {
+function Trail({
+  parts,
+  live,
+  account,
+}: {
+  parts: ToolPart[];
+  live: boolean;
+  account: string;
+}) {
   const [open, setOpen] = useState(false);
-  const labels = [...new Set(parts.map((p) => stepOf(toolName(p)).label))];
+  const view = (part: ToolPart) => {
+    const name = toolName(part);
+    const used = connectorStep(name, account);
+    return {
+      name,
+      used,
+      label: used ? `${used.name}: ${used.action}` : stepOf(name).label,
+    };
+  };
+  const labels = [
+    ...new Set(
+      parts.map((p) => {
+        const { used, label } = view(p);
+        return used ? "used " + used.name : label;
+      }),
+    ),
+  ];
+  const logos = new Map(
+    parts.flatMap((p) => {
+      const { used } = view(p);
+      return used ? [[used.name, used.logo] as const] : [];
+    }),
+  );
   const label = live
-    ? stepOf(toolName(parts.at(-1)!)).label
+    ? view(parts.at(-1)!).label
     : labels
-        .map((l, i) => (i ? l[0]!.toLowerCase() + l.slice(1) : l))
+        .map((l, i) =>
+          i ? l[0]!.toLowerCase() + l.slice(1) : l[0]!.toUpperCase() + l.slice(1),
+        )
         .join(", ");
   return (
     <div className="trail" data-open={open || undefined}>
@@ -94,6 +127,9 @@ function Trail({ parts, live }: { parts: ToolPart[]; live: boolean }) {
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
+        {[...logos].map(([name, logo]) => (
+          <Logo key={name} name={name} src={logo} />
+        ))}
         <span className={live ? "shine" : undefined}>{label}</span>
         <Icon html={I.right} />
       </button>
@@ -101,14 +137,18 @@ function Trail({ parts, live }: { parts: ToolPart[]; live: boolean }) {
         <div>
           <ol>
             {parts.map((part, i) => {
-              const name = toolName(part);
+              const { name, used, label } = view(part);
               return (
                 <li key={i}>
                   <i>
-                    <Icon html={stepOf(name).icon} />
+                    {used ? (
+                      <Logo name={used.name} src={used.logo} />
+                    ) : (
+                      <Icon html={stepOf(name).icon} />
+                    )}
                   </i>
                   <div>
-                    {stepOf(name).label}
+                    {label}
                     {part.detail && name !== "screenshot" && (
                       <small>{part.detail}</small>
                     )}
@@ -124,7 +164,15 @@ function Trail({ parts, live }: { parts: ToolPart[]; live: boolean }) {
 }
 
 // Text stays where it was said; the tool calls between two pieces of text share one line.
-function Parts({ parts, live }: { parts: Part[]; live: boolean }) {
+function Parts({
+  parts,
+  live,
+  account,
+}: {
+  parts: Part[];
+  live: boolean;
+  account: string;
+}) {
   const groups: (string | ToolPart[])[] = [];
   for (const part of parts) {
     if (part.kind === "text") groups.push(part.text);
@@ -136,7 +184,12 @@ function Parts({ parts, live }: { parts: Part[]; live: boolean }) {
   }
   return groups.map((group, i) =>
     Array.isArray(group) ? (
-      <Trail key={i} parts={group} live={live && i === groups.length - 1} />
+      <Trail
+        key={i}
+        parts={group}
+        live={live && i === groups.length - 1}
+        account={account}
+      />
     ) : (
       <div key={i} className="say" data-ui="response">
         <Reply text={group} />
@@ -155,10 +208,50 @@ function Reply({ text }: { text: string }) {
             {children}
           </a>
         ),
+        pre: ({ children }) => <Code>{children}</Code>,
       }}
     >
       {text}
     </Markdown>
+  );
+}
+
+function CopyButton({ text, label }: { text: () => string; label: string }) {
+  const library = useLibrary();
+  return (
+    <button
+      type="button"
+      className="ib"
+      aria-label={label}
+      title={label}
+      onClick={(e) =>
+        void copyText(e.currentTarget, text()).then((ok) => {
+          if (!ok) library.report("Could not copy this.");
+        })
+      }
+    >
+      <span className="swap">
+        <span>
+          <Icon html={I.copy} />
+        </span>
+        <span>
+          <Icon html={I.check} />
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function Code({ children }: { children?: ReactNode }) {
+  const block = useRef<HTMLPreElement>(null);
+  return (
+    <div className="code">
+      <pre ref={block}>{children}</pre>
+      <CopyButton
+        label="Copy code"
+        text={() => block.current?.textContent ?? ""}
+      />
+    </div>
   );
 }
 
@@ -244,7 +337,12 @@ export function ChatView({
   app?: CatalogApp;
   scripts: boolean;
   storageError: boolean;
-  send: (text: string, picks: Picked[], retry?: boolean) => Promise<boolean>;
+  send: (
+    text: string,
+    picks: Picked[],
+    retry?: boolean,
+    images?: Image[],
+  ) => Promise<boolean>;
   stop: () => void;
   reconnect: () => void;
   setProvider: (choice: Selection) => void;
@@ -260,7 +358,6 @@ export function ChatView({
     setConnectors: (names: string[]) => void;
     approval?: Approval;
     answer: (call: Approval, answer: "chat" | "once" | "deny") => void;
-    restrict: (limited: boolean) => void;
     settingsView: () => void;
   };
   openApps: () => void;
@@ -273,20 +370,75 @@ export function ChatView({
   const { provider, status, error, running } = state;
   const chat = state.chats.find((c) => c.id === state.active);
   const busy = !!running;
-  const library = useLibrary();
   const restricted = state.access === "restricted";
   const [draft, setDraft] = useState(options.prefill);
   const [showConnectors, setShowConnectors] = useState(false);
   const { approval, page } = options;
-  const activeModel = options.sources.accounts
-    .find((a) => a.id === (state.account ?? provider))
-    ?.models.find((m) => m.id === state.model);
+  const activeModel = state.api
+    ? undefined
+    : options.sources.accounts
+        .find((a) => a.id === (state.account ?? provider))
+        ?.models.find((m) => (state.model ? m.id === state.model : m.main));
   useEffect(() => {
     if (options.prefill) setDraft(options.prefill);
   }, [options.prefill]);
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
+  const [away, setAway] = useState(false);
+  const [images, setImages] = useState<Image[]>([]);
+  const [dropping, setDropping] = useState(false);
+  const chooser = useRef<HTMLInputElement>(null);
+  const [fileError, setFileError] = useState("");
+  async function addFiles(files: Iterable<File>) {
+    const all = [...files];
+    const pictures = all.filter((f) => f.type.startsWith("image/"));
+    const read = await Promise.allSettled(
+      pictures.slice(0, maxImages).map(readImage),
+    );
+    const added = read.flatMap((r) =>
+      r.status === "fulfilled" ? [r.value] : [],
+    );
+    setFileError(
+      pictures.length < all.length
+        ? "Only images can be attached."
+        : pictures.length + images.length > maxImages
+          ? `You can attach up to ${maxImages} images.`
+          : added.length < read.length
+            ? "That image could not be read."
+            : "",
+    );
+    setImages((list) => [...list, ...added].slice(0, maxImages));
+    input.current?.focus();
+  }
+  // Anywhere on the panel takes a drop, so a missed target never opens the file instead.
+  const drop = useRef(addFiles);
+  drop.current = addFiles;
+  useEffect(() => {
+    const files = (e: DragEvent) => e.dataTransfer?.types.includes("Files");
+    const over = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      setDropping(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (!e.relatedTarget) setDropping(false);
+    };
+    const dropped = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      setDropping(false);
+      void drop.current(e.dataTransfer!.files);
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", dropped);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", dropped);
+    };
+  }, []);
   useLayoutEffect(() => {
     if (follow.current && log.current)
       log.current.scrollTop = log.current.scrollHeight;
@@ -353,14 +505,17 @@ export function ChatView({
   }, [picking]);
   function retry() {
     const last = chat?.messages.findLast((m) => m.role === "user");
-    if (last?.role === "user") void send(last.text, last.picks ?? [], true);
+    if (last?.role === "user")
+      void send(last.text, last.picks ?? [], true, last.images);
   }
   async function submit() {
     const text = draft.trim();
-    if (!text || busy || status !== "ready") return;
+    if ((!text && !images.length) || busy || status !== "ready") return;
     follow.current = true;
-    if (await send(text, picks)) {
+    if (await send(text, picks, false, images)) {
       setDraft("");
+      setImages([]);
+      setFileError("");
       setPicks([]);
     }
   }
@@ -390,14 +545,9 @@ export function ChatView({
           <p>{pickError}</p>
         </div>
       )}
-      {picking && (
-        <div className="picking" aria-live="polite">
-          <span className="pulse" />
-          <span>Click an element on the page</span>
-          <span className="keys">
-            <kbd>↑</kbd>
-            <kbd>↓</kbd> pick the parent or child · <kbd>Esc</kbd> cancel
-          </span>
+      {fileError && (
+        <div className="err" role="alert">
+          <p>{fileError}</p>
         </div>
       )}
     </>
@@ -429,6 +579,26 @@ export function ChatView({
           <AppUndo app={app} busy={busy} />
         </div>
       )}
+      {images.length > 0 && (
+        <Thumbs
+          images={images}
+          remove={(index) =>
+            setImages((list) => list.filter((_, j) => j !== index))
+          }
+        />
+      )}
+      <input
+        ref={chooser}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        data-attach=""
+        onChange={(e) => {
+          void addFiles(e.target.files ?? []);
+          e.target.value = "";
+        }}
+      />
       {picks.length > 0 && (
         <Picks
           picks={picks}
@@ -461,6 +631,13 @@ export function ChatView({
         }
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
+        onPaste={(e) => {
+          const files = [...e.clipboardData.files];
+          // Copied text often carries a picture of itself; the text wins.
+          if (!files.length || e.clipboardData.getData("text/plain")) return;
+          e.preventDefault();
+          void addFiles(files);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
@@ -529,7 +706,7 @@ export function ChatView({
             aria-label="AI provider"
             disabled={busy}
           >
-            <span>{activeModel?.name || state.model || label(state)}</span>
+            <span>{activeModel?.name || state.model || label(state, options.settings)}</span>
             <Icon html={I.down} />
           </button>
         </span>
@@ -552,7 +729,9 @@ export function ChatView({
               data-part="send"
               title="Send message"
               aria-label="Send message"
-              disabled={status !== "ready" || !draft.trim()}
+              disabled={
+                status !== "ready" || (!draft.trim() && !images.length)
+              }
             >
               <Icon html={I.up} />
             </button>
@@ -652,6 +831,7 @@ export function ChatView({
                   const m = e.currentTarget;
                   follow.current =
                     m.scrollHeight - m.scrollTop - m.clientHeight < 60;
+                  setAway(!follow.current);
                 }}
               >
                 <div id="messages" role="log" aria-label="Conversation">
@@ -659,12 +839,38 @@ export function ChatView({
                     if (m.role === "user")
                       return (
                         <div key={i} className="turn user">
-                          <p className="me" data-ui="message" data-from="user">
-                            {m.text}
-                          </p>
+                          {m.images && <Thumbs images={m.images} />}
+                          {m.text && (
+                            <p
+                              className="me"
+                              data-ui="message"
+                              data-from="user"
+                            >
+                              {m.text}
+                            </p>
+                          )}
                           {m.picks?.length ? (
                             <Picks picks={m.picks} windowId={windowId} />
                           ) : null}
+                          <div className="acts">
+                            {m.text && (
+                              <CopyButton label="Copy" text={() => m.text} />
+                            )}
+                            <button
+                              type="button"
+                              className="ib"
+                              aria-label="Edit and send again"
+                              title="Edit and send again"
+                              disabled={busy}
+                              onClick={() => {
+                                setDraft(m.text);
+                                setImages(m.images ?? []);
+                                input.current?.focus();
+                              }}
+                            >
+                              <Icon html={I.edit} />
+                            </button>
+                          </div>
                         </div>
                       );
                     const live =
@@ -674,7 +880,11 @@ export function ChatView({
                       .join("\n\n");
                     return (
                       <div key={i} className="turn assistant">
-                        <Parts parts={m.parts} live={live} />
+                        <Parts
+                          parts={m.parts}
+                          live={live}
+                          account={chat.account ?? chat.provider}
+                        />
                         {live && options.writing && (
                           <Writing text={options.writing} skin={skin} />
                         )}
@@ -741,7 +951,6 @@ export function ChatView({
                                 Fix it
                               </button>
                             ) : (
-                              restricted &&
                               i === chat.messages.length - 1 && (
                                 <button
                                   type="button"
@@ -761,35 +970,14 @@ export function ChatView({
                         ) : (
                           said && (
                             <div className="acts">
-                              <button
-                                type="button"
-                                className="ib"
-                                aria-label="Copy"
-                                title="Copy"
-                                onClick={(e) =>
-                                  void copyText(e.currentTarget, said).then(
-                                    (ok) => {
-                                      if (!ok)
-                                        library.report(
-                                          "Could not copy this response.",
-                                        );
-                                    },
-                                  )
-                                }
-                              >
-                                <span className="swap">
-                                  <span>
-                                    <Icon html={I.copy} />
-                                  </span>
-                                  <span>
-                                    <Icon html={I.check} />
-                                  </span>
-                                </span>
-                              </button>
-                              {i === chat.messages.length - 1 && restricted && (
+                              <CopyButton label="Copy" text={() => said} />
+                              {i === chat.messages.length - 1 && (
                                 <button
+                                  type="button"
                                   className="ib"
                                   title="Try again"
+                                  aria-label="Try again"
+                                  disabled={busy}
                                   onClick={retry}
                                 >
                                   <Icon html={I.retry} />
@@ -804,6 +992,21 @@ export function ChatView({
                 </div>
               </div>
               <div className="foot">
+                {away && (
+                  <button
+                    type="button"
+                    className="latest"
+                    aria-label="Jump to latest"
+                    title="Jump to latest"
+                    onClick={() => {
+                      follow.current = true;
+                      setAway(false);
+                      log.current?.scrollTo({ top: log.current.scrollHeight });
+                    }}
+                  >
+                    <Icon html={I.down} />
+                  </button>
+                )}
                 {alerts}
                 {composer}
                 <p className="fine">
@@ -834,18 +1037,6 @@ export function ChatView({
               </h1>
               {alerts}
               {composer}
-              {!restricted && !app && page && !draft && (
-                <button
-                  type="button"
-                  className="link suggestion"
-                  onClick={() => {
-                    setDraft(firstAsk(page.host));
-                    input.current?.focus();
-                  }}
-                >
-                  {firstAsk(page.host)}
-                </button>
-              )}
             </div>
           )}
         </div>
@@ -856,6 +1047,18 @@ export function ChatView({
         onBeforeToggle={(e) => setShowConnectors(e.newState === "open")}
       >
         <ul>
+          <li>
+            <button
+              type="button"
+              onClick={() => {
+                close("more");
+                chooser.current?.click();
+              }}
+            >
+              <Icon html={I.plus} />
+              <span>Add images</span>
+            </button>
+          </li>
           <li>
             <button
               type="button"
@@ -878,35 +1081,17 @@ export function ChatView({
             </button>
           </li>
         </ul>
-        {!state.api && !filled && !app && (
-          <ul>
-            <li>
-              <label>
-                Limit access to shared context
-                <input
-                  type="checkbox"
-                  checked={restricted}
-                  onChange={(e) => {
-                    options.restrict(e.target.checked);
-                    options.setConnectors([]);
-                    options.setAttachment(true);
-                  }}
-                />
-              </label>
-            </li>
-          </ul>
-        )}
-        {restricted &&
-          provider === "claude" &&
+        {provider === "claude" &&
           !state.api &&
           showConnectors && (
             <Connectors
               account={state.account ?? "claude"}
               enabled={options.connectors}
-              change={options.setConnectors}
+              change={restricted ? options.setConnectors : undefined}
             />
           )}
       </div>
+      {dropping && <div className="dropzone">Drop images to attach</div>}
       <ModelMenu
         settings={options.settings}
         sources={options.sources}
