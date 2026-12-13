@@ -23,7 +23,7 @@
     "board": "vercel --scope gettansy board",
     "test:ui": "pnpm build && node tests/ui.mjs && node tests/shifts.mjs",
     "test:tools": "pnpm build && node tests/e2e.mjs",
-    "test:all": "pnpm typecheck && pnpm test && pnpm test:browser && node tests/nano.mjs && node tests/e2e.mjs && node tests/ui.mjs && node tests/shifts.mjs"
+    "test:all": "pnpm typecheck && pnpm test && pnpm test:browser && node tests/sidepanel.mjs && node tests/nano.mjs && node tests/e2e.mjs && node tests/ui.mjs && node tests/shifts.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",

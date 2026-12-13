@@ -2,7 +2,7 @@ import { HOST_VERSION } from "../../extension/host-version.js";
 import type { Image } from "../../shared/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { subscribe } from "../../shared/chat/client";
+import { subscribe, type Connection } from "../../shared/chat/client";
 import {
   pageAddress,
   fingerprint,
@@ -309,6 +309,8 @@ function Root({
     };
   }, [scripts]);
 
+  const [chatConnection, setChatConnection] =
+    useState<Connection>("connecting");
   const client = useRef<ReturnType<typeof subscribe> | undefined>(undefined);
   const [progress, setProgress] = useState(new Map<string, Live>());
   const live = progress.get(state.active ?? "");
@@ -351,7 +353,7 @@ function Root({
       setProgress(new Map(message.live));
       setStorageError(message.failed);
       if (message.tabs) byTab.current = new Map(message.tabs);
-    });
+    }, setChatConnection);
     client.current = connection;
     return () => {
       client.current = undefined;
@@ -396,7 +398,12 @@ function Root({
     const s = current.current;
     const id = removal ? undefined : s.active;
     const lock = id ?? "";
-    if (sending.current.has(lock) || s.status !== "ready") return false;
+    if (
+      sending.current.has(lock) ||
+      s.status !== "ready" ||
+      chatConnection !== "ready"
+    )
+      return false;
     if (images.length && !s.api && (s.host ?? 0) < HOST_VERSION) {
       dispatch({
         type: "notice",
@@ -606,7 +613,11 @@ function Root({
             busy={state.chats.some(
               (c) => state.running.has(c.id) && c.appKeys.includes(view.key),
             )}
-            canEdit={!state.api && state.status === "ready"}
+            canEdit={
+              !state.api &&
+              state.status === "ready" &&
+              chatConnection === "ready"
+            }
             removeFeature={async (featureId) => {
               if (app.kind !== "site") return;
               const feature = app.features.find((f) => f.id === featureId);
@@ -633,6 +644,7 @@ function Root({
             options={{
               settings,
               sources,
+              chatConnection,
               prefill,
               drafts: drafts.current,
               writing: live?.writing ?? "",

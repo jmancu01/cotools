@@ -1,3 +1,4 @@
+import type { Connection } from "../../shared/chat/client";
 import {
   useEffect,
   useLayoutEffect,
@@ -360,6 +361,7 @@ export function ChatView({
   options: {
     settings: Settings;
     sources: Sources;
+    chatConnection: Connection;
     prefill: string;
     drafts: Map<string, ComposerDraft>;
     writing: string;
@@ -382,7 +384,8 @@ export function ChatView({
   openChat: (id: string) => void;
   newChat: () => void;
 }) {
-  const { provider, status, error, running } = state;
+  const { provider, error, running } = state;
+  const status = options.chatConnection === "ready" ? state.status : "connecting";
   const chat = state.chats.find((c) => c.id === state.active);
   const busy = !!chat && running.has(chat.id);
   const target = chat && running.get(chat.id);
@@ -550,6 +553,14 @@ export function ChatView({
   const alerts = (
     <>
       <RepairNotice fix={(text) => void send(text, [])} />
+      {options.chatConnection === "unavailable" && (
+        <div className="err" role="alert">
+          <p>Chat can’t connect. Reload Tansy, then reopen the panel. Reloading stops active chats and clears unsent drafts.</p>
+          <button className="btn small press" onClick={() => browser.runtime.reload()}>
+            Reload Tansy
+          </button>
+        </div>
+      )}
       {storageError && (
         <div className="err" role="alert">
           <p>Chrome could not save this conversation.</p>
