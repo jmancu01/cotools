@@ -205,7 +205,7 @@ try {
       await visible('#api input[name=baseUrl]')(tab);
     });
     await scenario(`templates ${w}`, panelURL, size, async (tab, step) => {
-      await step('open Tools', menu('Tools'));
+      await step('open Apps', menu('Apps'));
       await visible('#library [data-template]')(tab);
     });
   }
@@ -229,7 +229,7 @@ try {
   for (let i = 0; i < 25; i++) await send({ type: 'save', id: `many-${i}`, html: tool(i % 3 ? `${long} ${i}` : `Tool ${i}`, i % 4 === 1 ? 'panel' : 'page') });
   for (const [w, size] of panels) {
     await scenario(`tools many ${w}`, panelURL, size, async (tab, step) => {
-      await step('open Tools', menu('Tools'));
+      await step('open Apps', menu('Apps'));
       await step('open a row menu', click('#library .ib[data-menu]'));
       await step('delete once', click('#toolMenu [data-delete]'));
       await visible('#toolMenu [data-sure]')(tab);

@@ -50,7 +50,7 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
   </div>`;
   function card(content) {
     show('connect', 'Change any website by asking.', 'Choose the agent you use on this computer.', pills,
-      content + '<button type="button" data-ui="button" data-variant="ghost" data-size="small" data-models>Use an API key or Chrome’s built-in model for tools</button>');
+      content + '<button type="button" data-ui="button" data-variant="ghost" data-size="small" data-models>Use an API key or Chrome’s built-in model for apps</button>');
   }
   if (login) card(waiting(`Finish signing in to ${app} in your browser.`) + button('Cancel', 'retry', 'ghost'));
   else if (!existing) card(waiting(`Checking ${app}…`));
@@ -70,7 +70,7 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
   if (status?.provider === agent && status.signedIn) {
     if (existing) return checkScripts(signal, true);
     card(`<p data-ui="status" data-tone="ok" role="status">Signed in to ${app}</p>
-      <p>In agent mode, ${app} can run commands, edit files and change pages without asking for approval.</p>
+      <p>With full access, ${app} can run commands, edit files and change pages without asking for approval.</p>
       ${button(`Continue with ${app}`, 'continue')}`);
   } else if (status?.provider === agent || login) {
     const command = agent === 'codex' ? 'codex login' : 'claude auth login';
@@ -154,8 +154,8 @@ async function handleClick(button) {
     await chrome.sidePanel.open({ windowId });
     if ('models' in data) await chrome.storage.session.set({ openSettings: true, handoffWindow: windowId });
     if ('try' in data) {
-      const { ask, url, mode } = WELCOME[data.try];
-      await chrome.storage.session.set({ firstPrompt: ask, handoffWindow: windowId, firstMode: modelNames[settings.provider] ? 'tool' : mode || 'agent' });
+      const { ask, url } = WELCOME[data.try];
+      await chrome.storage.session.set({ firstPrompt: ask, handoffWindow: windowId, firstMode: modelNames[settings.provider] ? 'tool' : 'agent' });
       location.assign(url);
     }
   }

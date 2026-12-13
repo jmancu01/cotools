@@ -52,7 +52,7 @@ await check('the chat guide stays short', () => expect(uiGuide(icons).length < 9
 await check('known sites get their own first prompt, and onboarding starts with YouTube', () => {
   same([firstAsk('www.youtube.com'), firstAsk('notyoutube.com'), firstAsk(undefined)], ['Hide YouTube Shorts', 'Hide the ads and sponsored items on this page', 'Hide the ads and sponsored items on this page']);
   same([WELCOME[0].ask, WELCOME[0].url], ['Hide YouTube Shorts', 'https://www.youtube.com/']);
-  same(WELCOME.map(w => w.mode || 'agent'), ['agent', 'tool', 'tool']);
+  expect(WELCOME.every(w => !('mode' in w)), 'A suggestion overrides chat access');
 });
 
 const chrome = await launch(path.join(root, '.output/chrome-mv3'));
@@ -87,7 +87,7 @@ await check('switching agents ignores stale status and handles a signed-out CLI'
   await welcome.ev(`document.querySelector('[data-retry]').click(); replies.codex(true);`);
   await welcome.until(`document.querySelector('[data-continue]')?.textContent.includes('Codex')`);
 });
-await check('a configured API opens the selected example in tool mode only after the panel opens', async () => {
+await check('a configured API opens the selected example with restricted access only after the panel opens', async () => {
   await welcome.ev(`chrome.storage.local.set({ settings: { provider: 'anthropic', apiProvider: 'anthropic', apiKey: 'test' } })`);
   await welcome.until(`!!document.querySelector('[data-try]')`);
   // Keep the test offline and leave the handoff unconsumed for inspection.
@@ -253,13 +253,13 @@ await check('chat: a tool shows as a block, and restyling it saves into the tool
   await host.until(`!!document.querySelector('[data-tool-block]')`);
   const b = `document.querySelector('[data-tool-block]').shadowRoot`; const id = (await chrome.cdp('Target.attachToTarget', { targetId: host.targetId, flatten: true })).sessionId; await chrome.cdp('Emulation.setDeviceMetricsOverride', { width: 400, height: 860, deviceScaleFactor: 2, mobile: false }, id); await chrome.cdp('Page.bringToFront', {}, id); await host.until(`${b}.querySelector('iframe').offsetHeight > 150`, 6000);
   await host.ev(`${b}.querySelector('[data-act=customize]').click(); ${b}.querySelector('[data-color="#c2410c"]').click(); true`);
-  await host.until(`chrome.storage.local.get('tools').then(s => s.tools['u-chat'].html.includes('"theme":{"accent":"#c2410c"}'))`, 3000); await sleep(500); expect(await host.ev(`${b}.querySelector('[data-part=tune]').hasAttribute('data-open')`), 'Customize closed when it saved'); await host.ev(`document.querySelector('.log').scrollTop = 1e9`); await sleep(300); await host.shot(path.join(shots, 'chat.png'));
+  await host.until(`chrome.storage.local.get('appCatalog').then(s => s.appCatalog.apps.find(a => a.kind === 'html' && a.id === 'u-chat')?.html.includes('"theme":{"accent":"#c2410c"}'))`, 3000); await sleep(500); expect(await host.ev(`${b}.querySelector('[data-part=tune]').hasAttribute('data-open')`), 'Customize closed when it saved'); await host.ev(`document.querySelector('.log').scrollTop = 1e9`); await sleep(300); await host.shot(path.join(shots, 'chat.png'));
   // A debounced color change cannot resurrect a tool deleted in another view.
   await host.ev(`${b}.querySelector('[data-color="#b4235a"]').click()`);
   await send({ type: 'remove', id: 'u-chat' });
   await host.until(`!document.querySelector('[data-tool-block]')`);
   await sleep(350);
-  expect(await host.ev(`chrome.storage.local.get('tools').then(s => !s.tools['u-chat'])`), 'a stale theme save restored a deleted tool');
+  expect(await host.ev(`chrome.storage.local.get('appCatalog').then(s => !s.appCatalog.apps.some(a => a.kind === 'html' && a.id === 'u-chat'))`), 'a stale theme save restored a deleted tool');
 });
 site.close();
 

@@ -85,7 +85,7 @@ createInterface({ input: process.stdin, crlfDelay: Infinity }).on(
           capabilities: { tools: {} },
           serverInfo: { name: "tansy", version: "0.2.0" },
           instructions:
-            "Work in the Chrome tab selected when the user sent this message. Start with list_controls and inspect. Verify changes with inspect and observe. Use screenshot only for visual details while the target tab is active. Use run_js for temporary changes and save_app for persistent changes.",
+            "Use list_apps and save_app for page, panel and background apps. Read tool_guide for SDK apps. For website tasks, work in the Chrome tab selected when the user sent this message. Start with list_controls and inspect. Use run_js for temporary changes. Verify changes with inspect and observe. Use screenshot only for visual details while the target tab is active.",
         });
       case "tools/list":
         return reply({ tools: browserTools });

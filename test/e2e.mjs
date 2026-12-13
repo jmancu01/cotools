@@ -117,6 +117,12 @@ await check('extension loads, user scripts available', async () => expect((await
 console.log('Connecting');
 const clickIn = selector => panel.ev(`document.querySelector(${JSON.stringify(selector)}).click()`);
 const button = text => panel.ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}).click()`);
+const limitAccess = async () => {
+  await clickIn('.more');
+  await panel.until('!!document.querySelector("#more input[type=checkbox]")');
+  await clickIn('#more input[type=checkbox]');
+  await panel.ev("document.querySelector('#more').hidePopover()");
+};
 const type = async text => {
   await panel.until('document.querySelector("#msg") && !!document.querySelector(".ready")');
   await panel.ev(`(() => {
@@ -137,7 +143,7 @@ await check('welcome connects through native messaging and opens the suggested b
   await welcome.ev('document.querySelector("[data-continue]").click()');
   await welcome.until('!!document.querySelector("[data-try]")');
   await welcome.ev(`chrome.storage.session.set({firstPrompt:'Test a new tool',firstMode:'tool'})`);
-  await panel.until(`document.querySelector('#msg')?.value==='Test a new tool' && document.querySelector('.modes [aria-pressed=true]').textContent==='Build tool'`);
+  await panel.until(`document.querySelector('#msg')?.value==='Test a new tool' && !document.querySelector('.modes, [title=Tools]')`);
 });
 await check('the folder pairs independently and a wrong code does not pair',async()=>{
   await panel.ev(`chrome.storage.local.get("settings").then(({settings})=>chrome.storage.local.set({settings:{...settings,bridgePort:"${PORT}"}}))`);
@@ -172,6 +178,7 @@ if(!process.env.REAL){
   });
   await check('changing the page requires Run, editing the same tool updates it, Stop restores it',async()=>{
     await clickIn('[title="New chat"]');
+    await limitAccess();
     await type('Hide the ad');
     await idle();
     await panel.until(inBlock(`!!${runButton}`));
@@ -193,6 +200,7 @@ if(!process.env.REAL){
     await button('Opus 5.5');
     await panel.until(`chrome.storage.local.get('settings').then(({settings})=>settings.model==='claude-opus-5-5')`);
     await clickIn('[title="New chat"]');
+    await limitAccess();
     await panel.until(`document.querySelector('.model span').textContent==='Opus 5.5'`);
   });
   await check('page sharing can be disabled and unshared content stays out of the next request',async()=>{
@@ -203,10 +211,11 @@ if(!process.env.REAL){
   });
   await check('a connector is opt-in and requires an explicit response for each call',async()=>{
     await clickIn('[title="New chat"]');
+    await limitAccess();
     await clickIn('.more');
-    await panel.until(`document.querySelector('#more input')&&document.querySelector('#more').textContent.includes('Needs sign-in')`);
-    expect(await panel.ev(`!document.querySelector('#more input:checked')`),'enabled by default');
-    await clickIn('#more input');
+    await panel.until(`document.querySelector('#more h2 ~ ul input')&&document.querySelector('#more').textContent.includes('Needs sign-in')`);
+    expect(await panel.ev(`!document.querySelector('#more h2 ~ ul input:checked')`),'enabled by default');
+    await clickIn('#more h2 ~ ul input');
     await panel.ev(`document.querySelector('#more').hidePopover()`);
     for(const [answer,reply] of [['Don’t allow','I did not look.'],['Allow','Your note says milk.']]){
       await type('Check my notes');
@@ -217,7 +226,7 @@ if(!process.env.REAL){
     }
   });
   const before = await panel.ev(`chrome.storage.local.get('settings').then(s => s.settings)`);
-  await check('an API chat uses the builder, then Browser restores the CLI and its model',async()=>{
+  await check('an API chat uses the builder, then selecting a CLI starts a separate chat',async()=>{
     await clickIn('[title=Settings]');
     await panel.until('!!document.querySelector("#view .plain")');
     await panel.ev(`[...document.querySelectorAll('.item b')].find(b=>b.textContent==='OpenAI API').click()`);
@@ -235,9 +244,9 @@ if(!process.env.REAL){
     await idle();
     expect(await panel.ev(`document.querySelector('.say')?.textContent.includes('From the local API')`),'API response missing');
     expect(apiRequest?.model==='local-model'&&apiRequest.messages.length===2,'another conversation was shared');
-    await button('Browser');
+    await clickIn('.model');
+    await button('Opus 5.5');
     await panel.until(`document.querySelector('.ready .model span')?.textContent==='Opus 5.5'`);
-    await button('Build tool');
   });
   console.log('API keys');
   // The providers' replies are stubbed inside the panel, so no key or paid call is needed.
@@ -320,13 +329,13 @@ await check('stopping removes the card and undoes the change', async () => {
   await send({ type: 'stop', id: 't-hide' });
   await page.until(`getComputedStyle(document.getElementById('ad')).display !== 'none' && !(${card('t-hide', 'true')})`);
 });
-async function openTools() {
-  await panel.until(`!!document.querySelector('#library, #recents button[title="Tools"]')`);
-  await panel.ev(`if (!document.querySelector('#library')) document.querySelector('#recents button[title="Tools"]').click()`);
+async function openApps() {
+  await panel.until(`!!document.querySelector('#library, #recents button[title="Apps"]')`);
+  await panel.ev(`if (!document.querySelector('#library')) document.querySelector('#recents button[title="Apps"]').click()`);
   await panel.until(`!!document.querySelector('#library')`);
 }
 await check('calculator runs in a sandboxed panel frame', async () => {
-  await openTools();
+  await openApps();
   await panel.until(`[...document.querySelectorAll('#library li')].some(li => li.textContent.includes('Calculator'))`);
   await panel.ev(`[...document.querySelectorAll('#library li')].find(li => li.textContent.includes('Calculator')).querySelector('button').click()`);
   const frame = await frameTarget('#keys button');
@@ -354,7 +363,7 @@ await check('sensitive tool does not run before approval', async () => {
 });
 await check('approval dialog in the panel works', async () => {
   await send({ type: 'save', id: 't-ui', html: tool({ name: 'ui-approve', surface: 'background', capabilities: ['tabs'] }, `tk.log('info', 'tabs ' + (await chrome.tabs.query({})).length)`) });
-  await openTools();
+  await openApps();
   await panel.until(`[...document.querySelectorAll('#library li')].some(li => li.textContent.includes('ui-approve'))`);
   await panel.ev(`[...document.querySelectorAll('#library li')].find(li => li.textContent.includes('ui-approve')).querySelector('[data-run]').click()`);
   await panel.until(`document.querySelector('#approve')?.open`);
@@ -461,15 +470,16 @@ await check('a broader capability requires a fresh approval and stops the previo
   expect((await send({ type: 'run', id })).needsApproval?.includes('tabs'), 'no new approval requested');
 });
 await check('syntax errors are reported, not silent', async () => {
-  await send({ type: 'save', id: 't-bad', html: tool({ name: 'bad' }, `const = ;`) });
-  await send({ type: 'run', id: 't-bad' }).then(() => { throw new Error('ran'); }, e => expect(e.message.includes('Syntax'), e.message));
+  await send({ type: 'save', id: 't-bad', html: tool({ name: 'bad' }, `const = ;`) })
+    .then(() => { throw new Error('saved invalid code'); }, e => expect(e.message.includes('Syntax'), e.message));
+  expect(!(await send({type:'status'})).tools['t-bad'], 'stored invalid code');
 });
 
 console.log('CLI folder');
 const file = path.join(work, 'tools', 'hello.html');
 await check('a file in the folder appears in the extension', async () => {
   fs.writeFileSync(file, tool({ name: 'From CLI' }, '', '<b>version one</b>'));
-  await panel.until(`chrome.storage.local.get('tools').then(s => !!s.tools['cli:hello.html'])`);
+  await panel.until(`chrome.storage.local.get('appCatalog').then(s => s.appCatalog.apps.some(a => a.kind === 'html' && a.id === 'cli:hello.html'))`);
 });
 await check('runs, and saving the file again updates the page live', async () => {
   await send({ type: 'run', id: 'cli:hello.html' });
@@ -505,8 +515,8 @@ if (process.env.REAL) {
   const ask = async (prompt, fresh = true) => {
     await panel.ev(`document.querySelector('[title="Back to chat"]')?.click()`);
     await panel.until('!!document.querySelector("#msg")');
-    await button('Build tool');
     if (fresh) await panel.ev(`document.querySelector('[title="New chat"]')?.click()`);
+    if (fresh) await limitAccess();
     await chrome.cdp('Target.activateTarget', { targetId: page.targetId });
     await type(prompt);
     await sleep(500);

@@ -112,19 +112,46 @@ export const browserTools = [
     },
   },
   {
+    name: "tool_guide",
+    description:
+      "Read the Tansy SDK and HTML format for page widgets, panel apps and background tasks. Supply an app id to read its current HTML, or omit it for the linked HTML app, if any.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" } },
+    },
+  },
+  {
     name: "list_apps",
     description:
-      "List the saved apps with their full CSS and JavaScript. An app is CSS and/or JavaScript that Chrome injects automatically into every page that matches its URL patterns, on every visit.",
-    inputSchema: { type: "object", properties: {} },
+      "List all saved page, panel and background apps. Supply an id to read one app with its full source before editing it. Use the exact id returned here for updates and deletion.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" } },
+    },
+  },
+  {
+    name: "check_app",
+    description:
+      "Rerun a site customization's local feature checks or inspect an SDK app's syntax, permissions and runtime state. This never starts a stopped app. Report unverified behavior separately.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" } },
+      required: ["id"],
+    },
   },
   {
     name: "save_app",
     description:
-      "Create an app, or update one by passing its id (only the fields you pass change). Saved apps persist: Chrome runs them on every matching page load until they are disabled or deleted. CSS is injected at document_start; JavaScript runs at runAt inside an async function. Pages are often single-page apps, so make JavaScript idempotent and observe the DOM for content that appears later. When the target tab matches, it reloads so you can verify the saved app with inspect or observe.",
+      "Create an app or update the id read from list_apps. For direct site changes use CSS and/or JavaScript, matches and features. Chrome applies these on each visit and reloads matching tabs for verification. For SDK apps use only the complete html from the tool_guide format and optional id. The user reviews and starts new SDK apps. Editing a synced file creates a local copy.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string", description: "Id of an app to update." },
+        html: {
+          type: "string",
+          description:
+            "Complete SDK app, including the metadata header with its surface and capabilities. Read tool_guide first. Pass no site-specific fields with html.",
+        },
         name: { type: "string" },
         matches: {
           type: "array",
@@ -135,7 +162,7 @@ export const browserTools = [
         features: {
           type: "array",
           description:
-            "Required on code changes. Complete list of active user-facing features, preserving stable IDs. Omit a feature only when explicitly removed.",
+            "Required on CSS or JavaScript changes. Complete list of active user-facing features, preserving stable IDs. Omit a feature only when explicitly removed.",
           items: {
             type: "object",
             properties: {
@@ -144,6 +171,33 @@ export const browserTools = [
                 description: "Stable slug, e.g. hide-shorts.",
               },
               name: { type: "string", description: "Short user-facing label." },
+              check: {
+                type: "object",
+                description:
+                  "Local read-only assertion. Choose targets independently of the implementation. An empty target set is unverified.",
+                properties: {
+                  scope: {
+                    type: "string",
+                    description:
+                      "Optional CSS selector for a relevant view. Missing means not applicable.",
+                  },
+                  selector: {
+                    type: "string",
+                    description:
+                      "CSS selector for the elements to check within the scope.",
+                  },
+                  expect: {
+                    type: "string",
+                    enum: ["hidden", "visible", "matches"],
+                  },
+                  matches: {
+                    type: "string",
+                    description:
+                      "Only for matches. CSS condition that every target must satisfy.",
+                  },
+                },
+                required: ["selector", "expect"],
+              },
             },
             required: ["id", "name"],
           },
@@ -176,7 +230,8 @@ export const browserTools = [
   },
   {
     name: "delete_app",
-    description: "Delete a saved app.",
+    description:
+      "Delete a saved app after user confirmation. Read the app with list_apps and its id first. Synced files cannot be deleted here.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "string" } },

@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { RepairNotice } from "./AppHealth";
 import { AppUndo } from "./AppUndo";
 import Markdown from "react-markdown";
 import { I } from "../../extension/kit.js";
@@ -20,8 +21,8 @@ import { useLibrary, ToolPreview, Writing } from "./library";
 import type { Approval } from "./builder";
 import { copyText } from "../../extension/connect.js";
 import { firstAsk } from "../../extension/sites.js";
-import type { Selection, Mode } from "./state";
-import type { App } from "../../shared/apps";
+import type { Selection } from "./state";
+import { appKey, type CatalogApp } from "../../shared/catalog";
 import type { Picked } from "../../shared/inspection";
 import type { Chat, Part, State } from "./state";
 import { highlight, startPick, type PickSession } from "./tools";
@@ -60,7 +61,12 @@ const steps: Record<string, { label: string; icon: string }> = {
   inspect: { label: "Inspected an element", icon: I.spark },
   observe: { label: "Observed what changed", icon: I.clock },
   list_apps: { label: "Read apps", icon: I.tool },
-  save_app: { label: "Saved app", icon: I.check },
+  tool_guide: { label: "Read app format", icon: I.code },
+  save_tool: { label: "Saved app", icon: I.check },
+  save_app: { label: "Save request", icon: I.tool },
+  check_app: { label: "Checked app", icon: I.tool },
+  app_evidence: { label: "Local results", icon: I.text },
+  app_rejected: { label: "App not saved", icon: I.x },
   delete_app: { label: "Deleted app", icon: I.x },
   command: { label: "Ran a command", icon: I.chip },
   Bash: { label: "Ran a command", icon: I.chip },
@@ -234,7 +240,7 @@ export function ChatView({
 }: {
   windowId: number;
   state: State;
-  app?: App;
+  app?: CatalogApp;
   scripts: boolean;
   storageError: boolean;
   send: (text: string, picks: Picked[], retry?: boolean) => Promise<boolean>;
@@ -253,8 +259,7 @@ export function ChatView({
     setConnectors: (names: string[]) => void;
     approval?: Approval;
     answer: (call: Approval, answer: "chat" | "once" | "deny") => void;
-    mode: (mode: Mode) => void;
-    tools: () => void;
+    restrict: (limited: boolean) => void;
     settingsView: () => void;
   };
   openApps: () => void;
@@ -267,8 +272,7 @@ export function ChatView({
   const chat = state.chats.find((c) => c.id === state.active);
   const busy = !!running;
   const library = useLibrary();
-  const tool = library.tools[chat?.toolId ?? state.draftTool ?? ""];
-  const building = state.mode === "tool";
+  const restricted = state.access === "restricted";
   const [draft, setDraft] = useState(options.prefill);
   const [showConnectors, setShowConnectors] = useState(false);
   const { approval, page } = options;
@@ -362,6 +366,7 @@ export function ChatView({
   const filled = !!chat?.messages.length;
   const alerts = (
     <>
+      <RepairNotice />
       {storageError && (
         <div className="err" role="alert">
           <p>Chrome could not save this conversation.</p>
@@ -404,29 +409,18 @@ export function ChatView({
         void submit();
       }}
     >
-      {building && tool && (
-        <button
-          type="button"
-          className="scope"
-          data-ui="chip"
-          onClick={options.tools}
-        >
-          <Icon html={I.tool} />
-          <span>{tool.name}</span>
-        </button>
-      )}
       {app && (
         <div className="revision">
           <button
             type="button"
             className="scope"
             data-ui="chip"
-            onClick={() => openApp(app.id)}
+            onClick={() => openApp(appKey(app))}
           >
             <Icon html={I.tool} />
             <span>{app.name}</span>
             <small>
-              {!app.enabled && "Paused · "}v{app.version}
+              {app.kind === "site" && !app.enabled && "Paused · "}v{app.version}
             </small>
           </button>
           <AppUndo app={app} busy={busy} />
@@ -452,19 +446,15 @@ export function ChatView({
         id="msg"
         aria-label="Message"
         placeholder={
-          building && !picks.length
-            ? tool
-              ? "What should change?"
-              : "Describe a tool…"
-            : picks.length
-              ? picks.length > 1 || picks[0]?.all
-                ? "What should happen to these?"
-                : "What should change here?"
-              : app
-                ? "What should change in this app?"
-                : filled
-                  ? "Reply…"
-                  : "Ask about this page…"
+          picks.length
+            ? picks.length > 1 || picks[0]?.all
+              ? "What should happen to these?"
+              : "What should change here?"
+            : app
+              ? "What should change in this app?"
+              : filled
+                ? "Reply…"
+                : "Ask about this page or build an app…"
         }
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
@@ -489,11 +479,11 @@ export function ChatView({
             aria-pressed={!!picking}
           >
             <Icon html={I.plus} />
-            {building && !!options.connectors.length && (
+            {restricted && !!options.connectors.length && (
               <em>{options.connectors.length}</em>
             )}
           </button>
-          {building && scripts && page && (
+          {restricted && scripts && page && (
             <button
               type="button"
               className="ctx"
@@ -571,6 +561,7 @@ export function ChatView({
   return (
     <>
       <Head
+        title="Tansy"
         left={
           <button
             type="button"
@@ -584,22 +575,7 @@ export function ChatView({
           </button>
         }
       >
-        <div className="modes" role="group" aria-label="Chat mode">
-          {(["agent", "tool"] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              aria-pressed={mode === state.mode}
-              disabled={busy}
-              onClick={() => {
-                if (mode !== state.mode) options.mode(mode);
-              }}
-            >
-              {mode === "agent" ? "Browser" : "Build tool"}
-            </button>
-          ))}
-        </div>
-        {(filled || app || tool) && (
+        {(filled || app) && (
           <button
             type="button"
             className="ib"
@@ -617,10 +593,6 @@ export function ChatView({
           <button type="button" title="Apps" onClick={openApps}>
             <Icon html={I.tool} />
             Apps
-          </button>
-          <button type="button" title="Tools" onClick={options.tools}>
-            <Icon html={I.code} />
-            Tools
           </button>
           <button type="button" title="Settings" onClick={options.settingsView}>
             <Icon html={I.gear} />
@@ -693,16 +665,17 @@ export function ChatView({
                         {live && options.writing && (
                           <Writing text={options.writing} skin={skin} />
                         )}
-                        {m.toolId &&
+                        {m.previewId &&
                           (chat.messages
                             .slice(i + 1)
                             .some(
                               (n) =>
-                                n.role === "assistant" && n.toolId === m.toolId,
+                                n.role === "assistant" &&
+                                n.previewId === m.previewId,
                             ) ? (
                             <p className="note">Earlier version</p>
                           ) : (
-                            <ToolPreview id={m.toolId} skin={skin} />
+                            <ToolPreview id={m.previewId} skin={skin} />
                           ))}
                         {live && approval && (
                           <div className="ask" data-ui="approval">
@@ -749,13 +722,13 @@ export function ChatView({
                                 className="btn small"
                                 disabled={busy}
                                 onClick={() =>
-                                  void send("Fix this tool error: " + m.fix, [])
+                                  void send("Fix this app error: " + m.fix, [])
                                 }
                               >
                                 Fix it
                               </button>
                             ) : (
-                              building &&
+                              restricted &&
                               i === chat.messages.length - 1 && (
                                 <button
                                   type="button"
@@ -800,7 +773,7 @@ export function ChatView({
                                   </span>
                                 </span>
                               </button>
-                              {i === chat.messages.length - 1 && building && (
+                              {i === chat.messages.length - 1 && restricted && (
                                 <button
                                   className="ib"
                                   title="Try again"
@@ -821,40 +794,39 @@ export function ChatView({
                 {alerts}
                 {composer}
                 <p className="fine">
-                  {building
-                    ? "Review tools before you run them."
-                    : "Browser can use local CLI tools without asking."}
+                  {restricted
+                    ? "Review apps before you run them."
+                    : "The agent can run local commands without asking."}
                 </p>
               </div>
             </>
           ) : (
             <div className="empty">
               <h1 className="greet">
-                <span>
-                  {building
-                    ? tool
-                      ? "Edit " + tool.name
-                      : "What should we build?"
-                    : app
-                      ? "Change " + app.name
-                      : hello()}
-                </span>
+                <span>{app ? "Edit " + app.name : hello()}</span>
               </h1>
               {alerts}
               {composer}
               <p className="hint">
-                {building
-                  ? "Create a tool for a page, the side panel or the background. Preview it before running."
-                  : app
+                {restricted
+                  ? "Preview apps for a website, the side panel or the background before running them."
+                  : app?.kind === "site"
                     ? "The agent updates this app, reloads the page and checks the result."
-                    : "Website customizations save automatically. Ask for a preview to try one temporarily."}
+                    : app
+                      ? "Describe your changes. Review the updated app here."
+                      : "Site changes save automatically. Ask for a preview to try one temporarily."}
               </p>
-              {building && !tool && (
-                <button type="button" className="link" onClick={options.tools}>
-                  Browse templates
+              {!restricted && (
+                <p className="fine">
+                  The agent can run local commands without asking.
+                </p>
+              )}
+              {!app && !draft && (
+                <button type="button" className="link" onClick={openApps}>
+                  Browse apps and templates
                 </button>
               )}
-              {!building && !app && page && !draft && (
+              {!restricted && !app && page && !draft && (
                 <button
                   type="button"
                   className="link suggestion"
@@ -887,7 +859,7 @@ export function ChatView({
               disabled={!scripts}
               onClick={() => {
                 close("more");
-                if (building) options.setAttachment(true);
+                if (restricted) options.setAttachment(true);
                 void togglePick();
               }}
             >
@@ -898,13 +870,34 @@ export function ChatView({
             </button>
           </li>
         </ul>
-        {building && provider === "claude" && !state.api && showConnectors && (
-          <Connectors
-            account={state.account ?? "claude"}
-            enabled={options.connectors}
-            change={options.setConnectors}
-          />
+        {!state.api && !filled && !app && (
+          <ul>
+            <li>
+              <label>
+                Limit access to shared context
+                <input
+                  type="checkbox"
+                  checked={restricted}
+                  onChange={(e) => {
+                    options.restrict(e.target.checked);
+                    options.setConnectors([]);
+                    options.setAttachment(true);
+                  }}
+                />
+              </label>
+            </li>
+          </ul>
         )}
+        {restricted &&
+          provider === "claude" &&
+          !state.api &&
+          showConnectors && (
+            <Connectors
+              account={state.account ?? "claude"}
+              enabled={options.connectors}
+              change={options.setConnectors}
+            />
+          )}
       </div>
       <ModelMenu
         settings={options.settings}
@@ -946,19 +939,18 @@ export function ScriptsBanner() {
 
 export function HistoryView({
   chats,
-  apps,
   back,
   open,
   remove,
   clear,
 }: {
   chats: Chat[];
-  apps: App[];
   back: () => void;
   open: (id: string) => void;
   remove: (id: string) => void;
   clear: () => void;
 }) {
+  const { apps } = useLibrary();
   const [confirming, confirmClear] = useState(false);
   return (
     <>
@@ -977,7 +969,7 @@ export function HistoryView({
                 <ChatRow
                   key={c.id}
                   chat={c}
-                  app={apps.find((a) => a.id === c.appId)}
+                  app={apps[c.appKeys[0] ?? ""]}
                   open={open}
                   remove={remove}
                 />
@@ -1015,7 +1007,7 @@ export function ChatRow({
   remove,
 }: {
   chat: Chat;
-  app?: App;
+  app?: Pick<CatalogApp, "name">;
   open: (id: string) => void;
   remove?: (id: string) => void;
 }) {
@@ -1025,7 +1017,6 @@ export function ChatRow({
       <small>
         {app ? app.name + " · " : ""}
         {label(chat)}
-        {chat.mode === "tool" ? " · Tool" : ""}
         {chat.updatedAt
           ? " · " + new Date(chat.updatedAt).toLocaleDateString()
           : ""}

@@ -14,7 +14,8 @@ import {
 import { claudeMark, gptMark, I } from "../../extension/kit.js";
 import { BackButton, Head, Icon, providerName } from "./Chat";
 import type { Selection } from "./state";
-import { command, useLibrary } from "./library";
+import { useLibrary } from "./library";
+import { command } from "./tool-store";
 import type { Provider } from "../../shared/protocol";
 
 export type Settings = {
@@ -179,7 +180,7 @@ export function ModelMenu({
       })}
       {(settings.apiKey || sources.builtin) && (
         <>
-          <h2>Tool builder</h2>
+          <h2>Other models</h2>
           <ul>
             {(["anthropic", "openai", "builtin"] as const)
               .filter((p) =>
@@ -450,7 +451,7 @@ export function SettingsView({
               Setup and permissions
             </button>
           </div>
-          <h2>Tool builder</h2>
+          <h2>Other models</h2>
           <div className="panel-card group">
             {(["anthropic", "openai", "builtin"] as const).map((p) => (
               <button

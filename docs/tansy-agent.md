@@ -1,6 +1,6 @@
 # Tansy browser agent
 
-Choose **Browser** in the [Tansy side panel](../README.md) to use the full local agent.
+Choose Claude Code or Codex in the [Tansy side panel](../README.md) to use the full local agent.
 
 Chat with Claude Code or Codex from Chrome's side panel to look at, understand and change any site. The agent sees the active tab, inspects and runs JavaScript in it, checks its work with screenshots and observed changes and saves site customizations automatically as an app that Chrome runs on every visit.
 
@@ -30,25 +30,31 @@ After code changes, run `pnpm run setup` again and reload Tansy on the extension
 - **Select.** Click **+** under the message box, then **Pick something on the page**, and point at something on the page. Hover shows the element, its size and how many similar elements exist; ↑ and ↓ pick the parent or child, Esc cancels, and the selecting click never reaches the page. Each selection becomes a chip. **+N** applies your message to every similar element, hovering a chip outlines the element again, and the agent receives the selectors with your message.
 - **Investigate a site.** Ask how something works or how to rebuild it. The agent clicks through it while recording exactly what changes, reports observed behavior, hypotheses and unknowns, and can check a rebuilt version against the original. See [Inspect and replicate a site's behavior](inspection.md).
 - **Undo an edit.** Use Undo in the app or its chat to restore the previous code and features without a model call. Redo swaps them back. Each edit replaces the previous backup. Pausing the app leaves both versions intact.
+- **Check a feature.** Open a matching page and choose Check now in the site app. Local checks also run on page loads and throttled DOM changes without contacting a model. A missing target is unverified. A missing view is outside the scope of the check. Existing apps can gain checks through a chat edit.
+- **Repair a site app.** After three consistent failures, Yes tries once, No dismisses that problem for this edit, and Always for this app remembers consent. Change AI repairs to Ask me or Manual only at any time. With the panel open on the matching tab and a connected, idle native agent, a repair shares the current app code, feature descriptions and check results with the selected model. It runs without connectors or command tools and reloads the tab. The previous version remains available through Undo. Automatic attempts are limited to one per hour per app. A failed attempt requires a manual retry.
 - **Remove a feature.** Open a matching page with the app enabled. Choose Remove with AI in Apps or describe the change in chat. The agent edits the current code, preserves the other features and supplies a check for the reloaded page. A failed check leaves both saved versions intact. Existing apps gain feature labels on their next code edit.
-- **Apps.** In the menu at the top left. Lists your apps with a switch to turn each one on or off. Styles change immediately in open tabs. Script changes apply when the page reloads.
-- **An app's chats.** Open an app to see the chats that built it, continue one, or start **New chat about this app** to change it. The agent reads the app's code and updates it in place. **Code** shows the saved CSS and JavaScript.
+- **Apps.** In the menu at the top left. Find saved apps and templates here. Use the switch for page and background apps or **Open** for panel apps. Styles change immediately in open tabs. Script changes apply when the page reloads.
+- **An app's chats.** Open an app to see the chats that built it, continue one, or start **New chat about this app** to change it. The agent reads the app's code and updates it in place. **Code** shows the saved CSS and JavaScript or the complete HTML file.
 - **Chat history**, in the same menu, reopens any chat with the CLI that created it. Switching CLIs starts a new chat.
 
 ## How it works
 
 - Setup installs a Node host in `~/Library/Application Support/Tansy` and registers it with Chrome through [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The host only accepts the Tansy extension origin.
-- For each Browser message the host starts the selected CLI without permission prompts: Claude Code with `--dangerously-skip-permissions`, Codex with `--dangerously-bypass-approvals-and-sandbox`. Both keep their normal tools, configuration and MCP servers, and also get the `tansy` MCP server.
+- For each full-access message the host starts the selected CLI without permission prompts: Claude Code with `--dangerously-skip-permissions`, Codex with `--dangerously-bypass-approvals-and-sandbox`. Both keep their normal tools, configuration and MCP servers, and also get the `tansy` MCP server.
 - The `tansy` MCP server relays tool calls through a private Unix socket to the host and over Native Messaging to the side panel, which runs them in the tab selected at send time.
+  - `tool_guide` returns the SDK guide and, when available, the current HTML for a specific app.
   - `screenshot` captures the target only while it is visible.
   - `list_controls` lists visible buttons, links, tabs, disclosures and inputs with their state and selectors.
   - `inspect` describes one element: selector, box, visibility, attributes, state, styles, text, similar elements and subtree.
   - `observe` clicks or runs JavaScript, waits for the page to settle and reports what changed: visibility, attributes, added and removed elements, text, request counts and URL. `compare_to` checks that another implementation changes the same things.
   - `run_js` runs JavaScript in the page with [`chrome.userScripts.execute`](https://developer.chrome.com/docs/extensions/reference/api/userScripts), either isolated from or alongside the page's own scripts.
   - `navigate` opens a URL, goes back or forward, or reloads.
-  - `list_apps`, `save_app` and `delete_app` manage apps.
+  - `list_apps` lists all three surfaces. Pass an exact app ID to read one current revision. `save_app` accepts a site change or a complete SDK document and checks the revision on edits. `delete_app` requires confirmation. Synced files are removed through their folder.
+  - `check_app` checks SDK syntax, permissions and runtime state without starting an app. For a site customization it returns independent feature check results on the target tab without a reload. A persistent check uses a CSS target selector, an optional view selector (`scope`) and an expectation (`hidden`, `visible` or `matches` with a second CSS selector). For example, a shelf hidden by its container class can be checked with `{"selector":"a[href^='/shorts/']","expect":"hidden","scope":"main"}`. Check results also appear in the chat activity for an edit. For behavior that requires an interaction, supply a one-time `verify` script and test the interaction with `observe`.
 - The inspection tools and the picker live in `inspector.js`, which the side panel injects into the same user script world as `run_js`. The picker's overlay sits in a closed shadow root so page styles cannot reach it.
-- An app is CSS, injected at `document_start`, plus optional JavaScript that runs at the chosen time. Chrome registers both as user scripts for the app's match patterns, so apps run on future visits without the bridge or a model call.
+- The [app catalog](../shared/catalog.ts) owns identity, migration and one-step revision history. A chat references saved apps by catalog key, most recently edited first. The access level belongs to the chat. The execution surface belongs to the app.
+- A direct site change uses registered CSS and JavaScript. A page app using the SDK runs in a separate user script world. Panel and background apps use sandboxed frames hosted by the side panel and the offscreen document respectively. These execution adapters preserve the existing Chrome registration and storage namespaces.
+- A revision contains code and declared requirements. Runtime tokens, approvals, installation state and private data stay outside the undo slot. The worker checks access again on restore.
 - Chrome local storage keeps apps and chats with their CLI session IDs. Each CLI keeps its own session files.
 
 ## Development

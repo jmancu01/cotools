@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { registerToolRuntime } from "../extension/background.js";
 import { parseTool } from "../extension/parse.js";
 import { hostName } from "../shared/protocol";
+import { catalogKey, readCatalog, readHtmlApps } from "../shared/catalog";
 import {
   deleteApp,
   listApps,
@@ -119,13 +120,16 @@ function setup() {
     notifications: { onClicked: event() },
     tabs: { query: async () => [] },
   };
-  let lock = Promise.resolve<unknown>(undefined);
+  const locks = new Map<string, Promise<unknown>>();
   Object.defineProperty(navigator, "locks", {
     configurable: true,
     value: {
-      request: (_: string, work: () => unknown) => {
-        const result = lock.then(work);
-        lock = result.catch(() => {});
+      request: (name: string, work: () => unknown) => {
+        const result = (locks.get(name) ?? Promise.resolve()).then(work);
+        locks.set(
+          name,
+          result.catch(() => {}),
+        );
         return result;
       },
     },
@@ -283,7 +287,7 @@ test("Invalid live edits preserve the running version. Expanded scope waits for 
     send("save", { id, html: html(meta, "'reject-me'") }),
     /Script rejected/,
   );
-  assert.equal(local.data.tools[id].html, original);
+  assert.equal((await readHtmlApps())[id]!.html, original);
   assert.equal(local.data.tokens[id], token);
   assert(scripts.has("tool:" + id));
   await send("save", { id, html: html() });
@@ -423,7 +427,7 @@ test("A sandbox startup failure restores the previous background definition", as
     send("save", { id, html: html(meta, "'fail-open'") }),
     /Sandbox unavailable/,
   );
-  assert.equal(local.data.tools[id].html, working);
+  assert.equal((await readHtmlApps())[id]!.html, working);
   assert(local.data.running[id]);
 });
 
@@ -493,6 +497,7 @@ test("Legacy app definitions remain recoverable after the first edit", async () 
     name: "Original",
     js: "example()",
   });
+  delete local.data[catalogKey];
   local.data.apps = [legacy];
   const migrated = await saveApp({ id: legacy.id, js: "updated()" });
   assert.equal(migrated.previous?.version, 1);
@@ -500,4 +505,227 @@ test("Legacy app definitions remain recoverable after the first edit", async () 
   assert.equal(restored.js, legacy.js);
   assert.deepEqual(restored.features, []);
   assert.equal(restored.createdAt, legacy.createdAt);
+});
+
+test("HTML revisions undo and redo in the same catalog as site edits", async () => {
+  const { send, local, scripts } = setup();
+  const [site, first] = await Promise.all([
+    saveApp({ matches: ["https://example.org/*"], css: "body {color:navy}" }),
+    send("save", { html: html({ name: "First" }) }),
+  ]);
+  const { id } = first;
+  assert.equal((await readCatalog()).length, 2);
+  assert(!("tools" in local.data));
+  assert(!("apps" in local.data));
+  await assert.rejects(send("restoreApp", first), /No previous/);
+  await assert.rejects(
+    send("save", { ...first, html: html({}, "const = 3") }),
+    /Syntax error/,
+  );
+  assert.equal((await readHtmlApps())[id]!.updatedAt, first.updatedAt);
+  const second = await send("save", {
+    ...first,
+    html: html({ name: "Second" }),
+  });
+  await send("run", second);
+  const current = async () => (await readHtmlApps())[id]!;
+  const after = await current();
+  assert.equal(after.version, 2);
+  assert.equal(after.previous?.name, "First");
+  await assert.rejects(send("restoreApp", { id }), /revision is required/);
+  await assert.rejects(send("restoreApp", first), /changed or was removed/);
+  await assert.rejects(send("remove", first), /changed or was removed/);
+  const back = await send("restoreApp", second);
+  const restored = await current();
+  assert.equal(restored.version, 1);
+  assert.equal(restored.previous?.version, 2);
+  assert.equal(restored.name, "First");
+  assert.equal(restored.createdAt, after.createdAt);
+  assert(!Object.hasOwn(restored.previous!, "previous"));
+  assert(local.data.running[id]);
+  assert.match(scripts.get("tool:" + id)?.js[0].code, /"name":"First"/);
+  const forward = await send("restoreApp", back);
+  assert.equal((await current()).version, 2);
+  assert((await current()).updatedAt > back.updatedAt);
+  await send("stop", { id });
+  const paused = await send("restoreApp", forward);
+  assert(!local.data.running[id]);
+  await send("save", { ...paused, html: html({ name: "Third" }) });
+  assert.equal((await current()).version, 3);
+  assert.equal((await current()).previous?.name, "First");
+  await send("remove", { id });
+  assert.deepEqual(await listApps(), [site]);
+});
+
+test("Undo of an HTML revision never resurrects grants or expands scope silently", async () => {
+  const { send, local, scripts } = setup();
+  const id = "permissions";
+  const wide = html({ capabilities: ["tabs"] });
+  const narrow = html({ matches: ["https://example.com/*"] });
+  const first = await send("save", { id, html: wide });
+  await send("approve", { ...first, capabilities: ["tabs"] });
+  const { token } = await send("run", first);
+  const second = await send("save", { ...first, html: narrow });
+  await send("run", second);
+  const back = await send("restoreApp", second);
+  assert(!local.data.running[id]);
+  assert(!scripts.has("tool:" + id));
+  assert.deepEqual(local.data.approved[id], []);
+  assert.deepEqual((await send("run", back)).needsApproval, ["tabs"]);
+  await assert.rejects(
+    send("rpc", { token, method: "store.get" }),
+    /not running/,
+  );
+  await send("restoreApp", back);
+  assert(!local.data.running[id]);
+});
+
+test("Failed writes leave the prior registration, token, undo slot and grants intact", async () => {
+  const { send, local, scripts } = setup();
+  const first = await send("save", { html: html({ capabilities: ["tabs"] }) });
+  const { id } = first;
+  await send("approve", { ...first, capabilities: ["tabs"] });
+  await send("run", first);
+  const before = structuredClone(local.data);
+  const registrations = structuredClone([...scripts.values()]);
+  const write = local.set;
+  local.set = async (change) => {
+    if (catalogKey in change) throw new Error("Catalog write failed");
+    await write(change);
+  };
+  for (const edit of [html({ name: "New" }), html({ surface: "background" })]) {
+    await assert.rejects(
+      send("save", { ...first, html: edit }),
+      /Catalog write failed/,
+    );
+  }
+  await assert.rejects(send("remove", first), /Catalog write failed/);
+  assert.deepEqual(local.data, before);
+  assert.deepEqual([...scripts.values()], registrations);
+  assert((await send("status")).running[id]);
+});
+
+test("A failed background undo restores both revisions and restarts the current app", async () => {
+  const { send } = setup();
+  const meta = { surface: "background" };
+  const first = await send("save", { html: html(meta, "'fail-open'") });
+  const second = await send("save", {
+    ...first,
+    html: html(meta, "'working'"),
+  });
+  await send("run", second);
+  const before = (await readHtmlApps())[first.id];
+  await assert.rejects(send("restoreApp", second), /Sandbox unavailable/);
+  assert.deepEqual((await readHtmlApps())[first.id], before);
+  assert((await send("status")).running[first.id]);
+});
+
+test("Folder updates own synced revisions, removals and restores", async () => {
+  const { send, local } = setup();
+  const file = "one.html";
+  const id = "cli:" + file;
+  const sync = async (contents?: string) => {
+    globalThis.fetch = async () =>
+      Response.json({ tools: contents ? [{ file, html: contents }] : [] });
+    await send("bridge-tick");
+  };
+  await local.set({ settings: { bridgeToken: "test" } });
+  await sync(html());
+  await sync(html({ name: "Updated" }));
+  const saved = (await readHtmlApps())[id]!;
+  assert.equal(saved.source, "cli");
+  assert.equal(saved.version, 2);
+  const ref = { id, updatedAt: saved.updatedAt };
+  await assert.rejects(send("save", { ...ref, html: html() }), /synced/);
+  await assert.rejects(
+    send("save", { ...ref, html: html(), source: "cli" }),
+    /synced/,
+  );
+  await assert.rejects(send("restoreApp", ref), /synced/);
+  await assert.rejects(send("remove", ref), /synced/);
+  assert.deepEqual((await readHtmlApps())[id], saved);
+  await sync();
+  assert.deepEqual(await readHtmlApps(), {});
+});
+
+test("Panel owners without a live app or visible document cannot leave stale runtime state", async () => {
+  const { send, chrome, local } = setup();
+  const first = await send("save", { html: html({ surface: "panel" }) });
+  await send("run", first);
+  await chrome.storage.session.set({ panelOwners: { stale: "panel" } });
+  assert.deepEqual((await send("status")).running, {});
+  assert.deepEqual(local.data.tokens, {});
+  assert.deepEqual(chrome.storage.session.data.panelOwners, {});
+});
+
+test("After worker restart, RPC caches only app metadata and checks grants on every call", async () => {
+  const { send, local } = setup();
+  const id = "cold";
+  const token = "existing-run";
+  await local.set({
+    tools: {
+      [id]: {
+        id,
+        name: "Example",
+        surface: "page",
+        capabilities: ["tabs"],
+        html: html({ capabilities: ["tabs"] }),
+        updatedAt: 1,
+      },
+    },
+    running: { [id]: true },
+    tokens: { [id]: token },
+    approved: { [id]: ["tabs"] },
+  });
+  const get = local.get;
+  let reads = 0;
+  local.get = async (keys) => {
+    if (!keys || [keys].flat().includes(catalogKey)) reads++;
+    return get(keys);
+  };
+  const tabs = () =>
+    send("rpc", {
+      token,
+      method: "chrome",
+      params: { path: "tabs.query", args: [{}] },
+    });
+  assert.deepEqual(await tabs(), []);
+  assert.equal(reads, 1);
+  assert.deepEqual(await tabs(), []);
+  await local.set({ approved: {} });
+  await assert.rejects(tabs(), /capabilities/);
+  assert.equal(reads, 1);
+});
+
+test("Checking an SDK app inspects syntax, permissions and runtime without launching it", async () => {
+  const { send, scripts } = setup();
+  for (const surface of ["page", "panel", "background"]) {
+    const saved = await send("save", { html: html({ surface }) });
+    assert.deepEqual(await send("checkApp", saved), {
+      state: "stopped",
+      missing: [],
+    });
+    assert.deepEqual((await send("status", { summary: true })).running, {});
+    await send("run", saved);
+    assert.equal(
+      (await send("checkApp", saved)).state,
+      surface === "page" ? "registered" : surface,
+    );
+    if (surface === "page") {
+      scripts.clear();
+      await assert.rejects(send("checkApp", saved), /not registered/);
+    }
+    await send("stop", saved);
+    await assert.rejects(
+      send("checkApp", { ...saved, updatedAt: 0 }),
+      /changed/,
+    );
+  }
+  const gated = await send("save", {
+    html: html({ capabilities: ["history"] }),
+  });
+  assert.deepEqual(await send("checkApp", gated), {
+    state: "stopped",
+    missing: ["history"],
+  });
 });

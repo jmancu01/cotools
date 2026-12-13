@@ -1,3 +1,10 @@
+import {
+  checkFeatures,
+  parseCheck,
+  describeEvidence,
+  type Evidence,
+} from "../../shared/feature-checks";
+import { scriptStatus } from "../../shared/app-monitor";
 import type { Browser } from "wxt/browser";
 import type { ToolContent, ToolReply } from "../../shared/protocol";
 import {
@@ -12,7 +19,6 @@ import {
 import {
   configureWorlds,
   deleteApp,
-  listApps,
   matchesUrl,
   runWorld,
   saveApp,
@@ -22,11 +28,33 @@ import {
   type AppChange,
 } from "../../shared/apps";
 
+import {
+  appKey,
+  readCatalog,
+  siteKey,
+  type CatalogApp,
+} from "../../shared/catalog";
+import { toolGuide } from "../../extension/prompt.js";
+import { loadToolUI } from "./tool-ui";
+import {
+  command,
+  readTool,
+  saveTool,
+  checkSdkApp,
+  type Tool,
+} from "./tool-store";
+
 type Tab = Browser.tabs.Tab;
 export type ToolContext = {
   tabId: number | undefined;
   onSaved: (app: App) => void;
+  onDeleted?: (kind: CatalogApp["kind"], id: string) => void;
+  confirmScope?: (sites: string[], main: boolean) => Promise<boolean>;
+  confirmDelete?: (name: string) => Promise<boolean>;
+  onEvidence?: (detail: string) => void;
+  draft?: { id?: string; original?: Tool; saved: (id: string) => void };
   readVersions?: Map<string, number>;
+  repair?: { url: string; signal: AbortSignal; required: string[] };
   removal?: { appId: string; featureId: string; updatedAt: number };
 };
 
@@ -445,7 +473,13 @@ function appChange(input: Record<string, unknown>): AppChange {
           "Each feature needs a unique short ID and a descriptive name.",
         );
       ids.add(id);
-      return { id, name: name.trim() };
+      return {
+        id,
+        name: name.trim(),
+        ...(feature.check !== undefined && {
+          check: parseCheck(feature.check),
+        }),
+      };
     });
   }
   if (input.matches !== undefined) {
@@ -496,6 +530,38 @@ async function verifyBehavior(tab: Tab, check: string) {
   }
 }
 
+function reportEvidence(context: ToolContext, results: Evidence[]) {
+  const lines = results.map(
+    (result) => result.id + ": " + describeEvidence(result),
+  );
+  if (lines.length) context.onEvidence?.(lines.join(" · "));
+  return lines;
+}
+
+// A direct site edit may target only the page's host without prompting.
+// Chrome patterns without a port cover every port on that host.
+function localPattern(pattern: string, url: string | undefined) {
+  if (!url || !URL.canParse(url)) return false;
+  const target = new URL(url);
+  const match = /^(https?|\*):\/\/([^/]+)\//i.exec(pattern);
+  if (!match || !["https:", "http:"].includes(target.protocol)) return false;
+  const [, scheme = "", host = ""] = match;
+  return (
+    (scheme === "*" || scheme.toLowerCase() + ":" === target.protocol) &&
+    [target.host, target.hostname].includes(host.toLowerCase())
+  );
+}
+
+// Legacy site clients passed raw UUIDs. Prefer exact catalog keys so an HTML
+// app with the same raw ID can never be mistaken for a site customization.
+function selectApp(apps: CatalogApp[], id: string) {
+  const app =
+    apps.find((a) => appKey(a) === id) ??
+    apps.find((a) => a.kind === "site" && a.id === id);
+  if (!app) throw new Error("No app has id " + id);
+  return app;
+}
+
 async function save(
   tab: Tab,
   context: ToolContext,
@@ -514,9 +580,22 @@ async function save(
     if (problem)
       throw new Error("The app's JavaScript does not parse: " + problem);
   }
+  // The internal repair service uses original registration IDs.
   const current = change.id
-    ? (await listApps()).find((a) => a.id === change.id)
+    ? selectApp(
+        await readCatalog(),
+        context.repair ? siteKey(change.id) : change.id,
+      )
     : undefined;
+  if (current?.kind === "html")
+    throw new Error(
+      "Read this SDK app with tool_guide and pass its complete html.",
+    );
+  if (current) change.id = current.id;
+  for (const feature of change.features ?? []) {
+    const existing = current?.features.find((f) => f.id === feature.id);
+    if (!feature.check && existing?.check) feature.check = existing.check;
+  }
   const removal = context.removal;
   if (removal) {
     if (
@@ -528,7 +607,19 @@ async function save(
     const keep = current.features.filter((f) => f.id !== removal.featureId);
     if (
       keep.length === current.features.length ||
-      JSON.stringify(keep) !== JSON.stringify(change.features)
+      change.features?.length !== keep.length ||
+      // Chrome storage can reorder object keys. Compare the ordered features by value.
+      keep.some((feature, index) => {
+        const next = change.features?.[index];
+        return (
+          next?.id !== feature.id ||
+          next.name !== feature.name ||
+          next.check?.selector !== feature.check?.selector ||
+          next.check?.scope !== feature.check?.scope ||
+          next.check?.expect !== feature.check?.expect ||
+          next.check?.matches !== feature.check?.matches
+        );
+      })
     )
       throw new Error(
         "Remove only the requested feature. Keep all other IDs, names and order.",
@@ -566,7 +657,35 @@ async function save(
     throw new Error("Pass features with the complete list of active features.");
   if (check && !canTest)
     throw new Error("Cannot verify this app on the target tab.");
-  const reload = canTest && (codeChanged || !!check || input.reload !== false);
+  if (
+    context.repair &&
+    (!codeChanged || !canTest || context.repair.url !== tab.url || !tab.active)
+  )
+    throw new Error("The page changed or there was no repair to apply.");
+  if (
+    codeChanged &&
+    !check &&
+    !context.repair &&
+    (!change.features?.length || change.features.some((f) => !f.check))
+  )
+    throw new Error(
+      "Supply a local check per feature or a verify script for behavior that cannot be checked locally.",
+    );
+  const enable = current?.enabled === false && enabled;
+  const wider = matches.some(
+    (pattern) =>
+      (enable || !current?.matches.includes(pattern)) &&
+      !localPattern(pattern, tab.url),
+  );
+  const main = (change.world ?? current?.world) === "MAIN";
+  if (wider || (main && (enable || current?.world !== "MAIN"))) {
+    if (context.repair || !(await context.confirmScope?.(matches, main)))
+      throw new Error("Access was not approved. No changes were saved.");
+  }
+  const reload =
+    canTest &&
+    (codeChanged || !!check || !!change.features || input.reload !== false);
+  let evidence: Evidence[] = [];
   let reloaded = false;
   const app = await saveApp(change, {
     expectedUpdatedAt:
@@ -574,8 +693,13 @@ async function save(
     verify: async (candidate) => {
       if (!reload) return;
       const target = await targetTab(tab.id);
-      if (!matchesUrl(candidate.matches, target.url))
+      if (
+        !matchesUrl(candidate.matches, target.url) ||
+        (context.repair &&
+          (!target.active || target.url !== context.repair.url))
+      )
         throw new Error("The target page changed.");
+      context.repair?.signal.throwIfAborted();
       reloaded = true;
       await waitForLoad(tab.id!, () => browser.tabs.reload(tab.id!));
       // document_idle may run shortly after the load event.
@@ -599,7 +723,29 @@ async function save(
         if (status.error != null)
           throw new Error("The app's JavaScript threw: " + status.error);
       }
+      if (
+        context.repair &&
+        (loaded.url !== context.repair.url || !loaded.active)
+      )
+        throw new Error("The page changed during repair.");
       if (check) await verifyBehavior(loaded, check);
+      if (candidate.features.length) {
+        evidence = await checkFeatures(tab.id!, candidate.features);
+        const rejected = evidence.filter(
+          (result) =>
+            result.status === "failed" ||
+            result.status === "invalid" ||
+            (context.repair?.required.includes(result.id) &&
+              result.status !== "passed"),
+        );
+        if (rejected.length) reportEvidence(context, evidence);
+        if (rejected.length)
+          throw new Error(
+            "Feature verification failed. " +
+              rejected.map((r) => r.id + ": " + describeEvidence(r)).join(", "),
+          );
+      }
+      context.repair?.signal.throwIfAborted();
     },
   }).catch(async (error) => {
     // Registrations have been restored by commitApps. Discard DOM changes too.
@@ -613,18 +759,91 @@ async function save(
   context.readVersions?.set(app.id, app.updatedAt);
   context.onSaved(app);
   const lines = [
-    `Saved app ${JSON.stringify(app.name)} (id ${app.id}, v${app.version}, ${app.enabled ? "enabled" : "disabled"}) for ${app.matches.join(", ")}.`,
+    `Saved app ${JSON.stringify(app.name)} (id ${siteKey(app.id)}, v${app.version}, ${app.enabled ? "enabled" : "disabled"}) for ${app.matches.join(", ")}.`,
   ];
   if (reloaded) {
     lines.push("Reloaded the target tab with the saved app.");
     if (app.js.trim())
       lines.push("No startup error was recorded for the app's JavaScript.");
     if (check) lines.push("Verification passed.");
+    lines.push(...reportEvidence(context, evidence));
     lines.push(
       "Verify the result with inspect or observe. A screenshot is optional for visual details.",
     );
   } else lines.push("The app was not tested on the target tab.");
   return [text(lines.join("\n"))];
+}
+
+// Keep listing useful even when a library has many large SDK apps. A scoped
+// read returns one complete revision and allows editing that revision only.
+async function inspectApps(id: string | undefined, context: ToolContext) {
+  const catalog = await readCatalog();
+  const selected = id ? [selectApp(catalog, id)] : catalog;
+  const entries = selected.map(({ previous, ...app }) => {
+    if (app.kind === "html" && !id) {
+      const { html, ...metadata } = app;
+      return metadata;
+    }
+    return { ...app, id: appKey(app) };
+  });
+  let json = JSON.stringify(entries);
+  const summary = json.length > maxText && !id;
+  if (summary)
+    json = JSON.stringify(
+      selected.map((app) => ({
+        id: appKey(app),
+        kind: app.kind,
+        surface: app.surface,
+        name: app.name,
+        version: app.version,
+      })),
+    );
+  if (json.length > maxText)
+    throw new Error(
+      id
+        ? "This app is too large to edit in chat."
+        : "Too many apps. Supply a specific app id.",
+    );
+  for (const app of selected) {
+    if (app.kind === "site" && !summary)
+      context.readVersions?.set(app.id, app.updatedAt);
+    if (app.kind === "html" && id && context.draft)
+      context.draft.original = app;
+  }
+  return [text(json)];
+}
+
+async function removeSaved(id: string, context: ToolContext) {
+  if (context.removal || context.repair)
+    throw new Error("Edit the selected app instead of deleting it.");
+  const app = selectApp(await readCatalog(), id);
+  if (app.kind === "html" && app.source === "cli")
+    throw new Error("Remove synced files from their folder.");
+  const original = context.draft?.original;
+  const revision =
+    app.kind === "site"
+      ? context.readVersions?.get(app.id)
+      : original?.id === id
+        ? original.updatedAt
+        : undefined;
+  if (revision === undefined || revision !== app.updatedAt)
+    throw new Error(
+      "Read the current app with list_apps and its id before deleting.",
+    );
+  if (!(await context.confirmDelete?.(app.name)))
+    throw new Error("Deletion was not approved.");
+  if (app.kind === "site") {
+    await deleteApp(app.id, revision);
+    context.readVersions?.delete(app.id);
+  } else {
+    await command("remove", { id: app.id, updatedAt: revision });
+    if (context.draft) {
+      context.draft.original = undefined;
+      if (context.draft.id === app.id) context.draft.id = undefined;
+    }
+  }
+  context.onDeleted?.(app.kind, app.id);
+  return [text("Deleted app " + JSON.stringify(app.name) + ".")];
 }
 
 export async function runTool(
@@ -633,28 +852,85 @@ export async function runTool(
   context: ToolContext,
 ): Promise<ToolReply> {
   try {
-    if (name === "list_apps") {
-      const apps = await listApps();
-      for (const app of apps) context.readVersions?.set(app.id, app.updatedAt);
-      return {
-        content: [
-          text(
-            JSON.stringify(
-              apps.map(({ previous, ...app }) => app),
-              null,
-              2,
-            ),
-          ),
-        ],
-      };
+    // Old hosts may still call save_tool. New hosts advertise just save_app.
+    if (
+      name === "tool_guide" ||
+      name === "save_tool" ||
+      (name === "save_app" && input.html !== undefined)
+    ) {
+      const { draft } = context;
+      if (context.removal || context.repair || !draft)
+        throw new Error("HTML editing is unavailable for this request.");
+      if (name === "tool_guide") {
+        const guide = toolGuide((await loadToolUI()).icons);
+        const id = optional(input, "id") ?? draft.id;
+        const original = id ? await readTool(id) : undefined;
+        const source = original
+          ? JSON.stringify({ id: original.id, html: original.html })
+          : "";
+        if (source.length > maxText)
+          throw new Error("This app is too large to edit in chat.");
+        draft.original = original;
+        return { content: [text(guide), ...(source ? [text(source)] : [])] };
+      }
+      if (
+        Object.keys(input).some((field) => field !== "id" && field !== "html")
+      )
+        throw new Error("Pass only html and an optional id for SDK apps.");
+      if (typeof input.html !== "string")
+        throw new Error("Pass the full HTML app.");
+      if (
+        input.id !== undefined &&
+        (!draft.original || input.id !== draft.original.id)
+      )
+        throw new Error(
+          "Read the app with its id using list_apps or tool_guide before editing it.",
+        );
+      const saved = await saveTool(
+        input.html,
+        input.id === undefined ? undefined : draft.original,
+      );
+      draft.id = saved.id;
+      draft.original = undefined;
+      draft.saved(saved.id);
+      return { content: [text(JSON.stringify({ id: saved.id, saved: true }))] };
     }
+    if (name === "list_apps")
+      return { content: await inspectApps(optional(input, "id"), context) };
     if (name === "delete_app") {
-      if (context.removal)
-        throw new Error("Edit the selected app instead of deleting it.");
-      if (typeof input.id !== "string") throw new Error("Pass id.");
-      const app = await deleteApp(input.id);
+      const id = optional(input, "id");
+      if (!id) throw new Error("Pass id.");
+      return { content: await removeSaved(id, context) };
+    }
+
+    if (name === "check_app") {
+      const id = optional(input, "id");
+      if (!id) throw new Error("Pass id.");
+      const app = selectApp(await readCatalog(), id);
+      if (app.kind === "html") {
+        const summary = await checkSdkApp(app);
+        context.onEvidence?.(summary);
+        return {
+          content: [text(summary + ". App behavior was not exercised.")],
+        };
+      }
+      const tab = await targetTab(context.tabId);
+      if (!app.enabled || !matchesUrl(app.matches, tab.url))
+        throw new Error("Open a matching page with the app enabled.");
+      await requireUserScripts();
+      const status = await scriptStatus(tab.id!, app);
+      if (!status.started)
+        throw new Error("Reload to test the current script.");
+      const evidence = await checkFeatures(tab.id!, app.features);
+      const lines = reportEvidence(context, evidence);
+      if (!lines.length)
+        lines.push("No local feature checks. Behavior is unverified.");
+      if (status.error) lines.push("The app's JavaScript threw an error.");
       return {
-        content: [text("Deleted app " + JSON.stringify(app.name) + ".")],
+        content: [text(lines.join("\n"))],
+        isError:
+          status.error ||
+          evidence.some((r) => r.status === "failed" || r.status === "invalid"),
       };
     }
 

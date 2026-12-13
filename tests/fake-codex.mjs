@@ -28,6 +28,30 @@ else if (args[0] === "login") {
   assert.deepEqual(args, ["login", "status"]);
   console.error("Private account details");
   process.exitCode = process.env.TANSY_SIGNED_OUT ? 1 : 0;
+} else if (args.includes("--ephemeral")) {
+  assert(args.includes("read-only") && args.includes("--ignore-user-config"));
+  assert(!args.includes("--dangerously-bypass-approvals-and-sandbox"));
+  const input = await text(process.stdin);
+  const app = JSON.parse(input.split("\n\n---\n\n").at(-1));
+  assert.equal(app.results.find((r) => r.id === "shorts").failed, 2);
+  assert.deepEqual(Object.keys(app).sort(), [
+    "css",
+    "features",
+    "js",
+    "results",
+    "runtimeError",
+  ]);
+  write({
+    type: "item.completed",
+    item: {
+      type: "agent_message",
+      text: JSON.stringify({
+        css: "[data-short]{display:none!important}",
+        js: app.js,
+      }),
+    },
+  });
+  write({ type: "turn.completed" });
 } else {
   assert.equal(args[0], "exec");
   assert.equal(args.at(-1), "-");

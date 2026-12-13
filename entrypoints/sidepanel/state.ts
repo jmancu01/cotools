@@ -1,7 +1,9 @@
 import type { Event, Provider } from "../../shared/protocol";
 import type { Picked } from "../../shared/inspection";
+import { siteKey, isSiteKey } from "../../shared/catalog";
 
-export type Mode = "agent" | "tool";
+// Access belongs to the conversation. The app's surface never selects a model or grants access.
+export type Access = "full" | "restricted";
 export type Selection = {
   provider: Provider;
   account?: string;
@@ -17,23 +19,22 @@ export type Message =
       role: "assistant";
       parts: Part[];
       failed?: string;
-      toolId?: string;
+      previewId?: string;
       stopped?: boolean;
       fix?: string;
     };
 export type Chat = Selection & {
-  mode?: Mode;
-  toolId?: string;
+  access: Access;
+  // Most recently edited app first. A conversation can create more than one.
+  appKeys: string[];
   id: string;
-  appId?: string;
   sessionId?: string;
   title: string;
   updatedAt: number;
   messages: Message[];
 };
 export type State = Selection & {
-  mode: Mode;
-  draftTool?: string;
+  access: Access;
   chats: Chat[];
   // The chat on screen, or undefined for a new chat scoped to draftApp.
   active?: string;
@@ -45,7 +46,7 @@ export type State = Selection & {
   error?: string;
 };
 export const initial: State = {
-  mode: "agent",
+  access: "full",
   provider: "claude",
   chats: [],
   status: "connecting",
@@ -56,18 +57,17 @@ export type Action =
   | {
       type: "open";
       id?: string;
-      appId?: string;
-      toolId?: string;
-      mode?: Mode;
+      key?: string;
+      access?: Access;
       native?: Selection;
     }
-  | { type: "built"; id: string; toolId?: string; text: string }
+  | { type: "reply"; id: string; text: string }
   | { type: "toolError"; id: string; text: string }
   | { type: "clear" }
   | ({ type: "provider" } & Selection)
   | { type: "remove"; id: string }
-  | { type: "link"; id: string; appId: string }
-  | { type: "unlinkApp"; appId: string }
+  | { type: "link"; id: string; key: string }
+  | { type: "unlink"; key: string }
   | {
       type: "start";
       id: string;
@@ -90,6 +90,7 @@ export function normalize(chats: unknown): Chat[] {
         parts?: Part[];
         picks?: unknown;
         toolId?: string;
+        previewId?: string;
         failed?: string;
         stopped?: boolean;
         fix?: string;
@@ -104,7 +105,7 @@ export function normalize(chats: unknown): Chat[] {
             }
           : {
               role: "assistant",
-              toolId: m.toolId,
+              previewId: m.previewId ?? m.toolId,
               failed: m.failed,
               stopped: m.stopped,
               fix: m.fix,
@@ -115,12 +116,26 @@ export function normalize(chats: unknown): Chat[] {
     return [
       {
         id: chat.id,
-        mode: chat.mode === "tool" || chat.toolId ? "tool" : "agent",
-        toolId: chat.toolId,
+        access:
+          chat.api ||
+          chat.access === "restricted" ||
+          chat.mode === "tool" ||
+          (!chat.access && !chat.mode && chat.toolId)
+            ? "restricted"
+            : "full",
+        appKeys: Array.isArray(chat.appKeys)
+          ? [
+              ...new Set<string>(
+                chat.appKeys.filter((key: unknown) => typeof key === "string"),
+              ),
+            ]
+          : [
+              ...(typeof chat.toolId === "string" ? [chat.toolId] : []),
+              ...(typeof chat.appId === "string" ? [siteKey(chat.appId)] : []),
+            ],
         account: chat.account,
         model: chat.model,
         api: chat.api,
-        appId: typeof chat.appId === "string" ? chat.appId : undefined,
         provider: chat.provider === "codex" ? "codex" : "claude",
         sessionId: chat.sessionId,
         title:
@@ -166,10 +181,6 @@ function fail(state: State, message: string) {
   });
 }
 
-function lastParts(chat: Chat) {
-  const m = chat.messages.at(-1);
-  return m?.role === "assistant" ? m.parts : [];
-}
 export function selection(s: Selection): Selection {
   return {
     provider: s.provider,
@@ -185,6 +196,10 @@ export function sameAccount(a: Selection, b: Selection) {
     a.api === b.api
   );
 }
+function focusApp(chat: Chat, key: string) {
+  return [key, ...chat.appKeys.filter((other) => other !== key)];
+}
+
 export function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "connecting":
@@ -212,20 +227,27 @@ export function reducer(state: State, action: Action): State {
     case "open": {
       if (state.running) return state;
       const chat = state.chats.find((c) => c.id === action.id);
-      const mode = chat?.mode ?? action.mode ?? "agent";
+      const access =
+        chat?.access ?? action.access ?? (state.api ? "restricted" : "full");
       const next: Selection =
         chat ??
-        (mode === "agent" && state.api
+        (access === "full" && state.api
           ? (action.native ?? { provider: state.provider })
           : state);
       const changed = !sameAccount(next, state);
+      const key = action.key;
+      // Opening a shared conversation from an app targets the selected app,
+      // even if a different one was edited more recently in that chat.
+      const focused =
+        chat && key && chat.appKeys[0] !== key && chat.appKeys.includes(key)
+          ? edit(state, chat.id, (c) => ({ ...c, appKeys: focusApp(c, key) }))
+          : state;
       return {
-        ...state,
+        ...focused,
         ...selection(next),
-        mode,
+        access,
         active: chat?.id,
-        draftApp: chat ? undefined : action.appId,
-        draftTool: chat ? undefined : action.toolId,
+        draftApp: chat ? undefined : action.key,
         status: next.api ? "ready" : changed ? "connecting" : state.status,
         error: changed ? undefined : state.error,
       };
@@ -234,37 +256,46 @@ export function reducer(state: State, action: Action): State {
       if (state.running) return state;
       const chat = state.chats.find((c) => c.id === state.active);
       const keep = sameAccount(state, action);
+      const key = keep ? state.draftApp : (chat?.appKeys[0] ?? state.draftApp);
       return {
         ...state,
         ...selection(action),
-        mode: action.api ? "tool" : state.mode,
+        access: action.api ? "restricted" : state.api ? "full" : state.access,
         active: keep ? state.active : undefined,
-        draftApp: action.api
-          ? undefined
-          : keep
-            ? state.draftApp
-            : (chat?.appId ?? state.draftApp),
-        draftTool: keep ? state.draftTool : (chat?.toolId ?? state.draftTool),
+        draftApp: action.api && key && isSiteKey(key) ? undefined : key,
         status: action.api ? "ready" : keep ? state.status : "connecting",
         error: keep ? state.error : undefined,
       };
     }
-    case "built":
-      return edit(state, action.id, (c) => ({
-        ...c,
-        toolId: action.toolId ?? c.toolId,
-        messages: [
-          ...c.messages.slice(0, -1),
-          {
-            role: "assistant",
-            toolId: action.toolId,
-            parts: [
-              ...lastParts(c).filter((p) => p.kind === "tool"),
-              { kind: "text", text: action.text },
-            ],
-          },
-        ],
-      }));
+    case "link":
+      return edit(state, action.id, (c) => {
+        const last = c.messages.at(-1);
+        return {
+          ...c,
+          appKeys: focusApp(c, action.key),
+          messages:
+            last?.role === "assistant" && !isSiteKey(action.key)
+              ? [...c.messages.slice(0, -1), { ...last, previewId: action.key }]
+              : c.messages,
+        };
+      });
+    case "unlink":
+      return {
+        ...state,
+        draftApp: state.draftApp === action.key ? undefined : state.draftApp,
+        chats: state.chats.map((c) =>
+          c.appKeys.includes(action.key)
+            ? { ...c, appKeys: c.appKeys.filter((key) => key !== action.key) }
+            : c,
+        ),
+      };
+    case "reply":
+      return edit(state, action.id, (c) =>
+        lastAssistant(c, (parts) => [
+          ...parts.filter((p) => p.kind === "tool"),
+          { kind: "text", text: action.text },
+        ]),
+      );
     case "toolError":
       return edit(state, action.id, (c) => ({
         ...c,
@@ -286,7 +317,6 @@ export function reducer(state: State, action: Action): State {
             chats: [],
             active: undefined,
             draftApp: undefined,
-            draftTool: undefined,
           };
     case "remove":
       return {
@@ -294,26 +324,13 @@ export function reducer(state: State, action: Action): State {
         chats: state.chats.filter((c) => c.id !== action.id),
         active: state.active === action.id ? undefined : state.active,
       };
-    case "link":
-      return edit(state, action.id, (c) =>
-        c.appId ? c : { ...c, appId: action.appId },
-      );
-    case "unlinkApp":
-      return {
-        ...state,
-        draftApp: state.draftApp === action.appId ? undefined : state.draftApp,
-        chats: state.chats.map((c) =>
-          c.appId === action.appId ? { ...c, appId: undefined } : c,
-        ),
-      };
     case "start": {
       const existing = state.chats.find((c) => c.id === action.id);
       const chat: Chat = existing ?? {
         id: action.id,
-        appId: state.draftApp,
+        appKeys: state.draftApp ? [state.draftApp] : [],
         ...selection(state),
-        mode: state.mode,
-        toolId: state.draftTool,
+        access: state.access,
         title: action.prompt.slice(0, 120),
         updatedAt: Date.now(),
         messages: [],
@@ -323,7 +340,7 @@ export function reducer(state: State, action: Action): State {
         ...selection(state),
         updatedAt: Date.now(),
         messages: [
-          ...(action.retry && chat.mode === "tool"
+          ...(action.retry && chat.access === "restricted"
             ? chat.messages.slice(0, -2)
             : chat.messages),
           {
@@ -338,7 +355,6 @@ export function reducer(state: State, action: Action): State {
         ...state,
         active: action.id,
         draftApp: undefined,
-        draftTool: undefined,
         running: action.id,
         error: undefined,
         chats: [next, ...state.chats.filter((c) => c.id !== action.id)],

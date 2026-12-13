@@ -1,11 +1,14 @@
 import { Redo2, Undo2 } from "lucide-react";
 import { useState } from "react";
-import { matchesUrl, restoreApp, type App } from "../../shared/apps";
+import { matchesUrl, restoreApp } from "../../shared/apps";
+import type { CatalogApp } from "../../shared/catalog";
+import { command } from "./tool-store";
 
-export function AppUndo({ app, busy }: { app: App; busy: boolean }) {
+export function AppUndo({ app, busy }: { app: CatalogApp; busy: boolean }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  if (!app.previous) return null;
+  if (!app.previous || (app.kind === "html" && app.source === "cli"))
+    return null;
   const redo = app.previous.version > app.version;
   const action = redo ? "Redo" : "Undo";
   const Arrow = redo ? Redo2 : Undo2;
@@ -14,6 +17,10 @@ export function AppUndo({ app, busy }: { app: App; busy: boolean }) {
     setPending(true);
     setError("");
     try {
+      if (app.kind === "html") {
+        await command("restoreApp", { id: app.id, updatedAt: app.updatedAt });
+        return;
+      }
       const [tab] = await browser.tabs.query({
         active: true,
         currentWindow: true,

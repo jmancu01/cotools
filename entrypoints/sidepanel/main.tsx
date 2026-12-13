@@ -1,12 +1,10 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { hostName, type Event, type Request } from "../../shared/protocol";
 import {
-  listApps,
   matchesUrl,
   syncScripts,
   userScriptsAvailable,
-  type App,
 } from "../../shared/apps";
 import type { Picked } from "../../shared/inspection";
 import {
@@ -15,7 +13,7 @@ import {
   reducer,
   type State,
   type Selection,
-  type Mode,
+  type Access,
   selection,
   sameAccount,
 } from "./state";
@@ -35,7 +33,18 @@ import {
   useAccounts,
   type Settings,
 } from "./settings";
-import { LibraryProvider, ToolsView, type Tool } from "./library";
+import { HealthProvider } from "./AppHealth";
+import { LibraryProvider } from "./library";
+import {
+  appKey,
+  catalogKey,
+  isSiteKey,
+  readCatalog,
+  siteKey,
+  type Catalog,
+  type CatalogApp,
+} from "../../shared/catalog";
+import { useAppConsent } from "./AppConsent";
 import "../../extension/ui/ui.css";
 import "../../extension/kit.css";
 import "./panel.css";
@@ -45,17 +54,17 @@ import "./style.css";
 
 type View =
   | { screen: "chat" }
-  | { screen: "history" | "tools" | "settings" }
+  | { screen: "history" | "settings" }
   | { screen: "apps" }
-  | { screen: "app"; id: string };
+  | { screen: "app"; key: string };
 
 function Root({
   saved,
   windowId,
   preferences,
-  initialTools,
+  initialApps,
 }: {
-  initialTools?: Record<string, Tool>;
+  initialApps: CatalogApp[];
   saved: State;
   windowId: number;
   preferences: Settings;
@@ -94,7 +103,16 @@ function Root({
   }, [windowId]);
   const [state, dispatch] = useReducer(reducer, saved);
   const [view, setView] = useState<View>({ screen: "chat" });
-  const [apps, setApps] = useState<App[]>([]);
+  const [records, setRecords] = useState(initialApps);
+  const apps = useMemo(
+    () => Object.fromEntries(records.map((app) => [appKey(app), app])),
+    [records],
+  );
+  const sites = useMemo(
+    () => records.filter((a) => a.kind === "site"),
+    [records],
+  );
+  const consent = useAppConsent();
   const [scripts, setScripts] = useState(userScriptsAvailable);
   const [storageError, setStorageError] = useState(false);
   const port = useRef<ReturnType<typeof browser.runtime.connectNative> | null>(
@@ -104,6 +122,7 @@ function Root({
   // The native port handles one request at a time, including resumed chats.
   const targetTabId = useRef<number | undefined>(undefined);
   const readVersions = useRef(new Map<string, number>());
+  const draft = useRef<ToolContext["draft"]>(undefined);
   const removal = useRef<ToolContext["removal"]>(undefined);
   current.current = state;
   const appsRef = useRef(apps);
@@ -126,19 +145,31 @@ function Root({
             event.type === "done" ||
             event.type === "cancelled" ||
             event.type === "error"
-          )
+          ) {
             targetTabId.current = undefined;
+            consent.cancel();
+          }
           return dispatch(event);
         }
         const reply = await runTool(event.name, event.input, {
           tabId: targetTabId.current,
           removal: removal.current,
+          draft: draft.current,
           readVersions: readVersions.current,
+          confirmScope: consent.confirmScope,
+          confirmDelete: consent.confirmDelete,
+          onDeleted: (kind, id) =>
+            dispatch({ type: "unlink", key: appKey({ kind, id }) }),
+          onEvidence: (detail) =>
+            dispatch({ type: "activity", name: "app_evidence", detail }),
           onSaved: (app) => {
             const running = current.current.running;
-            if (running) dispatch({ type: "link", id: running, appId: app.id });
+            if (running)
+              dispatch({ type: "link", id: running, key: siteKey(app.id) });
           },
         });
+        if (port.current === p && event.name === "save_app" && reply.isError)
+          dispatch({ type: "activity", name: "app_rejected" });
         if (port.current === p)
           p.postMessage({
             type: "toolResult",
@@ -150,6 +181,7 @@ function Root({
         void browser.runtime.lastError;
         if (port.current === p) {
           targetTabId.current = undefined;
+          consent.cancel();
           port.current = null;
           dispatch({ type: "offline" });
         }
@@ -170,6 +202,7 @@ function Root({
       port.current = null;
       old?.disconnect();
       builder.current?.abort();
+      consent.cancel();
     };
   }, [state.provider, state.account ?? state.provider, state.api]);
 
@@ -207,7 +240,11 @@ function Root({
         if (!live || current.current.running) return;
         if (prefs.provider)
           dispatch({ type: "provider", ...fromSettings(prefs) });
-        openChat(undefined, undefined, firstMode === "tool" ? "tool" : "agent");
+        openChat(
+          undefined,
+          undefined,
+          firstMode === "tool" ? "restricted" : "full",
+        );
         setPrefill(firstPrompt);
       } else return;
       await browser.storage.session.remove([
@@ -268,13 +305,36 @@ function Root({
   }, [state.chats, state.running, writeHistory]);
 
   useEffect(() => {
-    const load = () => void listApps().then(setApps);
-    load();
-    const changed = (changes: Record<string, unknown>, area: string) => {
-      if (area === "local" && "apps" in changes) load();
+    let live = true;
+    let changedDuringMount = false;
+    function update(next: CatalogApp[]) {
+      const keys = new Set(next.map(appKey));
+      for (const previous of Object.keys(appsRef.current)) {
+        if (!keys.has(previous)) dispatch({ type: "unlink", key: previous });
+      }
+      setRecords(next);
+    }
+    const changed = (
+      changes: Record<string, { newValue?: unknown }>,
+      area: string,
+    ) => {
+      if (area !== "local" || !(catalogKey in changes)) return;
+      changedDuringMount = true;
+      const catalog = changes[catalogKey]?.newValue as Catalog | undefined;
+      if (catalog && catalog.version !== 1) return setStorageError(true);
+      update(catalog?.apps ?? []);
     };
     browser.storage.onChanged.addListener(changed);
-    return () => browser.storage.onChanged.removeListener(changed);
+    // Cover changes between the initial load and subscribing.
+    void readCatalog()
+      .then((next) => {
+        if (live && !changedDuringMount) update(next);
+      })
+      .catch(() => setStorageError(true));
+    return () => {
+      live = false;
+      browser.storage.onChanged.removeListener(changed);
+    };
   }, []);
 
   // Chrome can leave the namespace present after a user revokes access.
@@ -310,6 +370,7 @@ function Root({
     );
   }
   function stop() {
+    consent.cancel();
     if (builder.current) builder.current.abort();
     else post({ type: "cancel" });
   }
@@ -347,7 +408,7 @@ function Root({
         chat,
         text,
         picks,
-        toolId: chat?.toolId ?? s.draftTool,
+        toolId: chat?.appKeys[0] ?? s.draftApp,
         settings: applied(settings, s),
         attachment: options,
         page: active,
@@ -372,7 +433,7 @@ function Root({
     const s = current.current;
     if (s.running || sending.current || s.status !== "ready") return false;
     setPrefill("");
-    if (s.mode === "tool") {
+    if (s.access === "restricted") {
       if (builder.current) return false;
       const share = attachment && !!page && scripts;
       void startBuilder(
@@ -399,20 +460,24 @@ function Root({
     selected?: ToolContext["removal"],
   ) {
     const chat = s.chats.find((c) => c.id === s.active);
-    const app = appsRef.current.find(
-      (a) => a.id === (chat?.appId ?? s.draftApp),
-    );
+    const scope = appsRef.current[chat?.appKeys[0] ?? s.draftApp ?? ""];
+    const app = scope?.kind === "site" ? scope : undefined;
     const [tab] = await browser.tabs
       .query({ active: true, windowId })
       .catch(() => []);
     if (
       !port.current ||
       (!selected && current.current.active !== s.active) ||
-      current.current.mode !== s.mode
+      current.current.access !== s.access
     )
       return false;
     if (selected && (!app || !matchesUrl(app.matches, tab?.url)))
       throw new Error("Open a matching page to test this change.");
+    const id = chat?.id ?? crypto.randomUUID();
+    draft.current = {
+      id: scope?.kind === "html" ? scope.id : undefined,
+      saved: (key) => dispatch({ type: "link", id, key }),
+    };
     removal.current = selected;
     readVersions.current = new Map(app ? [[app.id, app.updatedAt]] : []);
     targetTabId.current = tab?.id;
@@ -422,7 +487,7 @@ function Root({
         provider: s.provider,
         account: s.account,
         model: s.model,
-        prompt: contextBlock(tab, app, picks) + text,
+        prompt: contextBlock(tab, scope, picks) + text,
         system: systemPrompt,
         sessionId: chat?.sessionId,
       });
@@ -431,10 +496,10 @@ function Root({
       dispatch({ type: "offline" });
       return false;
     }
-    if (selected) openChat(undefined, selected.appId);
+    if (selected) openChat(undefined, siteKey(selected.appId));
     dispatch({
       type: "start",
-      id: chat?.id ?? crypto.randomUUID(),
+      id,
       prompt: text,
       picks,
     });
@@ -443,55 +508,50 @@ function Root({
 
   function openChat(
     id?: string,
-    appId?: string,
-    mode: Mode = "agent",
-    toolId?: string,
+    key?: string,
+    access: Access = current.current.api && !(key && isSiteKey(key))
+      ? "restricted"
+      : "full",
   ) {
     if (current.current.running) return;
     setPrefill("");
     setConnectors([]);
     setAttachment(true);
-    dispatch({
-      type: "open",
-      id,
-      appId,
-      mode,
-      toolId,
-      native: settings.lastNative,
-    });
+    dispatch({ type: "open", id, key, access, native: settings.lastNative });
     setView({ screen: "chat" });
   }
 
   const chat = state.chats.find((c) => c.id === state.active);
-  const scope = apps.find((a) => a.id === (chat?.appId ?? state.draftApp));
+  const scope = apps[chat?.appKeys[0] ?? state.draftApp ?? ""];
   const back = () => setView({ screen: "chat" });
-  function edit(id?: string) {
-    openChat(
-      id ? state.chats.find((c) => c.toolId === id)?.id : undefined,
-      undefined,
-      "tool",
-      id,
-    );
+  function edit(key: string) {
+    const existing = state.chats.find((c) => c.appKeys.includes(key));
+    // Keep folder imports isolated. Edits always create an independent local copy.
+    const app = apps[key];
+    const restricted = app?.kind === "html" && app.source === "cli";
+    openChat(existing?.id, key, restricted ? "restricted" : undefined);
   }
   function onFailure(id: string, text: string) {
-    if (!chat || chat.toolId !== id || state.running) return false;
+    if (!chat || chat.appKeys[0] !== id || state.running) return false;
     if (!chat.messages.some((m) => m.role === "assistant" && m.fix === text))
       dispatch({ type: "toolError", id: chat.id, text });
     return true;
   }
   return (
-    <LibraryProvider
-      initialTools={initialTools}
-      edit={edit}
-      onFailure={onFailure}
-    >
-      {screen()}
+    <LibraryProvider apps={apps} edit={edit} onFailure={onFailure}>
+      {consent.dialog}
+      <HealthProvider
+        apps={sites}
+        tabId={page?.tabId}
+        state={state}
+        scripts={scripts}
+      >
+        {screen()}
+      </HealthProvider>
     </LibraryProvider>
   );
   function screen() {
     switch (view.screen) {
-      case "tools":
-        return <ToolsView back={back} />;
       case "settings":
         return (
           <SettingsView
@@ -505,7 +565,6 @@ function Root({
         return (
           <HistoryView
             chats={state.chats}
-            apps={apps}
             back={() => setView({ screen: "chat" })}
             open={(id) => openChat(id)}
             remove={(id) => {
@@ -521,15 +580,15 @@ function Root({
       case "apps":
         return (
           <AppsView
-            apps={apps}
             chats={state.chats}
             scripts={scripts}
             back={() => setView({ screen: "chat" })}
-            open={(id) => setView({ screen: "app", id })}
+            open={(key) => setView({ screen: "app", key })}
+            newChat={() => openChat()}
           />
         );
       case "app": {
-        const app = apps.find((a) => a.id === view.id);
+        const app = apps[view.key];
         if (!app) {
           setView({ screen: "apps" });
           return null;
@@ -539,10 +598,11 @@ function Root({
             app={app}
             chats={state.chats}
             back={() => setView({ screen: "apps" })}
-            openChat={(id) => openChat(id)}
+            openChat={(id) => openChat(id, view.key)}
             busy={!!state.running}
             canEdit={!state.api && state.status === "ready"}
             removeFeature={async (featureId) => {
+              if (app.kind !== "site") return;
               const feature = app.features.find((f) => f.id === featureId);
               if (!feature || current.current.running || sending.current)
                 return;
@@ -550,7 +610,7 @@ function Root({
               try {
                 const text = `Remove the feature ${JSON.stringify(feature.name)} (id ${featureId}). Keep every other feature and verify the result.`;
                 const sent = await start(
-                  { ...state, active: undefined, draftApp: app.id },
+                  { ...state, active: undefined, draftApp: view.key },
                   text,
                   [],
                   { appId: app.id, featureId, updatedAt: app.updatedAt },
@@ -561,21 +621,15 @@ function Root({
                 sending.current = false;
               }
             }}
-            newChat={() => openChat(undefined, app.id)}
-            removed={() => {
-              dispatch({ type: "unlinkApp", appId: app.id });
-              setView({ screen: "apps" });
-            }}
+            newChat={() => openChat(undefined, view.key)}
+            removed={() => setView({ screen: "apps" })}
           />
         );
       }
       default:
         return (
           <ChatView
-            key={
-              state.active ??
-              [state.mode, state.draftApp, state.draftTool].join(":")
-            }
+            key={state.active ?? state.draftApp ?? "draft"}
             options={{
               settings,
               sources,
@@ -588,8 +642,11 @@ function Root({
               attachment,
               setAttachment,
               page,
-              mode: (mode) => openChat(undefined, undefined, mode),
-              tools: () => setView({ screen: "tools" }),
+              restrict: (limited) =>
+                dispatch({
+                  type: "open",
+                  access: limited ? "restricted" : "full",
+                }),
               settingsView: () => setView({ screen: "settings" }),
             }}
             windowId={windowId}
@@ -602,10 +659,10 @@ function Root({
             reconnect={connect}
             setProvider={choose}
             openApps={() => setView({ screen: "apps" })}
-            openApp={(id) => setView({ screen: "app", id })}
+            openApp={(key) => setView({ screen: "app", key })}
             openHistory={() => setView({ screen: "history" })}
             openChat={openChat}
-            newChat={() => openChat(undefined, undefined, state.mode)}
+            newChat={() => openChat()}
           />
         );
     }
@@ -613,9 +670,10 @@ function Root({
 }
 
 async function mount() {
-  const [{ chats, provider, settings, tools }, window] = await Promise.all([
-    browser.storage.local.get(["chats", "provider", "settings", "tools"]),
+  const [{ chats, provider, settings }, window, apps] = await Promise.all([
+    browser.storage.local.get(["chats", "provider", "settings"]),
     browser.windows.getCurrent(),
+    readCatalog(),
   ]);
   const saved = normalize(chats);
   const prefs = (settings ?? {}) as Settings;
@@ -628,7 +686,7 @@ async function mount() {
     );
   createRoot(document.getElementById("root")!).render(
     <Root
-      initialTools={tools as Record<string, Tool> | undefined}
+      initialApps={apps}
       preferences={prefs}
       windowId={window.id!}
       saved={{
@@ -638,11 +696,15 @@ async function mount() {
         model: chosen.model,
         api: chosen.api,
         status: chosen.api ? "ready" : "connecting",
-        mode: saved[0]?.mode ?? (chosen.api ? "tool" : "agent"),
+        access: saved[0]?.access ?? (chosen.api ? "restricted" : "full"),
         chats: saved,
         active: saved[0]?.id,
       }}
     />,
   );
 }
-void mount();
+void mount().catch((error) => {
+  const root = document.getElementById("root")!;
+  root.setAttribute("role", "alert");
+  root.textContent = "Could not open your app library. " + error.message;
+});

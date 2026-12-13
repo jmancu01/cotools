@@ -1,11 +1,11 @@
 # Tansy
 
-One Chrome extension for inspecting websites, saving changes and building browser tools. Open the side panel and choose a mode above the conversation.
+Use one chat to inspect a website, change it or build an app for the page, side panel or background. With Claude Code or Codex, you can do all three in the same conversation.
 
-- **Browser** uses Claude Code or Codex with the Tansy MCP server. Ask about the current page, select an element, or customize a site. Customizations save automatically. Open **Menu → Apps** to undo an edit or remove a feature with AI.
-- **Build tool** creates a single HTML tool for a website, the side panel or the background. Review its preview and code before pressing **Run**. Find saved tools and templates in **Menu → Tools**.
+Open **Menu → Apps** to find saved apps and templates. Select an app to see its code, version and chats. **Undo** and **Redo** swap the current and previous revision without a model call. Running state and permission grants stay separate from revision history.
 
-Both modes use the same history. Reopening a chat restores its mode and account. A browser chat can resume its CLI session. Builder prompts have a separate conversation and never reuse that session.
+- Site customizations save automatically for the current host. Tansy asks before expanding a change to other hosts or allowing access to the site’s own JavaScript. Ask for a temporary preview to try a change first. Use **Remove with AI** to remove one feature.
+- HTML apps have a preview and their own permissions. Review the code before choosing **Run** or **Open**. Synced files stay under folder control. Editing a synced app in chat creates a local copy with its own versions.
 
 ## Install or update on macOS
 
@@ -25,17 +25,23 @@ Run `pnpm run setup` again after updating, then reload Tansy in Chrome. The comm
 
 The new native host is `com.tansy.bridge` and the MCP server is `tansy`. If you use a Claude MCP allowlist, include `tansy`. The previous Cotools host can stay installed during the transition.
 
+**Storage upgrade.** On first use in the same Chrome profile, Tansy combines the old `apps` and `tools` collections into one versioned catalog. It preserves IDs, chat links, prior versions, approvals and app data. The old collections are removed after the new catalog is saved. Earlier builds cannot read this layout. Keep the existing extension installed when updating.
+
 The extension keeps the original browser agent's ID. An older unpacked extension loaded from `extension/` has separate Chrome storage. Save copies of any HTML you need from its Code view before removing it. Files in a synced folder can be paired again. The unified build does not import another extension's chats, keys or approvals.
 
-For just the builder, `pnpm build` works without installing the host. Configure an Anthropic or OpenAI-compatible API key, or select Chrome's built-in model when available. Keys are stored in the local Chrome profile. API calls may incur charges.
+For HTML apps only, `pnpm build` works without installing the host. Configure an Anthropic or OpenAI-compatible API key, or select Chrome's built-in model when available. Keys are stored in the local Chrome profile. API calls may incur charges.
 
 ## Access and execution
 
-**Browser has full local CLI access.** Its original automation flags bypass CLI permission prompts and allow local tools, files and configured MCP servers. Use it only on trusted tasks and pages. A turn targets the tab selected at send time. See [Browser agent](docs/tansy-agent.md) for details.
+**Claude Code and Codex have full local access by default.** Their automation flags bypass CLI permission prompts and allow local tools, files and configured MCP servers. Use it only on trusted tasks and pages. A turn targets the tab selected at send time. See [Browser agent](docs/tansy-agent.md) for details.
 
-Build tool uses restricted generation with Vercel AI SDK streaming. With page context enabled it can include the page's text, structure and selected elements. The outline excludes typed field values and URL query strings. Turn off the page chip to omit new page context. Claude connectors start off and require approval. Read-only calls may be allowed for the current chat.
+In a new chat, use **+ → Limit access to shared context** to generate HTML apps without giving the model local commands or direct browser control. API keys and Chrome's model always use restricted generation. Reopening a chat restores its account and access level. Restricted chats never reuse a full CLI session.
 
-A running page tool can read matching websites. Review its scope and code. Tansy checks declared capabilities per tool and requests optional Chrome permissions when necessary. Editing a running tool reloads it if its scope and permissions still fit. Broader access stops it for review. Saved apps and page tools can run without the local host.
+Restricted generation uses Vercel AI SDK streaming. With page context enabled it can include the page's text, structure and selected elements. The outline excludes typed field values and URL query strings. Turn off the page chip to omit new page context. Claude connectors start off and require approval. Read-only calls may be allowed for the current chat.
+
+Page apps can read matching websites. Review their scope and code. Tansy checks declared SDK capabilities per app and requests optional Chrome permissions when necessary. Editing a running SDK app reloads it if its scope and permissions still fit. Broader access stops it for review, including after undo or redo. Saved page apps can run without the local host.
+
+**Check now** runs site feature checks or checks an SDK app’s syntax, runtime state and permission requirements. It never starts a stopped app. Verify interactions separately.
 
 ## Optional HTML folder sync
 

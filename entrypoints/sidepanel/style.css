@@ -130,9 +130,6 @@
 }
 
 /* App screens */
-.apps-list [data-part="app"] {
-  text-align: start;
-}
 .revision {
   display: flex;
   align-items: center;
@@ -215,36 +212,6 @@ summary {
   margin-top: 12px;
 }
 
-.phead:has(.modes) {
-  position: relative;
-}
-.modes {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  border-radius: 12px;
-  padding: 3px;
-  background: var(--inset);
-  gap: 2px;
-}
-.modes button {
-  white-space: nowrap;
-  font: 500 12px/26px var(--sans);
-  color: var(--ink-2);
-  padding: 0 12px;
-  border-radius: 9px;
-}
-.modes button[aria-pressed="true"] {
-  color: var(--ink);
-  background: var(--surface);
-  box-shadow:
-    var(--ring),
-    0 1px 2px #0001;
-}
-.modes button:disabled {
-  cursor: default;
-}
 .empty {
   overflow-y: auto;
   justify-content: safe center;
@@ -300,6 +267,9 @@ summary {
 #api label input {
   flex: 0 1 65%;
 }
+#library .templates h2 {
+  margin: 20px 8px 6px;
+}
 #tools {
   min-height: 0;
 }
@@ -351,4 +321,16 @@ summary {
   align-self: flex-start;
   display: flex;
   align-items: center;
+}
+
+#app-consent {
+  overflow-wrap: anywhere;
+}
+#app-consent :is(p, ul) {
+  margin-block: 12px;
+}
+#app-consent ul {
+  max-height: 28vh;
+  overflow: auto;
+  font: 12px/1.6 var(--mono);
 }

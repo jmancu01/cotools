@@ -51,9 +51,74 @@ if (args[0] === "--version") {
     );
     return mcp.call(name, input);
   }
+  async function apps(id) {
+    const response = await use("list_apps", { id });
+    assert(!response.isError, textOf(response));
+    return JSON.parse(textOf(response));
+  }
   let reply;
   if (prompt === "Use the browser") {
     reply = "Browser said: " + textOf(await use("screenshot"));
+  } else if (prompt === "Try a wider scope") {
+    const result = await use("save_app", {
+      name: "Wider app",
+      matches: ["https://another.example/*"],
+      css: "body {color: red}",
+      features: [
+        {
+          id: "color",
+          name: "Color",
+          check: { selector: "body", expect: "visible" },
+        },
+      ],
+    });
+    assert(
+      result.isError && textOf(result).includes("not approved"),
+      textOf(result),
+    );
+    reply = "Scope denied.";
+  } else if (prompt === "Try deleting the clock") {
+    const clock = (await apps()).find((a) => a.name === "Updated clock");
+    await apps(clock.id);
+    const result = await use("delete_app", { id: clock.id });
+    assert(
+      result.isError && textOf(result).includes("not approved"),
+      textOf(result),
+    );
+    reply = "Deletion denied.";
+  } else if (prompt === "Build a clock" || prompt === "Update the clock") {
+    assert(resume);
+    const edit = prompt === "Update the clock";
+    const guide = await use("tool_guide");
+    assert(mcp.tools.includes("tool_guide") && mcp.tools.includes("save_app"));
+    assert(!mcp.tools.includes("save_tool"));
+    assert.match(textOf(guide), /<!-- toolsmith/);
+    const original = edit ? JSON.parse(guide.content[1].text) : undefined;
+    if (edit) {
+      assert(context.includes(original.id));
+      assert(original.html.includes("Panel clock"));
+    }
+    const name = edit ? "Updated clock" : "Panel clock";
+    const html = `<!-- toolsmith {"name":"${name}","surface":"panel"} --><time></time><script>root.querySelector("time").textContent = new Date().toLocaleTimeString()</script>`;
+    const wrong = await use("save_app", { id: "another-app", html });
+    assert(wrong.isError);
+    assert((await use("save_app", { html, enabled: true })).isError);
+    const saved = await use("save_app", { id: original?.id, html });
+    assert(!saved.isError, textOf(saved));
+    const { id } = JSON.parse(textOf(saved));
+    if (edit) assert.equal(id, original.id);
+    const inventory = await apps();
+    const summary = inventory.find((a) => a.id === id);
+    assert.equal(summary.kind, "html");
+    assert.equal(summary.surface, "panel");
+    assert.equal(summary.name, name);
+    assert(!("html" in summary) && !("previous" in summary));
+    const [full] = await apps(id);
+    assert.equal(full.html, html);
+    const verification = await use("check_app", { id });
+    assert.match(textOf(verification), /Syntax valid .* Stopped/);
+    assert(!("previous" in full));
+    reply = name + " is ready.";
   } else if (prompt === "Hide shorts") {
     const system = args[args.indexOf("--append-system-prompt") + 1];
     assert(system.includes("save_app"));
@@ -87,14 +152,37 @@ if (args[0] === "--version") {
     const saved = await use("save_app", {
       name: "No Shorts",
       features: [
-        { id: "shorts", name: "Hide Shorts" },
-        { id: "marker", name: "Mark page" },
+        {
+          id: "shorts",
+          name: "Hide Shorts",
+          check: { selector: "[data-short]", expect: "hidden" },
+        },
+        {
+          id: "marker",
+          name: "Mark page",
+          check: {
+            selector: "body",
+            expect: "matches",
+            matches: "[data-tansy=on]",
+          },
+        },
       ],
       matches: ["http://127.0.0.1/*"],
       css: ".short{display:none!important}",
       js: "document.body.dataset.tansy = 'on';",
     });
     assert(/Reloaded/.test(textOf(saved)), textOf(saved));
+    assert.match(textOf(saved), /shorts: Passed · 2 checked/);
+    assert.match(textOf(saved), /marker: Passed · 1 checked/);
+    const created = (await apps()).find((a) => a.name === "No Shorts");
+    assert.equal(created.kind, "site");
+    assert.equal(created.surface, "page");
+    assert.match(created.id, /^site::/);
+    const evidence = await use("check_app", { id: created.id });
+    assert(
+      !evidence.isError &&
+        textOf(evidence).includes("shorts: Passed · 2 checked"),
+    );
     assert(/No startup error/.test(textOf(saved)), textOf(saved));
     const check = await use("run_js", {
       code: "getComputedStyle(document.querySelector('.short')).display + ' ' + document.body.dataset.tansy",
@@ -199,8 +287,18 @@ if (args[0] === "--version") {
       inspected.split(" — ")[0] +
       (/chose all 2 similar elements/.test(context) ? " and its twin" : "");
   } else if (prompt.startsWith('Remove the feature "Hide Shorts"')) {
-    const [app] = JSON.parse(textOf(await use("list_apps")));
+    const inventory = await apps();
+    const app = inventory.find(
+      (a) => a.kind === "site" && a.name === "No Shorts v2",
+    );
     assert.equal(app.version, 2);
+    assert(
+      (
+        await use("save_app", {
+          html: '<!-- toolsmith {"name":"Unexpected"} -->',
+        })
+      ).isError,
+    );
     assert(!Object.hasOwn(app, "previous"));
     assert(context.includes(app.id));
     const edit = {
@@ -216,19 +314,33 @@ if (args[0] === "--version") {
       [{ matches: ["<all_urls>"] }, /execution settings/],
       [{ js: 'throw new Error("broken startup")' }, /broken startup/],
       [{ verify: "return false" }, /verification failed/],
+      [
+        { js: "document.body.dataset.tansy = 'off';", verify: "return true" },
+        /marker: Failed/,
+      ],
     ]) {
       const failed = await use("save_app", { ...edit, ...change });
-      assert(failed.isError && reason.test(textOf(failed)), textOf(failed));
-      assert.deepEqual(JSON.parse(textOf(await use("list_apps"))), [app]);
+      if (!failed.isError || !reason.test(textOf(failed))) {
+        say("Unexpected verification for " + reason + ": " + textOf(failed));
+        throw new Error("Unexpected verification");
+      }
+      assert.deepEqual(await apps(), inventory);
     }
     const result = await use("save_app", edit);
     assert.match(textOf(result), /Verification passed/);
     reply = "Removed Shorts and kept the marker.";
   } else if (prompt === "Rename the app") {
     assert(context.includes('This chat is about the app "No Shorts"'));
-    const apps = JSON.parse(textOf(await use("list_apps")));
+    const inventory = await apps();
+    const site = inventory.find(
+      (a) => a.kind === "site" && a.name === "No Shorts",
+    );
+    assert(
+      inventory.some((a) => a.kind === "html" && a.name === "Mark videos"),
+    );
+    assert(context.includes(site.id));
     const result = await use("save_app", {
-      id: apps[0].id,
+      id: site.id,
       name: "No Shorts v2",
       reload: false,
     });

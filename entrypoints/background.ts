@@ -1,8 +1,10 @@
+import { monitorApps } from "../shared/app-monitor";
 import { registerToolRuntime } from "../extension/background.js";
 import { syncScripts } from "../shared/apps";
 
 export default defineBackground(() => {
   const restoreTools = registerToolRuntime();
+  monitorApps();
   void browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 
   function prepare() {

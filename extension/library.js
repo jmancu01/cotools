@@ -3,10 +3,10 @@ import { parseTool } from "./parse.js";
 import { toolIcon } from "./tool-icons.js";
 import { findFavicon, siteOf } from "./favicons.js";
 
-const surfaceText = (t) => {
+export const surfaceText = (t) => {
   if (t.surface === "panel") return "Opens in this panel";
   if (t.surface === "background") return "Runs in the background";
-  const { matches } = parseTool(t.html);
+  const { matches } = t.kind === "site" ? t : parseTool(t.html);
   if (matches.some((m) => /^(<all_urls>|(\*|https?):\/\/\*\/)/.test(m)))
     return "All websites";
   const hosts = [
@@ -31,7 +31,7 @@ export function mountLibrary(view, action, report) {
   menu.popover = "auto";
   const code = document.createElement("dialog");
   code.id = "code";
-  code.setAttribute("aria-label", "Tool code");
+  code.setAttribute("aria-label", "App code");
   code.innerHTML =
     '<pre></pre><form method="dialog"><button class="btn wide press">Close</button></form>';
   view.append(menu, code);
@@ -67,7 +67,7 @@ export function mountLibrary(view, action, report) {
     if (S.view === "tools") render();
   }
   function iconOf(t, size) {
-    const { matches, icon, art } = parseTool(t.html),
+    const { matches, icon, art } = t.kind === "site" ? t : parseTool(t.html),
       site = siteOf(matches);
     if (favicons[site])
       return `<img class="fav" src="${esc(favicons[site])}" alt="">`;
@@ -78,7 +78,7 @@ export function mountLibrary(view, action, report) {
   function toolsShell() {
     const tile = (name) => `<i>${toolIcon(name, "page", 20)}</i>`;
     return `<div class="plain" id="tools"><div class="fold" id="blank"><div><div class="blank"><div class="fan" aria-hidden="true">${tile("color")}${tile("eye-off")}<i>${sp.mark(26)}</i></div>
-      <h2>Make your first tool</h2><p>Ask for a change on any website. The tool it makes is kept here.</p>${sp.button("New tool", { attrs: "data-new" })}</div></div></div>
+      <h2>No apps yet</h2><p>Ask for a website change or build an app in chat. You can also start with a template.</p>${sp.button("New chat", { attrs: "data-new" })}</div></div></div>
     <ul id="library"></ul></div>`;
   }
   function toolRow(key) {
@@ -105,23 +105,23 @@ export function mountLibrary(view, action, report) {
     put($$(".ico"), iconOf(t));
     put($$("b"), esc(t.name));
     const main = $$(".t");
-    for (const k of ["template", "run", "menu"]) delete main.dataset[k];
-    main.dataset[!mine ? "template" : panel ? "run" : "menu"] = mine
+    for (const k of ["template", "detail"]) delete main.dataset[k];
+    main.dataset[mine ? "detail" : "template"] = mine
       ? t.id
       : t.file;
-    if (mine) main.removeAttribute("aria-label");
+    if (mine) main.setAttribute("aria-label", t.name);
     else main.setAttribute("aria-label", `Add ${t.name}. ${t.description}`);
     put(
       $$("small"),
       mine
-        ? `${panel && on ? "Running · " : ""}${esc(surfaceText(t))}${t.source === "cli" ? " · from your tools folder" : ""}`
+        ? `${panel && on ? "Running · " : ""}${t.needsRepair ? "Needs attention · " : ""}${esc(surfaceText(t))}${t.source === "cli" ? " · from folder" : ""}${t.chats ? " · " + t.chats + (t.chats === 1 ? " chat" : " chats") : ""}`
         : esc(t.description),
     );
     li.changed = !!was && was !== kind;
     if (was !== kind) {
       $$(".end").innerHTML = !mine
         ? `<span class="plus">${I.plus}</span>`
-        : `${panel ? "" : sp.toggle(esc(t.name), on, `data-run="${id}"`)}<button type="button" class="ib" data-menu="${id}" popovertarget="toolMenu" aria-expanded="false">${I.more}</button>`;
+        : `${panel ? `<button class="link" data-run="${id}">Open</button>` : sp.toggle(esc(t.name), on, `data-run="${id}"`)}<button type="button" class="ib" data-menu="${id}" popovertarget="toolMenu" aria-expanded="false">${I.more}</button>`;
       if (was) {
         ease($$(".end"), { opacity: 0, transform: "scale(.9)" });
         ease($$("small"), { opacity: 0 });
@@ -172,6 +172,15 @@ export function mountLibrary(view, action, report) {
       if (at !== li) list.insertBefore(li, at || null);
       fillRow(li, t, i < mine.length);
     });
+    const firstTemplate = list.querySelector("[data-key][data-kind=ready]");
+    const heading = list.querySelector(".templates");
+    if (!firstTemplate) heading?.remove();
+    else if (heading?.nextElementSibling !== firstTemplate) {
+      const label = heading ?? document.createElement("li");
+      label.className = "templates";
+      label.innerHTML = "<h2>Templates</h2>";
+      list.insertBefore(label, firstTemplate);
+    }
     if (focused !== document.activeElement && focused?.isConnected)
       focused.focus({ preventScroll: true, focusVisible: false });
 
@@ -226,8 +235,6 @@ export function mountLibrary(view, action, report) {
     S.still = !e.detail;
     const d = b.dataset;
     if (d.menu) {
-      if (!b.matches(".ib"))
-        return b.closest("li").querySelector(".ib").click();
       for (const other of view.querySelectorAll("#library .ib"))
         other.style.anchorName = "";
       b.style.anchorName = "--tool";
@@ -241,11 +248,15 @@ export function mountLibrary(view, action, report) {
     }
     if (menu.matches(":popover-open")) menu.hidePopover();
     if (d.code) {
-      code.querySelector("pre").textContent = S.tools[d.code]?.html || "";
+      const item = S.tools[d.code];
+      if (!item) return;
+      code.querySelector("pre").textContent = item.kind === "site"
+        ? [item.css, item.js].filter(Boolean).join("\n\n")
+        : item.html;
       code.showModal();
       return;
     }
-    const key = ["new", "edit", "delete", "end", "template", "run"].find((k) =>
+    const key = ["new", "detail", "edit", "delete", "end", "template", "run"].find((k) =>
       Object.hasOwn(d, k),
     );
     if (key)
@@ -278,6 +289,7 @@ export function mountLibrary(view, action, report) {
   load().catch(report);
   return {
     render(tools, running) {
+      if (menu.matches(":popover-open") && !tools[S.menu]) menu.hidePopover();
       S.tools = tools;
       S.running = running;
       render();

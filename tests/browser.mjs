@@ -44,6 +44,7 @@ $("open2").addEventListener("click", () => {
 </script></body></html>`;
 // A video site with two Shorts shelves and a value only the page's own
 // JavaScript can see.
+let changedSite = false;
 const server = createServer((req, res) => {
   if (req.url === "/items") {
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -55,8 +56,8 @@ const server = createServer((req, res) => {
   res.end(`<!doctype html><html><head><title>Videos</title>
 <style>body{font:16px system-ui;margin:0}.short{background:#fdd;height:120px;margin:8px}.video{background:#ddf;height:80px;margin:8px}</style>
 <script>window.pageValue = 42</script></head>
-<body><h1>Home</h1><section class="video">Video one</section><section class="short">Short one</section>
-<section class="video">Video two</section><section class="short">Short two</section></body></html>`);
+<body><h1>Home</h1><section class="video">Video one</section><section data-short class="${changedSite ? "new-short" : "short"}">Short one</section>
+<section class="video">Video two</section><section data-short class="${changedSite ? "new-short" : "short"}">Short two</section></body></html>`);
 });
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
@@ -176,6 +177,16 @@ try {
     throw error;
   }
   await panel.getByText("Looked at the page").first().waitFor();
+  await panel
+    .locator(".trail")
+    .filter({ hasText: "Local results" })
+    .first()
+    .getByRole("button")
+    .click();
+  await panel
+    .getByText(/shorts: Passed · 2 checked/)
+    .first()
+    .waitFor();
   await panel.locator(".scope").getByText("No Shorts").waitFor();
   await shortsHidden(true);
   await site.reload();
@@ -218,6 +229,60 @@ try {
   await site.bringToFront();
   console.log(
     "The agent inspected the original tab in the background, skipped capture and retargeted on the next message.",
+  );
+
+  // A native conversation can inspect the page and then build and edit a panel app.
+  assert.equal(await panel.locator(".modes, [title=Tools]").count(), 0);
+  await send("Build a clock");
+  await panel.getByText("Panel clock is ready.").waitFor();
+  await done();
+  await panel.locator("[data-tool-block]").waitFor();
+  await panel.reload();
+  await ready();
+  await send("Update the clock");
+  await panel.getByText("Updated clock is ready.").waitFor();
+  await done();
+  await send("Try a wider scope");
+  await panel
+    .getByRole("dialog", { name: "Allow site access?" })
+    .getByText("Cancel")
+    .click();
+  await panel.getByText("Scope denied.").waitFor();
+  await done();
+  await send("Try deleting the clock");
+  await panel
+    .getByRole("dialog", { name: "Delete app?" })
+    .getByText("Cancel")
+    .click();
+  await panel.getByText("Deletion denied.").waitFor();
+  await done();
+  await button("Undo to v1").click();
+  await panel.locator(".scope").getByText("Panel clock").waitFor();
+  await button("Redo to v2").click();
+  await panel.locator(".scope").getByText("Updated clock").click();
+  await button("Check now").click();
+  await panel.getByText("Syntax valid · Stopped").waitFor();
+  await panel.getByText("Opens in this panel").waitFor();
+  await panel.getByText("Inspect details", { exact: true }).waitFor();
+  await panel.getByTitle("Back to apps").click();
+  assert.equal(await panel.locator("#library [data-detail]").count(), 2);
+  assert.equal(await panel.locator("#library li.on").count(), 1);
+  await button("Updated clock").click();
+  await button("Open").click();
+  await panel.getByTitle("Close viewer").click();
+  await button("Undo to v1").click();
+  await panel.locator("#stage iframe").waitFor({ state: "attached" });
+  await panel
+    .getByRole("heading", { name: "Panel clock", exact: true })
+    .waitFor();
+  await button("Redo to v2").click();
+  await button("Stop").click();
+  await button("Delete app").click();
+  await button("Delete app").click();
+  await panel.getByTitle("Back to chat").click();
+  await site.bringToFront();
+  console.log(
+    "One chat inspected a site, built an app, resumed and edited it in place.",
   );
 
   // Pick an element. The selecting click must not reach the page.
@@ -334,6 +399,26 @@ try {
   await marked(site);
   await fromMenu(panel, "Apps");
   await panel.getByText("1 chat").waitFor();
+  await panel.getByRole("heading", { name: "Templates" }).waitFor();
+  assert(
+    await panel
+      .locator("#tools")
+      .evaluate(
+        (el) =>
+          el.scrollHeight <= el.clientHeight ||
+          getComputedStyle(el).overflowY === "auto",
+      ),
+  );
+  await button("Mark videos").click();
+  await panel.getByText("No chats yet.").waitFor();
+  await panel.getByTitle("Back to apps").click();
+  await panel.getByRole("heading", { name: "Templates" }).waitFor();
+  await panel.locator('[data-run="mark-videos"][aria-checked=true]').waitFor();
+  if (process.env.TANSY_LIBRARY)
+    await panel.screenshot({
+      path: process.env.TANSY_LIBRARY,
+      animations: "disabled",
+    });
   const toggle = panel.getByRole("switch", { name: "No Shorts" });
   await toggle.click();
   await shortsHidden(false);
@@ -342,7 +427,7 @@ try {
   await marked(site);
   await toggle.click();
   await shortsHidden(true);
-  await panel.getByRole("button", { name: /No Shorts/ }).click();
+  await button("No Shorts").click();
   await button("New chat about this app").click();
   await panel.locator(".scope").getByText("No Shorts").waitFor();
   await send("Rename the app");
@@ -368,8 +453,10 @@ try {
   await shortsHidden(false);
   assert.equal(await site.evaluate(() => document.body.dataset.tansy), "on");
   const savedApp = () =>
-    panel.evaluate(
-      async () => (await chrome.storage.local.get("apps")).apps[0],
+    panel.evaluate(async () =>
+      (await chrome.storage.local.get("appCatalog")).appCatalog.apps.find(
+        (a) => a.kind === "site",
+      ),
     );
   const edited = await savedApp();
   assert.equal(edited.version, 3);
@@ -457,22 +544,207 @@ try {
   console.log("Codex uses the browser tools.");
 
   await fromMenu(restarted, "Apps");
-  await restarted.getByRole("button", { name: /No Shorts v2/ }).click();
+  await restarted
+    .getByRole("button", { name: "No Shorts v2", exact: true })
+    .click();
+  await restarted.getByText("Passed · 2 checked").waitFor({ timeout: 8000 });
+  await restarted.getByRole("button", { name: "Check now" }).click();
+  await restarted
+    .getByText("Checked now", { exact: true })
+    .waitFor({ timeout: 5000 });
+  await offline.evaluate(() =>
+    document.querySelectorAll("[data-short]").forEach((e) => e.remove()),
+  );
+  await restarted
+    .getByText("Unverified · no matches")
+    .waitFor({ timeout: 8000 });
+  assert.equal(
+    await restarted.getByRole("group", { name: "Repair options" }).count(),
+    0,
+  );
+  changedSite = true;
+  await offline.reload();
+  const repairOptions = restarted.getByRole("group", {
+    name: "Repair options",
+  });
+  await repairOptions.waitFor({ timeout: 12000 });
+  await repairOptions.getByRole("button", { name: "No", exact: true }).click();
+  await repairOptions.getByText("Repair with AI", { exact: true }).waitFor();
+  await offline.reload();
+  await repairOptions
+    .getByText("Repair with AI", { exact: true })
+    .waitFor({ timeout: 12000 });
+  await restarted
+    .getByLabel("AI repairs", { exact: true })
+    .selectOption("always");
+  await restarted
+    .getByText(/Repair saved/)
+    .waitFor({ timeout: 15000 })
+    .catch(async (e) => {
+      console.error(await restarted.locator("body").innerText());
+      throw e;
+    });
+  await restarted.getByText("Passed · 2 checked").waitFor();
+  assert.equal(
+    await offline.locator("[data-short]").first().isVisible(),
+    false,
+  );
+  const repaired = await restarted.evaluate(async () =>
+    (await chrome.storage.local.get("appCatalog")).appCatalog.apps.find(
+      (a) => a.kind === "site",
+    ),
+  );
+  assert.equal(repaired.previous.version, 2);
+  assert.deepEqual(repaired.features, repaired.previous.features);
+  await restarted.getByLabel("AI repairs", { exact: true }).selectOption("ask");
+  await restarted.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await restarted.getByRole("button", { name: "Undo to v2" }).click();
+  await repairOptions
+    .getByRole("button", { name: "Yes", exact: true })
+    .click({ timeout: 12000 });
+  await restarted.getByText(/Repair saved/).waitFor({ timeout: 15000 });
+  await restarted.getByText("Passed · 2 checked").waitFor();
+  assert.equal(
+    await restarted.getByLabel("AI repairs", { exact: true }).inputValue(),
+    "ask",
+  );
+  assert.equal(await offline.evaluate(() => document.body.dataset.tansy), "on");
+  console.log(
+    "Local checks, dismissal, restricted automatic repair and preserved evidence passed.",
+  );
   await restarted.getByRole("button", { name: "Delete app" }).click();
   await restarted.getByRole("button", { name: "Delete app" }).click();
-  await restarted.getByText("No apps yet").waitFor();
+  await restarted
+    .getByRole("button", { name: "Mark videos", exact: true })
+    .waitFor();
   await offline.waitForFunction(() =>
-    [...document.querySelectorAll(".short")].every(
+    [...document.querySelectorAll("[data-short]")].every(
       (e) => getComputedStyle(e).display !== "none",
     ),
   );
   await marked(offline);
   await htmlTool(restarted, "remove");
+  await restarted.getByText("No apps yet").waitFor();
   await offline.waitForFunction(() => !document.body.dataset.videos);
   await restarted.getByTitle("Back to chat").click();
   await fromMenu(restarted, "Chat history");
   await restarted.getByRole("button", { name: /Hide shorts/ }).waitFor();
   console.log("Deleting an app removes it and keeps its chats.");
+
+  // Upgrade a real profile with colliding legacy IDs, version history, a
+  // paused site, an SDK permission, private data and both chat formats.
+  const legacyId = "9d17a840-489f-4f16-80c8-b82f5248bbc7";
+  await restarted.evaluate(async (id) => {
+    await chrome.storage.local.remove("appCatalog");
+    const site = {
+      id,
+      name: "Legacy site",
+      version: 3,
+      matches: ["https://example.com/*"],
+      enabled: false,
+      css: "body{color:tan}",
+      js: "",
+      features: [],
+      world: "USER_SCRIPT",
+      runAt: "document_idle",
+      createdAt: 1,
+      updatedAt: 3,
+    };
+    const html =
+      '<!-- toolsmith {"name":"Legacy panel","surface":"panel","capabilities":["tabs"]} --><p>Legacy content</p>';
+    await chrome.storage.local.set({
+      apps: [
+        { ...site, previous: { ...site, name: "Earlier site", version: 2 } },
+      ],
+      tools: {
+        [id]: {
+          id,
+          html,
+          name: "Legacy panel",
+          surface: "panel",
+          source: "chat",
+          capabilities: ["tabs"],
+          updatedAt: 2,
+        },
+      },
+      approved: { [id]: ["tabs"] },
+      ["data:" + id + ":saved"]: "private",
+      chats: [
+        {
+          id: "first",
+          mode: "agent",
+          appId: id,
+          provider: "claude",
+          title: "Site chat",
+          messages: [],
+          updatedAt: 2,
+        },
+        {
+          id: "second",
+          mode: "tool",
+          toolId: id,
+          provider: "claude",
+          title: "Panel chat",
+          messages: [],
+          updatedAt: 1,
+        },
+      ],
+    });
+  }, legacyId);
+  await restarted.reload();
+  await fromMenu(restarted, "Apps");
+  const migrated = async () =>
+    restarted.evaluate(async (id) => {
+      const data = await chrome.storage.local.get([
+        "appCatalog",
+        "apps",
+        "tools",
+        "approved",
+        "data:" + id + ":saved",
+      ]);
+      return [
+        data.appCatalog.apps.map((a) => [a.kind, a.id, a.version]).sort(),
+        data.apps === undefined && data.tools === undefined,
+        data.approved[id],
+        data["data:" + id + ":saved"],
+      ];
+    }, legacyId);
+  const expected = [
+    [
+      ["html", legacyId, 1],
+      ["site", legacyId, 3],
+    ],
+    true,
+    ["tabs"],
+    "private",
+  ];
+  assert.deepEqual(await migrated(), expected);
+  await restarted
+    .getByRole("button", { name: "Legacy panel", exact: true })
+    .click();
+  await restarted.getByText("Panel chat", { exact: true }).waitFor();
+  assert.equal(
+    await restarted.getByText("Site chat", { exact: true }).count(),
+    0,
+  );
+  await restarted.getByTitle("Back to apps").click();
+  assert.equal(
+    await restarted
+      .getByRole("switch", { name: "Legacy site" })
+      .getAttribute("aria-checked"),
+    "false",
+  );
+  await restarted
+    .getByRole("button", { name: "Legacy site", exact: true })
+    .click();
+  await restarted.getByText("Site chat", { exact: true }).waitFor();
+  await restarted.getByRole("button", { name: "Undo to v2" }).waitFor();
+  await restarted.reload();
+  await restarted.getByRole("button", { name: "Menu" }).waitFor();
+  assert.deepEqual(await migrated(), expected);
+  console.log(
+    "Legacy app and chat migration is idempotent, including colliding IDs.",
+  );
 } finally {
   await context?.close();
   server.close();

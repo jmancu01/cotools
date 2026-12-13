@@ -9,7 +9,7 @@ import { readPage } from "../../extension/page.js";
 import { parseTool } from "../../extension/parse.js";
 import { siteNotes } from "../../extension/sites.js";
 import { describePicks, type Picked } from "../../shared/inspection";
-import { command, type Tool } from "./library";
+import { readTool, saveTool } from "./tool-store";
 import { shortName, type Settings } from "./settings";
 import type { Action, Chat } from "./state";
 import type { AssistantEvent } from "../../shared/protocol";
@@ -52,8 +52,7 @@ export async function buildTool(options: Options) {
     approval,
     writing,
   } = options;
-  const { tools } = await command<{ tools: Record<string, Tool> }>("status");
-  const tool = toolId ? tools[toolId] : undefined;
+  const tool = toolId ? await readTool(toolId) : undefined;
   const page = attachment.page ? options.page : null;
   const context = [];
   if (tool) context.push(`<current_tool>\n${tool.html}\n</current_tool>`);
@@ -120,13 +119,13 @@ export async function buildTool(options: Options) {
   if (!reply?.trim()) throw new Error("The model returned an empty response.");
   let { html, note } = extractTool(reply);
   if (!html) {
-    dispatch({ type: "built", id, text: reply.trim() });
+    dispatch({ type: "reply", id, text: reply.trim() });
     return;
   }
   try {
     parseTool(html);
   } catch (e) {
-    dispatch({ type: "activity", name: "Repairing the tool" });
+    dispatch({ type: "activity", name: "Repairing the app" });
     streamed = "";
     writing("");
     reply = await complete(
@@ -147,26 +146,20 @@ export async function buildTool(options: Options) {
     parseTool(html);
   }
   signal.throwIfAborted();
-  // A matching name is not permission to overwrite an unrelated tool.
-  // Folder sync owns the file version. Chat edits create a separate local copy.
-  const original = tool?.source === "cli" ? undefined : tool;
-  const saved = await command<{ id: string }>("save", {
-    id: original?.id,
-    html,
-    updatedAt: original?.updatedAt,
-  });
+  const saved = await saveTool(html, tool);
   dispatch({
     type: "activity",
-    name: original
-      ? "Updated the tool"
-      : tool
-        ? "Saved a copy"
-        : "Created a tool",
+    name:
+      tool && tool.source !== "cli"
+        ? "Updated the app"
+        : tool
+          ? "Saved a copy"
+          : "Created an app",
   });
+  dispatch({ type: "link", id, key: saved.id });
   dispatch({
-    type: "built",
+    type: "reply",
     id,
-    toolId: saved.id,
     text: note || "Ready to review.",
   });
 }

@@ -1,6 +1,7 @@
 import { CAPABILITIES, EVENTS } from './capabilities.js';
 import { parseTool } from './parse.js';
 import { complete } from './ai.js';
+import { nextHtmlApp, readHtmlApps, writeHtmlApps } from '../shared/catalog.ts';
 
 let local, session;
 const get = async (key, fallback) => (await local.get(key))[key] ?? fallback;
@@ -61,7 +62,7 @@ function validateId(id) {
 }
 const getTool = async id => {
   validateId(id);
-  const tool = (await get('tools', {}))[id];
+  const tool = (await readHtmlApps())[id];
   if (!tool) throw new Error('No such tool');
   return { ...tool, ...parseTool(tool.html) };
 };
@@ -160,7 +161,25 @@ async function checkCode(t) {
   }
 }
 
-async function activate(t, changes = {}) {
+// The token changes on every activation. Cache only the metadata needed by RPC,
+// never grants or code, so each call can check live permissions without loading
+// every app and its previous revision.
+const instances = new Map();
+function remember({ id, name, capabilities }, token) {
+  const entry = { id, name, capabilities, token };
+  instances.set(id, entry);
+  return entry;
+}
+
+// Commit a revision and its permission/running state together. If saving
+// fails, the existing instance and its token must still work.
+function commitRuntime(state, changes) {
+  return changes
+    ? writeHtmlApps(changes.tools, { ...state, approved: changes.approved })
+    : local.set(state);
+}
+
+async function activate(t, changes) {
   const { id, surface, markup, code, theme } = t;
   const tool = { markup, code, theme };
   const token = crypto.randomUUID();
@@ -168,7 +187,9 @@ async function activate(t, changes = {}) {
   // Let Chrome validate a replacement before disturbing the live copy.
   const page = surface === 'page' && await registerPage(t, token);
   try {
-    await local.set({ ...changes, running: { ...running, [id]: true }, tokens: { ...tokens, [id]: token } });
+    const state = { running: { ...running, [id]: true }, tokens: { ...tokens, [id]: token } };
+    await commitRuntime(state, changes);
+    remember(t, token);
   } catch (error) {
     if (page?.prior) await chrome.userScripts.update([page.prior]);
     else if (page) await chrome.userScripts.unregister({ ids: [scriptId(id)] });
@@ -198,70 +219,95 @@ async function run(id, updatedAt, documentId) {
   if (t.surface === 'panel' && documentId) {
     await update(session, 'panelOwners', owners => { owners[id] = documentId; });
   }
+  // Keep every open library in sync, including runs started in other windows.
+  notify({ type: 'changed' });
   return result;
 }
 
-async function stop(id) {
+async function stop(id, changes) {
   validateId(id);
-  const { running = {}, tokens = {}, tools = {} } = await local.get(['running', 'tokens', 'tools']);
+  const tools = await readHtmlApps();
+  const { running = {}, tokens = {} } = await local.get(['running', 'tokens']);
   delete running[id];
   delete tokens[id];
-  await local.set({ running, tokens });
-  if (tools[id]?.surface === 'panel') await update(session, 'panelOwners', owners => { delete owners[id]; });
+  await commitRuntime({ running, tokens }, changes);
+  instances.delete(id);
+  if (!tools[id] || tools[id].surface === 'panel') await update(session, 'panelOwners', owners => { delete owners[id]; });
   await cleanup(id, tools[id]?.surface);
   notify({ type: 'stopped', id });
 }
 
-async function save({ id, html, source, updatedAt: expected }) {
+function checkRevision(before, expected) {
+  if (expected != null && before?.updatedAt !== expected)
+    throw new Error('Tool changed or was removed. Reopen the current version and try again.');
+}
+
+async function save({ id, html, source, updatedAt: expected }, operation = 'edit') {
+  const restoring = operation === 'restore';
+  if (restoring && !Number.isFinite(expected)) throw new Error('A revision is required to restore an app.');
   id ??= crypto.randomUUID();
   validateId(id);
-  const parsed = parseTool(html);
-  const { tools = {}, approved = {}, running = {} } = await local.get(['tools', 'approved', 'running']);
+  const tools = await readHtmlApps();
   const before = tools[id];
-  if (expected != null && before?.updatedAt !== expected)
-    throw new Error('Tool changed or was removed. Reopen the current version before saving.');
-  if (before?.html === html) return { id, updatedAt: before.updatedAt };
+  checkRevision(before, expected);
+  if (operation !== 'sync' && (before?.source === 'cli' || source === 'cli'))
+    throw new Error('Edit a copy of this synced app instead.');
+  if (restoring) {
+    if (!before.previous) throw new Error('No previous version.');
+    html = before.previous.html;
+  }
+  if (!restoring && before && before.html === html) return { id, updatedAt: before.updatedAt };
+  const parsed = parseTool(html);
+  await checkCode({ id, code: parsed.code });
   const { name, description, surface, capabilities } = parsed;
-  const updatedAt = Math.max(Date.now(), (before?.updatedAt || 0) + 1);
-  tools[id] = { id, html, source: source || before?.source || 'chat', name, description, surface, capabilities, updatedAt };
+  const app = nextHtmlApp(before, {
+    id, html, source: source || before?.source || 'chat', name, description, surface, capabilities
+  }, restoring);
+  const { updatedAt } = app;
+  tools[id] = app;
+  const { approved = {}, running = {} } = await local.get(['approved', 'running']);
   const previousGrants = approved[id] || [];
   approved[id] = previousGrants.filter(c => capabilities.includes(c));
 
   if (before && running[id]) {
-    const next = { ...tools[id], ...parsed };
-    await checkCode(next);
+    const next = { ...app, ...parsed };
     const previous = parseTool(before.html);
     const expanded = surface !== previous.surface ||
       (surface === 'page' && parsed.matches.some(pattern => !previous.matches.includes(pattern)));
     if (expanded || (await missingCaps(next)).length) {
-      await stop(id);
+      await stop(id, { tools, approved });
     } else {
       try {
         await activate(next, { tools, approved });
       } catch (error) {
         // A sandbox may fail after Chrome accepted the registration and the
         // replacement was persisted. Restore the last working definition.
-        if ((await get('tools', {}))[id]?.updatedAt === updatedAt) {
+        if ((await readHtmlApps())[id]?.updatedAt === updatedAt) {
           tools[id] = before;
           approved[id] = previousGrants;
-          await local.set({ tools, approved });
+          await writeHtmlApps(tools, { approved });
           await activate({ ...before, ...previous }).catch(e => log(id, 'error', e.message));
         }
         throw error;
       }
       notify({ type: 'reloaded', id });
-      notify({ type: 'changed' });
-      return { id, updatedAt };
     }
+  } else {
+    await writeHtmlApps(tools, { approved });
   }
-  await local.set({ tools, approved });
   notify({ type: 'changed' });
   return { id, updatedAt };
 }
 
-async function remove(id) {
-  await stop(id);
-  for (const key of ['tools', 'approved']) await update(local, key, o => { delete o[id]; });
+async function remove(id, expected, fromSync = false) {
+  validateId(id);
+  const tools = await readHtmlApps();
+  checkRevision(tools[id], expected);
+  if (!fromSync && tools[id]?.source === 'cli') throw new Error('Remove this app from your synced folder.');
+  const approved = await get('approved', {});
+  delete tools[id];
+  delete approved[id];
+  await stop(id, { tools, approved });
   await storageShim(id, 'clear');
   notify({ type: 'changed' });
 }
@@ -375,11 +421,18 @@ function rpc(token, method, params) {
 async function authenticatedCall(token, method, params = {}) {
   if (!token || typeof token !== 'string') throw new Error('This tool is not running');
   // Read one revision. An old instance must never inherit a replacement's grants.
-  const { tokens = {}, running, tools, approved } = await local.get(['tokens', 'running', 'tools', 'approved']);
+  const { tokens = {}, running, approved } = await local.get(['tokens', 'running', 'approved']);
   const id = Object.keys(tokens).find(k => tokens[k] === token);
-  const t = id && tools?.[id];
-  if (!t || !running?.[id]) throw new Error('This tool is not running');
-  t.approved = (approved?.[id] || []).filter(c => t.capabilities.includes(c));
+  if (!id || !running?.[id]) throw new Error('This tool is not running');
+  let instance = instances.get(id);
+  if (instance?.token !== token) {
+    // A restarted service worker has an empty cache. Recheck the token after
+    // reading the catalog in case another instance started during that read.
+    const app = (await readHtmlApps())[id];
+    if (!app || (await get('tokens', {}))[id] !== token) throw new Error('This tool is not running');
+    instance = remember(app, token);
+  }
+  const t = { ...instance, approved: (approved?.[id] || []).filter(c => instance.capabilities.includes(c)) };
   const need = cap => { if (!t.approved.includes(cap)) throw new Error(`This tool needs the "${cap}" capability`); };
   const key = dataPrefix(id) + params.key;
 
@@ -478,7 +531,8 @@ function registerEvents() {
 }
 
 async function revoked({ permissions = [] }) {
-  const { tools = {}, running = {}, approved = {} } = await local.get(['tools', 'running', 'approved']);
+  const tools = await readHtmlApps();
+  const { running = {}, approved = {} } = await local.get(['running', 'approved']);
   const removed = new Set(permissions.map(p => p.split('.')[0]));
   for (const id of Object.keys(approved)) approved[id] = approved[id].filter(c => !removed.has(c));
   await local.set({ approved });
@@ -514,28 +568,29 @@ async function sync() {
       throw new Error('Invalid tool list from folder sync');
     await lifecycle(async () => {
       if ((await get('settings', {})).bridgeToken !== bridgeToken) return;
-      const tools = await get('tools', {});
+      const tools = await readHtmlApps();
       const seen = new Set();
       for (const { file, html } of data.tools) {
         const id = 'cli:' + file;
         seen.add(id);
         if (tools[id]?.html === html) continue;
-        await save({ id, html, source: 'cli' }).catch(e => log(id, 'error', e.message));
+        await save({ id, html, source: 'cli' }, 'sync').catch(e => log(id, 'error', e.message));
       }
-      for (const id in tools) if (tools[id].source === 'cli' && !seen.has(id)) await remove(id);
+      for (const id in tools) if (tools[id].source === 'cli' && !seen.has(id)) await remove(id, undefined, true);
     });
   } finally { syncing = false; }
 }
 
 // ---------- restore ----------
 async function restore() {
-  const { running = {}, tools = {}, settings = {} } = await local.get(['running', 'tools', 'settings']);
+  const tools = await readHtmlApps();
+  const { running = {}, settings = {} } = await local.get(['running', 'settings']);
   if (await userScriptsReady()) {
     const scripts = await chrome.userScripts.getScripts();
     // Migrate old HTML registrations and sweep orphaned ones without touching apps.
     const ids = scripts.filter(s =>
       (s.worldId?.startsWith('ts-') && Object.hasOwn(tools, s.id)) ||
-      (s.id.startsWith('tool:') && !running[s.id.slice(5)])
+      (s.id.startsWith('tool:') && (!running[s.id.slice(5)] || tools[s.id.slice(5)]?.surface !== 'page'))
     ).map(s => s.id);
     if (ids.length) await chrome.userScripts.unregister({ ids });
   }
@@ -558,14 +613,42 @@ const answer = (promise, reply) => promise.then(result => reply({ ok: true, resu
 // Chrome may discard a panel document before its final pagehide message
 // reaches the worker. Match document IDs so another window keeps its tools.
 async function status() {
+  const tools = await readHtmlApps();
+  const { running = {}, tokens = {} } = await local.get(['running', 'tokens']);
   const { panelOwners = {} } = await session.get('panelOwners');
-  if (Object.keys(panelOwners).length) {
-    const contexts = await chrome.runtime.getContexts({});
-    const live = new Set(contexts.map(c => c.documentId));
-    for (const [id, owner] of Object.entries(panelOwners)) if (!live.has(owner)) await stop(id);
+  const owners = Object.keys(panelOwners);
+  const live = new Set(owners.length ? (await chrome.runtime.getContexts({})).map(c => c.documentId) : []);
+  for (const id of Object.keys(running)) {
+    const missingOwner = tools[id]?.surface === 'panel' && (!panelOwners[id] || !live.has(panelOwners[id]));
+    if (!tools[id] || !tokens[id] || missingOwner) {
+      await stop(id);
+      delete running[id];
+    }
   }
-  const { running = {}, tools = {} } = await local.get(['running', 'tools']);
+  const stale = owners.filter(id => !running[id] || tools[id]?.surface !== 'panel');
+  if (stale.length) await update(session, 'panelOwners', map => { for (const id of stale) delete map[id]; });
   return { userScripts: await userScriptsReady(), running, tools };
+}
+
+// A check must never start an app or grant it access. Check syntax in the
+// sandbox and distinguish a live registration from verified user behavior.
+async function checkApp(id, updatedAt) {
+  const app = await getTool(id);
+  checkRevision(app, updatedAt);
+  await checkCode(app);
+  const missing = await missingCaps(app);
+  const { running } = await status();
+  if (!running[id]) return { state: 'stopped', missing };
+  if (missing.length) throw new Error('This running app needs permission review.');
+  if (app.surface === 'page') {
+    if (!await userScriptsReady()) throw new Error('Allow User Scripts to check this app.');
+    const [script] = await chrome.userScripts.getScripts({ ids: [scriptId(id)] });
+    if (script?.worldId !== worldId(id)) throw new Error('The page script is not registered.');
+    return { state: 'registered', missing };
+  }
+  if (app.surface === 'background' && await offscreen({ op: 'has', id }) !== true)
+    throw new Error('The background app is not loaded.');
+  return { state: app.surface === 'panel' ? 'panel' : 'background', missing };
 }
 
 function onMessage(m, sender, reply) {
@@ -573,11 +656,16 @@ function onMessage(m, sender, reply) {
   const ops = {
     rpc: () => rpc(m.token, m.method, m.params),
     'bridge-tick': sync,
-    status: () => lifecycle(status),
+    status: () => lifecycle(async () => {
+      const result = await status();
+      return m.summary ? { running: result.running } : result;
+    }),
+    checkApp: () => lifecycle(() => checkApp(m.id, m.updatedAt)),
     save: () => lifecycle(() => save(m)),
+    restoreApp: () => lifecycle(() => save({ id: m.id, updatedAt: m.updatedAt }, 'restore')),
     run: () => lifecycle(() => run(m.id, m.updatedAt, sender.documentId)),
     stop: () => lifecycle(() => stop(m.id)),
-    remove: () => lifecycle(() => remove(m.id)),
+    remove: () => lifecycle(() => remove(m.id, m.updatedAt)),
     approve: () => lifecycle(() => approve(m)),
     pair: async () => {
       if (!(await get('settings', {})).bridgeToken) throw new Error('Missing pairing code');
@@ -597,6 +685,7 @@ function onMessage(m, sender, reply) {
 // Called synchronously by the WXT worker so events can wake it.
 export function registerToolRuntime() {
   ({ local, session } = chrome.storage);
+  instances.clear();
   chrome.runtime.onUserScriptConnect?.addListener(connect);
   chrome.runtime.onUserScriptMessage?.addListener((m, sender, reply) => {
     answer(rpc(m?.token, m?.method, m?.params), reply);

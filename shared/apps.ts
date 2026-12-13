@@ -1,3 +1,11 @@
+import {
+  getSiteApps,
+  nextVersion,
+  readCatalog,
+  writeSiteApps,
+  type Versioned,
+} from "./catalog";
+import type { FeatureCheck } from "./feature-checks";
 import type { Browser } from "wxt/browser";
 
 // An app is CSS and/or JavaScript that Chrome injects into every page that
@@ -5,7 +13,7 @@ import type { Browser } from "wxt/browser";
 // run on future visits without the bridge or a model call.
 export type RunAt = "document_start" | "document_end" | "document_idle";
 export type World = "USER_SCRIPT" | "MAIN";
-export type Feature = { id: string; name: string };
+export type Feature = { id: string; name: string; check?: FeatureCheck };
 type Revision = {
   version: number;
   features: Feature[];
@@ -16,20 +24,14 @@ type Revision = {
   runAt: RunAt;
   world: World;
 };
-export type App = Revision & {
-  id: string;
-  previous?: Revision;
-  enabled: boolean;
-  createdAt: number;
-  updatedAt: number;
-};
+export type App = Versioned<Revision> & { enabled: boolean };
 export type AppChange = Partial<Omit<Revision, "version">> & {
   id?: string;
   enabled?: boolean;
 };
 
 // Keep identity, the pause switch and timestamps outside the undo slot.
-function snapshot(app: App): Revision {
+function snapshot(app: Revision): Revision {
   const { version, features, name, matches, css, js, runAt, world } = app;
   return { version, features, name, matches, css, js, runAt, world };
 }
@@ -69,10 +71,7 @@ export function configureWorlds() {
 }
 
 export async function listApps(): Promise<App[]> {
-  const { apps } = await browser.storage.local.get("apps");
-  return Array.isArray(apps)
-    ? apps.map((app) => ({ version: 1, features: [], ...app }))
-    : [];
+  return getSiteApps(await readCatalog());
 }
 
 // Adds, replaces or removes (empty css) the app's stylesheet in a document.
@@ -94,8 +93,9 @@ export function styleCode(id: string, css: string) {
 })();`;
 }
 
-export function scriptCode(app: Pick<App, "id" | "name" | "js">) {
-  return `(globalThis.__tansyErrors ??= {})[${JSON.stringify(app.id)}] = null;
+export function scriptCode(app: Pick<App, "id" | "name" | "js" | "version">) {
+  return `(globalThis.__tansyVersions ??= {})[${JSON.stringify(app.id)}] = ${app.version};
+(globalThis.__tansyErrors ??= {})[${JSON.stringify(app.id)}] = null;
 (async () => {
 ${app.js}
 })().catch((error) => {
@@ -178,7 +178,7 @@ async function commitApps(
   try {
     await reconcile(next);
     await verify?.();
-    await browser.storage.local.set({ apps: next });
+    await writeSiteApps(next);
   } catch (error) {
     await reconcile(before).catch((rollbackError) =>
       console.warn("Tansy could not restore app registrations.", rollbackError),
@@ -240,7 +240,6 @@ async function updateApp(
       throw new Error(
         "This app changed. Review the latest version and try again.",
       );
-    const now = Math.max(Date.now(), (existing?.updatedAt ?? 0) + 1);
     const candidate: Revision = {
       version: existing?.version ?? 1,
       features: change.features ?? existing?.features ?? [],
@@ -251,20 +250,9 @@ async function updateApp(
       runAt: change.runAt ?? existing?.runAt ?? "document_idle",
       world: change.world ?? existing?.world ?? "USER_SCRIPT",
     };
-    const saved = existing?.previous;
-    if (restore && !saved) throw new Error("No previous version.");
-    const prior = existing && snapshot(existing);
-    const edited = prior && JSON.stringify(prior) !== JSON.stringify(candidate);
-    if (edited)
-      candidate.version =
-        Math.max(prior.version, existing?.previous?.version ?? 0) + 1;
     const app: App = {
-      ...(restore && saved ? saved : candidate),
-      id: existing?.id ?? crypto.randomUUID(),
-      previous: restore || edited ? prior : existing?.previous,
+      ...nextVersion(existing, candidate, snapshot, restore),
       enabled: change.enabled ?? existing?.enabled ?? true,
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now,
     };
     if (
       !Array.isArray(app.matches) ||
@@ -289,12 +277,16 @@ async function updateApp(
   });
 }
 
-export async function deleteApp(id: string) {
+export async function deleteApp(id: string, expectedUpdatedAt?: number) {
   if (!userScriptsAvailable()) throw new Error(userScriptsHelp);
   return navigator.locks.request("tansy-apps", async () => {
     const apps = await listApps();
     const app = apps.find((a) => a.id === id);
     if (!app) throw new Error("No app has id " + id);
+    if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== app.updatedAt)
+      throw new Error(
+        "This app changed. Review the latest version and try again.",
+      );
     const next = apps.filter((a) => a.id !== id);
     await commitApps(apps, next);
     await applyStyles(app, true);

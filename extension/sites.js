@@ -22,6 +22,6 @@ export const siteNotes = host => { const notes = siteFor(host)?.notes; return no
 
 export const WELCOME = [
   { icon: youtube, ask: 'Hide YouTube Shorts', url: 'https://www.youtube.com/' },
-  { icon: shield, mode: 'tool', ask: 'Block ads on every website', url: 'https://www.speedtest.net/' },
-  { icon: clock, mode: 'tool', ask: 'Remind me to stretch every 30 minutes', url: 'https://www.google.com/' }
+  { icon: shield, ask: 'Block ads on every website', url: 'https://www.speedtest.net/' },
+  { icon: clock, ask: 'Remind me to stretch every 30 minutes', url: 'https://www.google.com/' }
 ];

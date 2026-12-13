@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useRef,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -14,18 +15,12 @@ import { I } from "../../extension/kit.js";
 import { BackButton, Head, Icon } from "./Chat";
 import { loadToolUI } from "./tool-ui";
 import { previewable } from "../../extension/parse.js";
-import { mountLibrary } from "../../extension/library.js";
 
-export type Tool = {
-  id: string;
-  name: string;
-  html: string;
-  surface: "panel" | "background" | "page";
-  source?: string;
-  updatedAt: number;
-};
+import { command, type Tool } from "./tool-store";
+import { appKey, type CatalogApp } from "../../shared/catalog";
+import { deleteApp, saveApp } from "../../shared/apps";
 type Inventory = {
-  tools: Record<string, Tool>;
+  apps: Record<string, CatalogApp>;
   running: Record<string, boolean>;
 };
 type Approval = {
@@ -41,20 +36,11 @@ type RunResult = Approval & {
   surface: Tool["surface"];
   tabs?: number;
 };
-export async function command<T = void>(
-  type: string,
-  fields: object = {},
-): Promise<T> {
-  const result = await browser.runtime.sendMessage({ type, ...fields });
-  if (!result?.ok)
-    throw new Error(result?.error || "The tool service did not respond.");
-  return result.result;
-}
-
 type Actions = Inventory & {
   run: (id: string) => Promise<boolean>;
   stop: (id: string) => Promise<boolean>;
-  edit: (id?: string) => void;
+  edit: (id: string) => void;
+  remove: (app: CatalogApp) => Promise<void>;
   report: (error: unknown) => void;
 };
 const Library = createContext<Actions | null>(null);
@@ -87,7 +73,7 @@ function PermissionDialog({
         >[0]));
       if (!granted)
         throw new Error(
-          "Chrome did not grant access. This tool has not started.",
+          "Chrome did not grant access. This app has not started.",
         );
       answer(true);
     } catch (e) {
@@ -108,7 +94,7 @@ function PermissionDialog({
           <li key={c}>{CAPABILITIES[c as keyof typeof CAPABILITIES]}</li>
         ))}
       </ul>
-      <p className="muted">Only allow this for tools you trust.</p>
+      <p className="muted">Only allow this for apps you trust.</p>
       {error && <p role="alert">{error}</p>}
       <div className="two-btn">
         <button
@@ -137,17 +123,20 @@ export function LibraryProvider({
   children,
   edit,
   onFailure,
-  initialTools,
+  apps,
 }: {
-  initialTools?: Record<string, Tool>;
+  apps: Record<string, CatalogApp>;
   children: ReactNode;
-  edit: (id?: string) => void;
+  edit: (id: string) => void;
   onFailure: (id: string, text: string) => boolean;
 }) {
-  const [inventory, setInventory] = useState<Inventory>({
-    tools: initialTools ?? {},
-    running: {},
-  });
+  const [active, setActive] = useState<Record<string, boolean>>({});
+  const running = useMemo(() => {
+    const statuses = { ...active };
+    for (const app of Object.values(apps))
+      if (app.kind === "site") statuses[appKey(app)] = app.enabled;
+    return statuses;
+  }, [active, apps]);
   const [viewer, setViewer] = useState<string>();
   const stage = useRef<HTMLDivElement>(null);
   const [approval, setApproval] = useState<Approval>();
@@ -170,8 +159,10 @@ export function LibraryProvider({
   const revision = useRef(0);
   const refresh = useCallback(async () => {
     const id = ++revision.current;
-    const next = await command<Inventory>("status");
-    if (id === revision.current) setInventory(next);
+    const next = await command<Pick<Inventory, "running">>("status", {
+      summary: true,
+    });
+    if (id === revision.current) setActive(next.running);
   }, []);
   function answer(request: Approval, allow: boolean) {
     // Chrome can answer a permission prompt after the user cancelled our dialog.
@@ -180,7 +171,7 @@ export function LibraryProvider({
     pending.current = null;
     setApproval(undefined);
   }
-  async function run(id: string, show = true) {
+  async function run(id: string, show = true, reloading = false) {
     if (inFlight.current.has(id) || pending.current) return false;
     if (hasFrame(id)) {
       if (show) setViewer(id);
@@ -188,13 +179,24 @@ export function LibraryProvider({
     }
     inFlight.current.add(id);
     try {
-      let result = await command<RunResult>("run", { id });
+      const app = apps[id];
+      if (app?.kind === "site") {
+        await saveApp(
+          { id: app.id, enabled: true },
+          { expectedUpdatedAt: app.updatedAt },
+        );
+        return true;
+      }
+      let result = await command<RunResult>("run", {
+        id,
+        updatedAt: reloading ? undefined : app?.updatedAt,
+      });
       if (result.needsApproval) {
         // Another run can request a permission while this command is in flight.
         if (!show || pending.current) return false;
         const request = {
           id,
-          name: inventory.tools[id]?.name || result.name || "This tool",
+          name: apps[id]?.name || result.name || "This app",
           capabilities: result.needsApproval,
           updatedAt: result.updatedAt,
         };
@@ -209,7 +211,7 @@ export function LibraryProvider({
           updatedAt: request.updatedAt,
         });
         if (result.needsApproval)
-          throw new Error("The tool changed. Review its permissions again.");
+          throw new Error("The app changed. Review its permissions again.");
       }
       if (result.surface === "panel") {
         const frame = openFrame(stage.current!, id, result.token, result.tool);
@@ -231,6 +233,14 @@ export function LibraryProvider({
   }
   async function stop(id: string) {
     try {
+      const app = apps[id];
+      if (app?.kind === "site") {
+        await saveApp(
+          { id: app.id, enabled: false },
+          { expectedUpdatedAt: app.updatedAt },
+        );
+        return true;
+      }
       await command("stop", { id });
       closeFrame(id);
       await refresh();
@@ -239,6 +249,10 @@ export function LibraryProvider({
       report(e);
       return false;
     }
+  }
+  async function remove(app: CatalogApp) {
+    if (app.kind === "site") await deleteApp(app.id, app.updatedAt);
+    else await command("remove", { id: app.id, updatedAt: app.updatedAt });
   }
   const latest = useRef({ run, viewer, onFailure });
   latest.current = { run, viewer, onFailure };
@@ -252,7 +266,7 @@ export function LibraryProvider({
       }
       if (m.type === "reloaded" && hasFrame(m.id)) {
         closeFrame(m.id);
-        void latest.current.run(m.id, latest.current.viewer === m.id);
+        void latest.current.run(m.id, latest.current.viewer === m.id, true);
       }
       if (["changed", "stopped", "reloaded"].includes(m.type))
         void refresh().catch(report);
@@ -271,11 +285,13 @@ export function LibraryProvider({
       frame.hidden = frame.dataset.tool !== viewer;
   }, [viewer]);
   return (
-    <Library.Provider value={{ ...inventory, run, stop, edit, report }}>
+    <Library.Provider
+      value={{ apps, running, run, stop, edit, remove, report }}
+    >
       {children}
       <section id="viewer" hidden={!viewer}>
         <Head
-          title={inventory.tools[viewer ?? ""]?.name}
+          title={apps[viewer ?? ""]?.name}
           left={
             <BackButton
               title="Close viewer"
@@ -285,9 +301,9 @@ export function LibraryProvider({
         >
           <button
             className="ib"
-            title="Change this tool in chat"
+            title="Change this app in chat"
             onClick={() => {
-              edit(viewer);
+              if (viewer) edit(viewer);
               setViewer(undefined);
             }}
           >
@@ -313,64 +329,6 @@ export function LibraryProvider({
   );
 }
 
-export function ToolsView({ back }: { back: () => void }) {
-  const ref = useRef<HTMLElement>(null);
-  const library = useLibrary();
-  const latest = useRef(library);
-  latest.current = library;
-  const update = useRef<ReturnType<typeof mountLibrary> | null>(null);
-  useEffect(() => {
-    const ui = mountLibrary(
-      ref.current!,
-      async (action: string, key: string, html?: string) => {
-        const { run, stop, running, edit, report } = latest.current;
-        try {
-          if (action === "template") {
-            const { id } = await command<{ id: string }>("save", {
-              id: "template:" + key,
-              html,
-              source: "template",
-            });
-            await run(id);
-          } else if (action === "edit") edit(key);
-          else if (action === "delete") await command("remove", { id: key });
-          else if (action === "new") edit();
-          else if (
-            action === "end" ||
-            (action === "run" &&
-              running[key] &&
-              latest.current.tools[key]?.surface !== "panel")
-          )
-            await stop(key);
-          else if (action === "run") await run(key);
-        } catch (e) {
-          report(e);
-        }
-      },
-      library.report,
-    );
-    update.current = ui;
-    return () => ui.destroy();
-  }, []);
-  useEffect(
-    () => update.current?.render(library.tools, library.running),
-    [library.tools, library.running],
-  );
-  return (
-    <>
-      <Head
-        title="Tools"
-        left={<BackButton title="Back to chat" onClick={back} />}
-      >
-        <button className="ib" title="New tool" onClick={() => library.edit()}>
-          <Icon html={I.edit} />
-        </button>
-      </Head>
-      <main id="view" ref={ref} />
-    </>
-  );
-}
-
 // This module also runs in the standalone component gallery. Load the packaged
 // copy to preserve its relative preview and stylesheet URLs.
 type Block = HTMLElement & {
@@ -391,8 +349,8 @@ async function blocks() {
   ) as Promise<BlockModule>;
 }
 export function ToolPreview({ id, skin }: { id: string; skin: string }) {
-  const { tools, running, run, stop, report } = useLibrary();
-  const tool = tools[id],
+  const { apps, running, run, stop, report } = useLibrary();
+  const tool = apps[id]?.kind === "html" ? apps[id] : undefined,
     ref = useRef<HTMLDivElement>(null);
   const block = useRef<{ id: string; skin: string; el: Block } | null>(null);
   const latest = useRef({ run, stop });
@@ -465,7 +423,7 @@ export function ToolPreview({ id, skin }: { id: string; skin: string }) {
       ref={ref}
     />
   ) : (
-    <p className="note">Tool unavailable</p>
+    <p className="note">App unavailable</p>
   );
 }
 export function Writing({ text, skin }: { text: string; skin: string }) {
