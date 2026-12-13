@@ -60,6 +60,7 @@ test("Reject a mismatched origin before invoking the CLI", () => {
   const result = spawnSync(process.execPath, [
     "dist/host.mjs",
     fake,
+    "",
     "expected",
     "other",
   ]);
@@ -70,6 +71,7 @@ test("Reject a mismatched origin before invoking the CLI", () => {
 test("Detection filters account details", async () => {
   assert.deepEqual(await detect(fake), {
     type: "status",
+    provider: "claude",
     version: "Test CLI",
     signedIn: true,
   });

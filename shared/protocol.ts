@@ -1,14 +1,15 @@
 export const hostName = "com.cotools.bridge";
 export const maxPrompt = 16000;
 export const sessionPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export type Provider = "claude" | "codex";
 
 export type Request =
-  | { type: "status" }
-  | { type: "send"; prompt: string; sessionId?: string }
+  | { type: "status"; provider?: Provider }
+  | { type: "send"; provider?: Provider; prompt: string; sessionId?: string }
   | { type: "cancel" };
 
 export type Event =
-  | { type: "status"; version: string; signedIn: boolean }
+  | { type: "status"; provider: Provider; version: string; signedIn: boolean }
   | { type: "session"; id: string }
   | { type: "delta"; text: string }
   | { type: "done" | "cancelled" }
@@ -16,8 +17,12 @@ export type Event =
 
 export function parseRequest(input: unknown): Request {
   if (input && typeof input === "object" && "type" in input) {
-    if (input.type === "status" || input.type === "cancel")
-      return { type: input.type };
+    if (input.type === "cancel") return { type: "cancel" };
+    const provider = "provider" in input ? input.provider : undefined;
+    if (provider !== undefined && provider !== "claude" && provider !== "codex")
+      throw new Error("Invalid provider.");
+    const selection: { provider?: Provider } = provider ? { provider } : {};
+    if (input.type === "status") return { type: "status", ...selection };
     if (
       input.type === "send" &&
       "prompt" in input &&
@@ -30,7 +35,7 @@ export function parseRequest(input: unknown): Request {
         sessionId === undefined ||
         (typeof sessionId === "string" && sessionPattern.test(sessionId))
       ) {
-        return { type: "send", prompt: input.prompt, sessionId };
+        return { type: "send", ...selection, prompt: input.prompt, sessionId };
       }
     }
   }

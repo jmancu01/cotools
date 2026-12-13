@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export function extensionId(key) {
@@ -31,7 +31,7 @@ const key = readFileSync(
 );
 const origin = "chrome-extension://" + extensionId(key) + "/";
 
-export function install({ support, hosts, claude, uninstall = false }) {
+export function install({ support, hosts, claude, codex, uninstall = false }) {
   const launcher = join(support, "launch");
   const script = join(support, "host.mjs");
   const manifest = join(hosts, name + ".json");
@@ -46,21 +46,24 @@ export function install({ support, hosts, claude, uninstall = false }) {
       rmSync(path, { force: true });
     return;
   }
-  if (!claude)
+  if (!claude && !codex)
     throw new Error(
-      "Install Claude Code and make claude available on PATH first.",
+      "Install Claude Code or Codex and make its CLI available on PATH first.",
     );
-  accessSync(claude, constants.X_OK);
+  for (const binary of [claude, codex])
+    if (binary) accessSync(binary, constants.X_OK);
   mkdirSync(hosts, { recursive: true });
   const workspace = join(support, "workspace");
   mkdirSync(workspace, { recursive: true, mode: 0o700 });
   copyFileSync(new URL("../dist/host.mjs", import.meta.url), script);
-  const command = [process.execPath, script, claude, origin]
+  const command = [process.execPath, script, claude ?? "", codex ?? "", origin]
     .map(quote)
     .join(" ");
   writeFileSync(
     launcher,
-    "#!/bin/sh\ncd " +
+    "#!/bin/sh\nexport PATH=" +
+      quote(dirname(process.execPath)) +
+      ':"$PATH"\ncd ' +
       quote(workspace) +
       " || exit 1\nexec " +
       command +
@@ -72,7 +75,7 @@ export function install({ support, hosts, claude, uninstall = false }) {
     JSON.stringify(
       {
         name,
-        description: "Cotools local Claude Code bridge",
+        description: "Cotools local CLI bridge",
         path: launcher,
         type: "stdio",
         allowed_origins: [origin],
@@ -89,13 +92,23 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     throw new Error("The installer currently supports macOS only.");
   const base = join(homedir(), "Library/Application Support");
   const uninstall = process.argv.includes("--uninstall");
-  const claude = process.env.PATH.split(":")
-    .map((dir) => resolve(dir, "claude"))
-    .find((file) => existsSync(file));
+  const findCLI = (name) =>
+    process.env.PATH.split(":")
+      .filter(Boolean)
+      .map((dir) => resolve(dir, name))
+      .find((file) => {
+        try {
+          accessSync(file, constants.X_OK);
+          return true;
+        } catch {
+          return false;
+        }
+      });
   install({
     support: join(base, "Cotools"),
     hosts: join(base, "Google/Chrome/NativeMessagingHosts"),
-    claude,
+    claude: findCLI("claude"),
+    codex: findCLI("codex"),
     uninstall,
   });
   console.log(
