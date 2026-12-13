@@ -67,7 +67,7 @@ export function HealthProvider({
   const task = useRef<AbortController | null>(null);
   // A repair reloads the tab and uses the native host, so it waits for an
   // idle, connected native agent.
-  const blocked = state.running.length
+  const blocked = state.running.size
     ? "Available when the current reply finishes."
     : state.api
       ? "Choose Claude Code or Codex to repair with AI."
@@ -78,16 +78,16 @@ export function HealthProvider({
           : undefined;
   const ready = scripts && !blocked && !working;
   const editing = state.chats.find((c) => c.id === state.active)?.appKeys[0];
-  const wasRunning = useRef(!!state.running.length);
+  const wasRunning = useRef(!!state.running.size);
   useEffect(() => {
     // The agent's reloads can fail checks mid-turn. Resample the page when
     // the turn ends so a deferred prompt reflects the page as it was left.
-    if (wasRunning.current && !state.running.length && tabId && scripts)
+    if (wasRunning.current && !state.running.size && tabId && scripts)
       void browser.runtime
         .sendMessage({ to: "app-monitor", tabId })
         .catch(() => {});
-    wasRunning.current = !!state.running.length;
-  }, [state.running.length]);
+    wasRunning.current = !!state.running.size;
+  }, [state.running.size]);
   useEffect(() => {
     let rev = 0;
     const key = tabId && healthKey(tabId);
@@ -140,7 +140,7 @@ export function HealthProvider({
   const stop = () => task.current?.abort();
   useEffect(
     () => stop,
-    [tabId, state.running.length, state.provider, state.account, state.api, scripts],
+    [tabId, state.running.size, state.provider, state.account, state.api, scripts],
   );
   useEffect(() => {
     setNotice(undefined);
@@ -195,7 +195,7 @@ export function HealthProvider({
         items,
         tabId,
         ready,
-        busy: !!state.running.length,
+        busy: !!state.running.size,
         blocked,
         editing,
         working,

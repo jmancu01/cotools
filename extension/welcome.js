@@ -1,8 +1,7 @@
-import { sp, esc, ic, svg, claudeMark, gptMark, googleMark } from './brand.js';
+import { sp, esc, ic, svg, claudeMark, gptMark } from './brand.js';
 import { liquidLogo } from './logo.js';
 import { getSettings, saveSettings, APP } from './connect.js';
 import { AGENTS, accountOf, nativeStatus, signIn } from './ai.js';
-import { builtinStatus, prepareBuiltin } from './builtin.js';
 import { WELCOME } from './sites.js';
 import { HOST_VERSION } from './host-version.js';
 import { buildInstaller, saveInstaller } from './installer.js';
@@ -20,7 +19,7 @@ try {
 const button = (label, attr, variant = 'primary') => `<button type="button" data-ui="button" data-variant="${variant}" data-wide data-${attr}>${label}</button>`;
 const waiting = text => `<p data-ui="status" data-live role="status">${text}</p>`;
 const change = '<button type="button" data-ui="button" data-variant="ghost" data-size="small" data-change>Change model</button>';
-const modelNames = { anthropic: 'Anthropic API', openai: 'OpenAI API', builtin: 'Gemini Nano' };
+const modelNames = { anthropic: 'Anthropic API', openai: 'OpenAI API' };
 const GRID = '<rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8"/>';
 const KEY = '<circle cx="7.5" cy="16.5" r="4.5"/><path d="M10.7 13.3 20 4M17 7l3 3M14.3 9.7l2.3 2.3"/>';
 // A card heading with its mark, and one row per other way to start.
@@ -46,16 +45,8 @@ function reset() {
   return controller.signal;
 }
 
-async function start() {
-  const signal = reset();
-  const status = await builtinStatus();
-  if (signal.aborted) return;
-  // Gemini Nano is the free fallback: it runs on this computer, but its apps are simpler than an agent's.
-  const nano = {
-    available: ['Use Gemini Nano', 'Free and on this computer. Simpler results.'],
-    downloadable: ['Download Gemini Nano', 'Free one-time download. Simpler results.'],
-    downloading: ['Continue Gemini Nano download', 'Free and on this computer. Simpler results.'],
-  }[status];
+function start() {
+  reset();
   show('connect', 'Make the browser yours.', 'Build a small app or try one that’s ready to use.',
     lead(`<span class="pair">${claudeMark(14)}${gptMark(14)}</span>`, 'Connect your agent',
       'Use Claude Code or Codex with the subscription you already have. Best results for apps and website changes.'),
@@ -64,32 +55,7 @@ async function start() {
     `<div data-ui="list" data-variant="flat" class="ways">
       ${way('apps', svg(GRID, 18, 1.7), 'Browse apps and templates', 'Ready to use, no setup needed')}
       ${way('models', svg(KEY, 18, 1.7), 'Use an API key', 'Anthropic or OpenAI', true)}
-      ${nano ? way('nano', googleMark(18), ...nano) : ''}
     </div>`);
-}
-
-async function useNano() {
-  const signal = reset();
-  show('connect', 'Getting Gemini Nano ready.', 'Keep this tab open while Chrome prepares the model.',
-    '<h2>Gemini Nano</h2>', waiting('Starting…') + button('Cancel', 'change', 'ghost'));
-  try {
-    await prepareBuiltin(signal, part => {
-      if (!signal.aborted) $('#card [role=status]').textContent = `Downloading… ${Math.round(part * 100)}%`;
-    });
-  } catch {
-    if (signal.aborted) return;
-    await start();
-    $('#error').textContent = 'Chrome couldn’t start Gemini Nano. Check your connection and free disk space, then try again.';
-    return;
-  }
-  if (signal.aborted) return;
-  const saved = await getSettings();
-  if (signal.aborted) return;
-  const agent = AGENTS[saved.provider];
-  const lastNative = agent ? { provider: agent, account: accountOf(saved), model: saved.model } : saved.lastNative;
-  settings = { ...saved, provider: 'builtin', account: undefined, model: undefined, lastNative };
-  await saveSettings(settings);
-  if (!signal.aborted) await checkScripts(signal, true);
 }
 
 // Keep only one check or sign-in alive. The user may switch agents while a CLI is starting.
@@ -175,14 +141,7 @@ async function checkScripts(signal, refresh = false) {
   const step = allowed ? 'done' : 'allow';
   const source = modelNames[settings.provider] || APP[agent];
   if (refresh || document.body.dataset.step !== step) {
-    if (settings.provider === 'builtin') {
-      show(step, 'Gemini Nano is ready.', 'Start with a small app. You can review it before it runs.',
-        '<h2>Try a first prompt</h2>',
-        `<div data-ui="list"><button type="button" data-ui="item" data-example><span data-part="tile">${ic('clock')}</span><b>Build a five-minute timer in the side panel</b>${ic('right')}</button></div>
-        ${button('Open Tansy', 'open')}
-        ${allowed ? '' : '<p>To change websites too, turn on “Allow User Scripts” in Chrome.</p>' + button('Open extension settings', 'settings', 'secondary')}
-        ${button('Connect Claude Code or Codex', 'connect', 'ghost')}`);
-    } else if (!allowed) {
+    if (!allowed) {
       show(step, `${source} is ready.`, 'One switch lets Tansy run your changes on websites.',
         '<h2>Let Tansy change pages</h2>',
         `<ol data-ui="steps"><li>Open the extension’s settings in Chrome.</li><li>Turn on “Allow User Scripts”.</li><li>Come back here.</li></ol>
@@ -205,9 +164,7 @@ async function load(force = false) {
   settings = saved;
   const selected = AGENTS[saved.provider] || 'claude';
   if (!force && modelNames[saved.provider]) {
-    const valid = saved.provider === 'builtin' ? await builtinStatus() === 'available'
-      : saved.apiKey && (saved.provider === 'anthropic' || saved.apiModel || saved.model);
-    if (signal.aborted) return;
+    const valid = saved.apiKey && (saved.provider === 'anthropic' || saved.apiModel || saved.model);
     if (valid) return checkScripts(signal, true);
   }
   const existing = !force && !!saved.native && !!AGENTS[saved.provider];
@@ -232,19 +189,14 @@ async function handleClick(button) {
   const data = button.dataset;
   if ('change' in data) return start();
   if ('connect' in data) return load(true);
-  if ('nano' in data) return useNano();
   if ('download' in data) return saveInstaller(installer);
   if ('continue' in data) return useAgent();
   if ('login' in data || 'retry' in data) return checkAgent(agent, { login: 'login' in data, selectedAccount: account });
   if ('settings' in data) return chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
-  if (['apps', 'models', 'try', 'open', 'example'].some(key => key in data)) {
+  if (['apps', 'models', 'try', 'open'].some(key => key in data)) {
     await chrome.sidePanel.open({ windowId });
     if ('apps' in data) await chrome.storage.session.set({ openApps: true, handoffWindow: windowId });
     if ('models' in data) await chrome.storage.session.set({ openSettings: true, handoffWindow: windowId });
-    if ('example' in data || ('open' in data && settings.provider === 'builtin')) {
-      const firstPrompt = 'example' in data ? button.querySelector('b').textContent : '';
-      await chrome.storage.session.set({ firstPrompt, handoffWindow: windowId, firstMode: 'tool' });
-    }
     if ('try' in data) {
       const { ask, url } = WELCOME[data.try];
       await chrome.storage.session.set({ firstPrompt: ask, handoffWindow: windowId, firstMode: modelNames[settings.provider] ? 'tool' : 'agent' });
@@ -275,6 +227,5 @@ chrome.windows.getCurrent().then(async window => {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.settings) load();
   });
-  if (location.hash === '#nano') await start();
-  else await load(location.hash === '#connect');
+  await load(location.hash === '#connect');
 }).catch(error => { $('#error').textContent = error.message; });

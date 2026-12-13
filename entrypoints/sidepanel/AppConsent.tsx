@@ -1,40 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import type { Consent as Request } from "../../shared/chat/protocol";
 
-type Request = { name: string } | { sites: string[]; main: boolean };
-
-// Never carry approval across turns, reconnects or concurrent agent requests.
-export function useAppConsent() {
-  const [request, setRequest] = useState<Request>();
-  const pending = useRef<((allow: boolean) => void) | undefined>(undefined);
-  const owner = useRef("");
-  function ask(next: Request, chat: string) {
-    if (pending.current) return Promise.resolve(false);
-    return new Promise<boolean>((resolve) => {
-      pending.current = resolve;
-      owner.current = chat;
-      setRequest(next);
-    });
-  }
-  function answer(allow: boolean) {
-    pending.current?.(allow);
-    pending.current = undefined;
-    setRequest(undefined);
-  }
-  return {
-    // Each chat asks for itself, so one finishing never dismisses another's question.
-    for: (chat: string) => ({
-      confirmScope: (sites: string[], main: boolean) =>
-        ask({ sites, main }, chat),
-      confirmDelete: (name: string) => ask({ name }, chat),
-    }),
-    cancel: (chat?: string) => {
-      if (chat === undefined || owner.current === chat) answer(false);
-    },
-    dialog: request && <ConsentDialog request={request} answer={answer} />,
-  };
-}
-
-function ConsentDialog({
+export function ConsentDialog({
   request,
   answer,
 }: {

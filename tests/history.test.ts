@@ -29,7 +29,7 @@ test("A browser chat keeps its CLI session and app when switching to a builder a
     id: "new",
     text: "Ready",
   });
-  state = reducer(state, { type: "done" });
+  state = reducer(state, { type: "done", chatId: "new" });
   assert.equal(state.chats[0]?.sessionId, undefined);
   assert.deepEqual(state.chats[0]?.appKeys, ["clock"]);
   state = reducer(
@@ -52,17 +52,16 @@ test("A browser chat keeps its CLI session and app when switching to a builder a
 test("Retry replaces just the failed builder turn", () => {
   const start = { type: "start", id: "test", prompt: "Prompt" } as const;
   let state = reducer({ ...initial, access: "restricted" }, start);
-  state = reducer(state, { type: "error", message: "offline" });
+  state = reducer(state, { type: "error", message: "offline", chatId: "test" });
   state = reducer(state, { ...start, retry: true });
   assert.deepEqual(state.chats[0]?.messages, [
     { role: "user", text: "Prompt" },
     { role: "assistant", parts: [] },
   ]);
   assert.equal(reducer(state, { type: "clear" }), state);
-  // A new chat can start while this one works.
-  const opened = reducer(state, { type: "open", access: "full" });
-  assert.equal(opened.active, undefined);
-  assert.deepEqual(opened.running, state.running);
+  assert.ok(
+    reducer(state, { type: "open", access: "full" }).running.has("test"),
+  );
 });
 
 test("API chats stay in the builder. Browser restores the user's native account", () => {
@@ -119,10 +118,10 @@ test("A native HTML preview retains its CLI session, site link and streamed repl
       prompt: "Add a panel clock",
     },
   );
-  state = reducer(state, { type: "session", id: "session" });
-  state = reducer(state, { type: "delta", text: "Here " });
+  state = reducer(state, { type: "session", chatId: "mixed", id: "session" });
+  state = reducer(state, { type: "delta", chatId: "mixed", text: "Here " });
   state = reducer(state, { type: "link", id: "mixed", key: "clock" });
-  state = reducer(state, { type: "delta", text: "it is." });
+  state = reducer(state, { type: "delta", chatId: "mixed", text: "it is." });
   const [chat] = normalize(JSON.parse(JSON.stringify(state.chats)));
   assert.equal(chat?.access, "full");
   assert.equal(chat?.sessionId, "session");
@@ -177,31 +176,4 @@ test("Opening an app focuses the right record in a shared chat without granting 
   assert.deepEqual(again.chats[0]?.appKeys, ["site::same", "same"]);
   const restored = reducer(again, { type: "open", id: "shared", key: "same" });
   assert.deepEqual(restored.chats[0]?.appKeys, ["same", "site::same"]);
-});
-
-test("two chats work at once and each keeps its own reply", () => {
-  let state = reducer(initial, { type: "start", id: "a", prompt: "A" });
-  state = reducer({ ...state, active: undefined }, { type: "start", id: "b", prompt: "B" });
-  state = reducer(state, { type: "delta", chat: "a", text: "for a" });
-  state = reducer(state, { type: "delta", chat: "b", text: "for b" });
-  const reply = (id: string) => {
-    const last = state.chats.find((c) => c.id === id)?.messages.at(-1);
-    return last?.role === "assistant" ? last : undefined;
-  };
-  assert.deepEqual(reply("a")?.parts, [{ kind: "text", text: "for a" }]);
-  assert.deepEqual(reply("b")?.parts, [{ kind: "text", text: "for b" }]);
-  // The panel's own connection failing touches neither turn.
-  state = reducer(state, { type: "error", chat: "", message: "signed out" });
-  assert.deepEqual(state.running, ["a", "b"]);
-  state = reducer(state, { type: "offline", chat: "a" });
-  assert.deepEqual(state.running, ["b"]);
-  assert.ok(reply("a")?.failed);
-  assert.equal(reply("b")?.failed, undefined);
-  // A follow-up sent off screen leaves the view where it is.
-  state = reducer({ ...state, active: "b" }, { type: "start", id: "a", prompt: "More", background: true });
-  assert.equal(state.active, "b");
-  assert.deepEqual(state.running, ["b", "a"]);
-  // Working chats survive Remove and Clear.
-  assert.equal(reducer(state, { type: "remove", id: "a" }), state);
-  assert.equal(reducer(state, { type: "clear" }).chats.length, 2);
 });

@@ -399,6 +399,41 @@ test("An approved AI tool reaches the selected native provider without folder sy
   assert(!messages.some((m) => m.op === "poll" || m.op === "ai"));
 });
 
+test("An extension reload defers page apps until permission returns and rechecks each revision", async () => {
+  const { chrome, send, restore, granted, local, scripts } = setup();
+  granted.add("history");
+  for (const id of ["same", "edited", "stopped", "revoked"]) {
+    const capabilities = id === "revoked" ? ["history"] : [];
+    await send("save", { id, html: html({ capabilities }) });
+    await send("approve", { id, capabilities });
+    await send("run", { id });
+  }
+  const oldToken = local.data.tokens.same;
+  const getScripts = chrome.userScripts.getScripts;
+  chrome.userScripts.getScripts = async () => {
+    throw new Error("Disabled");
+  };
+  await restore();
+  await send("resumePages");
+  assert.deepEqual(local.data.running, {});
+  assert.deepEqual(Object.keys(local.data.tokens), []);
+  await send("save", { id: "edited", html: html({}, "1") });
+  await send("stop", { id: "stopped" });
+  granted.clear();
+  chrome.userScripts.getScripts = getScripts;
+  await send("resumePages");
+  assert.deepEqual(local.data.running, { same: true });
+  assert.deepEqual(local.data.deferredPages, {});
+  assert(scripts.has("tool:same"));
+  assert(!scripts.has("tool:edited"));
+  assert(!scripts.has("tool:revoked"));
+  assert(!scripts.has("tool:stopped"));
+  const token = local.data.tokens.same;
+  assert.notEqual(token, oldToken);
+  await send("resumePages");
+  assert.equal(local.data.tokens.same, token);
+});
+
 test("Restart does not resume a saved tool with missing permissions", async () => {
   const { send, restore, granted, local, messages } = setup();
   const id = "audit";

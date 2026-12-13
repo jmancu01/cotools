@@ -2,6 +2,16 @@
 
 Use one chat to inspect a website, change it or build an app for the page, side panel or background. With Claude Code or Codex, you can do all three in the same conversation.
 
+Choose **New chat** while a reply is running to work in parallel in one Chrome window. The **Menu** shows activity, approvals and queued messages. Switching back to a web tab brings up the last chat you sent a message from on that tab while the background session is active. You can also select any chat manually.
+
+With Claude Code or Codex, the browser agent can inspect and interact with its target tab in the background. Screenshots require the target to be visible. If you switch tabs, the current reply keeps its target and a new message uses the tab selected when you send it. For independent work, use separate tabs. Two chats targeting the same tab share that page.
+
+Press **Enter** during a reply to queue another message in that chat. Each message keeps its attachments and target tab. Replies run in order within each chat. Drag to reorder messages or use **Alt + ↑/↓** on a row. Press **↑** in an empty composer to edit the last queued message. **Cmd/Ctrl + Enter** stops the current reply and sends your draft immediately. **Stop response** affects only that chat.
+
+You can close the panel after sending. Keep Chrome and any target tabs open. The toolbar badge shows the number of running chats or **!** when a chat needs approval. Reopen the panel to answer. Provider timeouts still apply.
+
+Stopping or failing a reply pauses its queue. If Chrome exits or the background process restarts, Tansy marks unfinished replies as interrupted and leaves pending messages paused. Check any changes already made before retrying. Use **Resume queue** to continue or remove individual messages.
+
 Open **Menu → Apps** to find saved apps and templates. Select an app to see its code, version and chats. **Undo** and **Redo** swap the current and previous revision without a model call. Running state and permission grants stay separate from revision history.
 
 - Site customizations save automatically for the current host. Tansy asks before expanding a change to other hosts or allowing access to the site’s own JavaScript. Ask for a temporary preview to try a change first. Use **Remove with AI** to remove one feature.
@@ -9,7 +19,7 @@ Open **Menu → Apps** to find saved apps and templates. Select an app to see it
 
 ## Start with the extension
 
-Load the prebuilt `build/chrome` folder in Chrome 138 or later using **Developer mode → Load unpacked**. Choose **Browse apps and templates** for ready-made apps. On supported computers, choose **Use Gemini Nano** or **Download Gemini Nano** to build simple HTML apps locally for free. Chrome controls model availability and the initial download. Try the side panel timer without enabling user scripts. To change websites, turn on **Allow User Scripts** in the extension details.
+Load the prebuilt `build/chrome` folder in Chrome 138 or later using **Developer mode → Load unpacked**. Choose **Browse apps and templates** for ready-made apps. To change websites, turn on **Allow User Scripts** in the extension details.
 
 For the full browser agent on macOS, choose **Connect Claude Code or Codex**. Install the corresponding CLI and download the connector. Paste the setup prompt into your agent or run the displayed command in Terminal. If you saved the script outside Downloads, adjust its path. Keep the setup tab open to finish signing in. The installer reuses Node.js 22+ or downloads a private, checksum-verified copy from nodejs.org for Apple Silicon or Intel. It does not require a global Node installation or pnpm.
 
@@ -27,7 +37,7 @@ pnpm run setup
 3. In Tansy **Details**, enable **Allow User Scripts**. Pin Tansy and open its side panel.
 4. Select an account or model under the message box. **Menu → Settings** also lets you manage accounts and reopen setup.
 
-Run `pnpm run setup` again after updating, then reload Tansy in Chrome. The command builds the extension and installs the matching local host. Remove that host with `pnpm uninstall:host`.
+Run `pnpm run setup` again after updating, then reload Tansy in Chrome. If the panel cannot connect to a previous background version, finish any active work, copy unsent drafts, click **Reload Tansy** and reopen the panel. The command builds the extension and installs the matching local host. Remove that host with `pnpm uninstall:host`.
 
 The new native host is `com.tansy.bridge` and the MCP server is `tansy`. If you use a Claude MCP allowlist, include `tansy`.
 
@@ -35,7 +45,7 @@ The new native host is `com.tansy.bridge` and the MCP server is `tansy`. If you 
 
 The extension keeps the original browser agent's ID. An older unpacked extension loaded from `extension/` has separate Chrome storage. Save copies of any HTML you need from its Code view before removing it. Files in a synced folder can be paired again. The unified build does not import another extension's chats, keys or approvals.
 
-For HTML apps only, `pnpm build` works without installing the host. Select Chrome's built-in model when available. Adding an Anthropic or OpenAI-compatible API key is not offered yet; keys saved earlier keep working and are stored in the local Chrome profile. API calls may incur charges.
+For HTML apps only, `pnpm build` works without installing the host. Adding an Anthropic or OpenAI-compatible API key is not offered yet; keys saved earlier keep working and are stored in the local Chrome profile. API calls may incur charges.
 
 ## Access and execution
 

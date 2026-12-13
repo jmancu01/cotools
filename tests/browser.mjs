@@ -70,6 +70,7 @@ const installed = !!process.env.TANSY_CHROME;
 const launch = async () => {
   const context = await chromium.launchPersistentContext(profile, {
     channel: installed ? "chrome" : "chromium",
+    executablePath: installed ? process.env.CHROME : undefined,
     headless: true,
     viewport: { width: 900, height: 700 },
     ignoreDefaultArgs: installed ? ["--disable-extensions"] : [],
@@ -148,18 +149,275 @@ try {
   await panel.getByText("Resumed conversation").waitFor();
   await done();
   await panel.getByTitle("New chat").click();
-  await send("Wait");
-  await panel.getByText("Hello 🌊").waitFor();
-  await panel.getByTitle("Stop response").click();
-  await done();
   await send("Fail");
   await panel.getByText(/Fake failure detail/).waitFor();
   console.log("Chat, resume, stop and error details passed.");
+
+  const openRecent = async (title) => {
+    await button("Menu").click();
+    await panel.locator("#past").getByText(title, { exact: true }).click();
+  };
+  const pending = panel.getByRole("region", { name: "Queued messages" });
+  await panel.getByTitle("New chat").click();
+  await send("Wait");
+  await panel.getByText("Hello 🌊").waitFor();
+  await send("First queued");
+  await pending.getByText("First queued").waitFor();
+  await send("Discard me");
+  await pending
+    .getByRole("button", { name: "Remove queued message Discard me" })
+    .click();
+  await send("Second queued");
+  await pending.getByText("Second queued").waitFor();
+  await pending
+    .locator("li")
+    .filter({ hasText: "Second queued" })
+    .press("Alt+ArrowUp");
+  await pending.locator("li").first().getByText("Second queued").waitFor();
+  await panel.reload();
+  await ready();
+  await pending.locator("li").first().getByText("Second queued").waitFor();
+  await pending.locator("li").first().press("Alt+ArrowDown");
+  await pending.locator("li").first().getByText("First queued").waitFor();
+  await message.press("ArrowUp");
+  await panel.waitForFunction(
+    () => document.querySelector("#msg").value === "Second queued",
+  );
+  await message.press("Enter");
+  await pending.getByText("Second queued").waitFor();
+  await button("New chat").click();
+  await send("Parallel wait");
+  await panel.getByText("Still running").waitFor();
+  await panel.getByText("2 running").waitFor();
+  await openRecent("Wait");
+  await button("Stop response").click();
+  await button("Resume queue").waitFor();
+  await panel.getByText("1 running").waitFor();
+  await button("Resume queue").click();
+  await openRecent("Parallel wait");
+  await button("Stop response").waitFor();
+  await panel.waitForFunction(async () => {
+    const { chats } = await chrome.storage.local.get("chats");
+    const chat = chats.find((c) => c.title === "Wait");
+    return chat?.messages.length === 6 && !chat.interrupted;
+  });
+  const records = await panel.evaluate(
+    async () => (await chrome.storage.local.get("chats")).chats,
+  );
+  const first = records.find((c) => c.title === "Wait");
+  const second = records.find((c) => c.title === "Parallel wait");
+  assert.notEqual(first.sessionId, second.sessionId);
+  assert.equal(first.messages[1].stopped, true);
+  assert.deepEqual(
+    first.messages.filter((m) => m.role === "user").map((m) => m.text),
+    ["Wait", "First queued", "Second queued"],
+  );
+  for (const index of [3, 5])
+    assert.equal(
+      first.messages[index].parts[0].text,
+      first.messages[index - 1].text + " " + first.sessionId,
+    );
+  await send("Fail");
+  await pending.getByText("Fail").waitFor();
+  await send("After failure");
+  await pending.getByText("After failure").waitFor();
+  await button("Stop response").click();
+  await button("Resume queue").click();
+  await panel.getByText(/Fake failure detail/).waitFor();
+  await button("Resume queue").waitFor();
+  await panel.reload();
+  await ready();
+  await pending.getByText("After failure").waitFor();
+  await button("Resume queue").click();
+  await panel.getByText("Resumed conversation").waitFor();
+  await done();
+  console.log(
+    "Parallel sessions, FIFO, scoped stop, failure pause and reload passed.",
+  );
 
   const site = await context.newPage();
   site.setDefaultTimeout(8000);
   await site.goto(siteUrl);
   await site.bringToFront();
+  // The two MCP sessions are open together. Finish the first in the
+  // background, then check both its queued tool call and its unsent draft.
+  await button("New chat").click();
+  await send("Hold videos");
+  await site.waitForFunction(() => document.body.dataset.hold === "yes");
+  await send("Read the new tab");
+  await pending.getByText("Read the new tab").waitFor();
+  assert.equal(
+    await panel.locator(".turn-host").textContent(),
+    new URL(siteUrl).host,
+  );
+  assert.equal(
+    await pending.locator("li small").textContent(),
+    new URL(siteUrl).host,
+  );
+  await message.fill("Keep this draft");
+  const flowTab = await context.newPage();
+  await flowTab.goto(siteUrl + "flow");
+  await flowTab.bringToFront();
+  await panel.getByText(/Next message goes to/).waitFor();
+  await button("New chat").click();
+  await send("Hold flow");
+  await flowTab.waitForFunction(() => document.body.dataset.hold === "yes");
+  await site.evaluate(() => document.dispatchEvent(new Event("release")));
+  await panel.getByText("1 running").waitFor();
+  assert.equal(await panel.getByText("New target is Videos").count(), 0);
+  await site.bringToFront();
+  await panel.getByText("New target is Videos").waitFor();
+  assert.equal(await message.inputValue(), "Keep this draft");
+  await flowTab.bringToFront();
+  await button("Stop response").waitFor();
+  assert.equal(await message.inputValue(), "");
+  // The most recent reply belongs to the other tab.
+  await panel.reload();
+  await ready();
+  await button("Stop response").waitFor();
+  await flowTab.evaluate(() => document.dispatchEvent(new Event("release")));
+  await panel.getByText("Released Flow").waitFor();
+  await done();
+  await flowTab.close();
+  await site.bringToFront();
+  await panel.getByText("Released Videos").waitFor();
+  console.log("Two live MCP sessions, queued tab ownership and drafts passed.");
+
+  // A queued request must not run on a different document after a reload.
+  await button("New chat").click();
+  await send("Wait after reload");
+  await panel.getByText("Still running").waitFor();
+  await send("Read the new tab");
+  await pending.getByText("Read the new tab").waitFor();
+  await panel.waitForFunction(async () => {
+    const { chats } = await chrome.storage.local.get("chats");
+    return (
+      chats[0].title === "Wait after reload" && chats[0].queue?.length === 1
+    );
+  });
+  await panel.reload();
+  await ready();
+  await panel.getByText("Still running").waitFor();
+  await button("Stop response").click();
+  await button("Resume queue").waitFor();
+  await site.goto(siteUrl + "?different=1");
+  await site.bringToFront();
+  await button("Resume queue").click();
+  await panel.getByText(/target tab closed or changed/).waitFor();
+  assert.equal(await panel.getByText("New target is Videos").count(), 0);
+  await site.goto(siteUrl);
+  console.log(
+    "Reload reconnects to the running turn and queued targets reject URL changes.",
+  );
+
+  // Discard the entire panel document. Only the service worker can answer
+  // the MCP calls, consume the queue and hold the consent request now.
+  const panelUrl = panel.url();
+  const worker = context.serviceWorkers()[0];
+  const badge = () => worker.evaluate(() => chrome.action.getBadgeText({}));
+  await button("New chat").click();
+  await send("Hold videos");
+  await site.waitForFunction(() => document.body.dataset.hold === "yes");
+  await send("Try a wider scope");
+  await pending.getByText("Try a wider scope").waitFor();
+  await button("New chat").click();
+  await send("Parallel wait");
+  await panel.getByText("Still running").waitFor();
+  assert.equal(await badge(), "2");
+  await panel.goto("about:blank");
+  await site.evaluate(() => document.dispatchEvent(new Event("release")));
+  await worker.evaluate(async () => {
+    for (let i = 0; i < 160; i++) {
+      if ((await chrome.action.getBadgeText({})) === "!") return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error("No pending consent while the panel was closed");
+  });
+  await panel.goto(panelUrl);
+  await ready();
+  await panel.locator("#app-consent[open]").waitFor();
+  await panel.reload();
+  await ready();
+  await panel
+    .locator("#app-consent[open]")
+    .getByRole("button", { name: "Cancel" })
+    .click();
+  await panel.getByText("Scope denied.").waitFor();
+  await done();
+  assert.equal(await badge(), "1");
+  await button("Menu").click();
+  await panel
+    .locator("#past li")
+    .filter({ hasText: "Running" })
+    .getByText("Parallel wait", { exact: true })
+    .click();
+  await button("Stop response").click();
+  await done();
+  assert.equal(await badge(), "");
+  console.log(
+    "Panel teardown preserves both turns, the queue, live approvals and the badge.",
+  );
+
+  // Stop the worker itself in this temporary profile. Neither the running
+  // prompt nor its queue should be submitted again by a replacement worker.
+  await button("New chat").click();
+  await send("Wait after reload");
+  await panel.getByText("Still running").waitFor();
+  await send("Deferred queued");
+  await pending.getByText("Deferred queued").waitFor();
+  await panel.waitForFunction(async () => {
+    const { chats } = await chrome.storage.local.get("chats");
+    return (
+      chats[0].queue?.[0]?.text === "Deferred queued" && chats[0].sessionId
+    );
+  });
+  const control = await context.newCDPSession(panel);
+  await control.send("ServiceWorker.enable");
+  await control.send("ServiceWorker.stopAllWorkers");
+  await panel.getByText(/background session was interrupted/).waitFor();
+  await pending.getByText("Deferred queued").waitFor();
+  await button("Resume queue").click();
+  await panel.getByText(/^Deferred queued [a-f0-9-]+$/).waitFor();
+  await done();
+  await control.detach();
+  console.log(
+    "Worker interruption restores a paused queue without replaying side effects.",
+  );
+
+  await button("New chat").click();
+  await send("Wait");
+  await panel.getByText("Hello 🌊").waitFor();
+  await send("Later queued");
+  await pending.getByText("Later queued").waitFor();
+  await send("Priority queued");
+  await pending
+    .locator("li")
+    .filter({ hasText: "Priority queued" })
+    .getByTitle("Stop and send this now")
+    .click();
+  await panel.getByText(/^Later queued [a-f0-9-]+$/).waitFor();
+  await done();
+  const priority = await panel.evaluate(
+    async () => (await chrome.storage.local.get("chats")).chats[0],
+  );
+  assert.equal(priority.messages[1].stopped, true);
+  assert.deepEqual(
+    priority.messages.filter((m) => m.role === "user").map((m) => m.text),
+    ["Wait", "Priority queued", "Later queued"],
+  );
+  await send("Wait after reload");
+  await panel.getByText("Still running").waitFor();
+  await send("Remove one");
+  await pending.getByText("Remove one").waitFor();
+  await send("Remove two");
+  await pending.getByRole("button", { name: "Clear", exact: true }).click();
+  await pending.waitFor({ state: "detached" });
+  await message.fill("Shortcut queued");
+  await message.press("Control+Enter");
+  await panel.getByText(/^Shortcut queued [a-f0-9-]+$/).waitFor();
+  await done();
+  console.log("Queue reorder, edit, clear and both send-now controls passed.");
+
   const shortsHidden = (hidden) =>
     site.waitForFunction(
       (hidden) =>
@@ -493,11 +751,16 @@ try {
   }
   const restarted = await context.newPage();
   await restarted.goto("chrome-extension://" + id + "/sidepanel.html");
+  await restarted.locator("#msg").waitFor();
   await restarted.waitForFunction(
     async () =>
+      (await chrome.userScripts.getWorldConfigurations()).some(
+        (world) => world.worldId === "ts-tool-mark-videos" && world.messaging,
+      ) &&
       (await chrome.userScripts.getScripts()).some((s) =>
         s.id.endsWith("-css"),
       ) &&
+      (await chrome.storage.local.get("running")).running?.["mark-videos"] &&
       (await chrome.userScripts.getScripts()).some(
         (s) => s.id === "tool:mark-videos",
       ),
@@ -667,11 +930,20 @@ try {
   // Chats live in the menu: open it, find the chat, then remove one from history.
   await restarted.getByRole("button", { name: "Menu" }).click();
   const past = restarted.locator("#past");
-  await past.getByRole("button", { name: "Hide shorts", exact: true }).waitFor();
+  await past
+    .getByRole("button", { name: "Hide shorts", exact: true })
+    .waitFor();
   const before = await past.locator("li").count();
   await past.locator("li").last().getByTitle("Remove from history").click();
-  assert.equal(await past.locator("li").count(), before - 1);
-  console.log("Deleting an app removes it and keeps its chats, which are in the menu.");
+  await restarted.waitForFunction(
+    async (count) =>
+      document.querySelectorAll("#past li").length === count &&
+      (await chrome.storage.local.get("chats")).chats.length === count,
+    before - 1,
+  );
+  console.log(
+    "Deleting an app removes it and keeps its chats, which are in the menu.",
+  );
 
   // Upgrade a real profile with colliding legacy IDs, version history, a
   // paused site, an SDK permission, private data and both chat formats.
