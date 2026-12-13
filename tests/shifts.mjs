@@ -180,7 +180,9 @@ try {
 
   console.log('Onboarding');
   for (const [w, size, mobile] of screens)
-    await scenario(`welcome connect ${w}`, welcomeURL, size, async (tab, step) => {
+    await scenario(`welcome start ${w}`, welcomeURL, size, visible('[data-apps]'), { mobile });
+  for (const [w, size, mobile] of screens)
+    await scenario(`welcome connect ${w}`, welcomeURL + "#connect", size, async (tab, step) => {
       await visible('[data-continue]')(tab);
       await step('pick Codex', click('[data-agent=codex]'));
       await visible('[data-agent=codex][aria-checked=true]')(tab);

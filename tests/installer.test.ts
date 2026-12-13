@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -36,8 +38,10 @@ test(
       new Response(readFileSync(bundled[path]!))) as typeof fetch;
     t.after(() => (globalThis.fetch = realFetch));
     const { buildInstaller } = await import("../extension/installer.js");
-    const { name, script } = await buildInstaller();
+    const { name, script, prompt } = await buildInstaller();
     assert.match(name, /^tansy-connect-[0-9a-f]{8}\.sh$/);
+    assert.ok(prompt.includes(createHash("sha256").update(script).digest("hex")));
+    assert.ok(prompt.includes(`sh ~/Downloads/${name}`));
 
     const home = mkdtempSync(join(tmpdir(), "tansy-home-"));
     t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -56,6 +60,58 @@ test(
     };
     const output = execFileSync("sh", [file], { env, encoding: "utf8" });
     assert.match(output, /Registered chrome-extension:\/\//);
+
+    const runtime = join(
+      home,
+      "Library/Application Support/Tansy/runtime/node",
+    );
+    assert.equal(existsSync(runtime), false);
+
+    // Exercise the fallback offline. Mask Homebrew's Node and serve an archive
+    // containing a tiny launcher for the Node already running these tests.
+    function executable(name: string, body: string) {
+      writeFileSync(join(bin, name), "#!/bin/sh\n" + body + "\n", {
+        mode: 0o755,
+      });
+    }
+    executable("node", "exit 1");
+    executable(
+      "curl",
+      'while [ "$1" != "-o" ]; do shift; done; cp "$HOME/archive" "$2"',
+    );
+    const version = script.match(/^  version=(v[0-9.]+)$/m)![1];
+    const arch =
+      execFileSync("uname", ["-m"], { encoding: "utf8" }).trim() === "arm64"
+        ? "arm64"
+        : "x64";
+    const folder = `node-${version}-darwin-${arch}`;
+    mkdirSync(join(home, folder, "bin"), { recursive: true });
+    writeFileSync(join(home, folder, "LICENSE"), "test");
+    writeFileSync(
+      join(home, folder, "bin/node"),
+      `#!/bin/sh\nif [ "$1" = --version ]; then echo ${version}; exit; fi\nexec "${process.execPath}" "$@"\n`,
+      { mode: 0o755 },
+    );
+    execFileSync("tar", ["-czf", "archive", folder], { cwd: home });
+    const rejected = spawnSync("sh", [file], { env, encoding: "utf8" });
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stderr, /verification failed/);
+    assert.equal(existsSync(runtime), false);
+
+    const digest = createHash("sha256")
+      .update(readFileSync(join(home, "archive")))
+      .digest("hex");
+    writeFileSync(file, script.replace(/sha=[a-f0-9]{64}/g, "sha=" + digest));
+    assert.match(
+      execFileSync("sh", [file], { env, encoding: "utf8" }),
+      /Downloading a private copy/,
+    );
+    assert.ok(existsSync(runtime));
+    executable("curl", "exit 1");
+    assert.doesNotMatch(
+      execFileSync("sh", [file], { env, encoding: "utf8" }),
+      /Downloading/,
+    );
 
     const manifest = JSON.parse(
       readFileSync(

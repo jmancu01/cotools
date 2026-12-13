@@ -7,7 +7,13 @@ Open **Menu → Apps** to find saved apps and templates. Select an app to see it
 - Site customizations save automatically for the current host. Tansy asks before expanding a change to other hosts or allowing access to the site’s own JavaScript. Ask for a temporary preview to try a change first. Use **Remove with AI** to remove one feature.
 - HTML apps have a preview and their own permissions. Review the code before choosing **Run** or **Open**. Synced files stay under folder control. Editing a synced app in chat creates a local copy with its own versions.
 
-## Install or update on macOS
+## Start with the extension
+
+Load the prebuilt `build/chrome` folder in Chrome 138 or later using **Developer mode → Load unpacked**. Choose **Browse apps and templates** for ready-made apps. On supported computers, choose **Use Gemini Nano** or **Download Gemini Nano** to build simple HTML apps locally for free. Chrome controls model availability and the initial download. Try the side panel timer without enabling user scripts. To change websites, turn on **Allow User Scripts** in the extension details.
+
+For the full browser agent on macOS, choose **Connect Claude Code or Codex**. Install the corresponding CLI and download the connector. Paste the setup prompt into your agent or run the displayed command in Terminal. If you saved the script outside Downloads, adjust its path. Keep the setup tab open to finish signing in. The installer reuses Node.js 22+ or downloads a private, checksum-verified copy from nodejs.org for Apple Silicon or Intel. It does not require a global Node installation or pnpm.
+
+## Build or update from source on macOS
 
 Use Chrome 138 or later, Node.js 22.12 or later and a signed-in Claude Code or Codex CLI on your PATH.
 
@@ -20,8 +26,6 @@ pnpm run setup
 2. Choose **Load unpacked** and select `build/chrome` (not `extension/`, which only holds source files). If you already loaded this build, use **Reload** on its existing card to retain apps and chats.
 3. In Tansy **Details**, enable **Allow User Scripts**. Pin Tansy and open its side panel.
 4. Select an account or model under the message box. **Menu → Settings** also lets you manage accounts and reopen setup.
-
-Users without the repository install the connector from onboarding: **Download connector**, then run the shown `sh` command. It needs Node.js 22 or later.
 
 Run `pnpm run setup` again after updating, then reload Tansy in Chrome. The command builds the extension and installs the matching local host. Remove that host with `pnpm uninstall:host`.
 

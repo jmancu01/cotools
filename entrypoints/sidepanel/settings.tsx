@@ -3,7 +3,7 @@ import {
   listAccounts,
   signIn,
   signOut,
-  builtinReady,
+  builtinStatus,
   listConnectors,
 } from "../../extension/ai.js";
 import {
@@ -68,7 +68,7 @@ export function applied(s: Settings, choice: Selection): Settings {
 export const apiNames = {
   anthropic: "Anthropic API",
   openai: "OpenAI API",
-  builtin: "Chrome built-in",
+  builtin: "Gemini Nano",
 };
 export function label(s: Selection) {
   return s.api ? apiNames[s.api] : providerName[s.provider];
@@ -76,7 +76,7 @@ export function label(s: Selection) {
 
 export function useAccounts() {
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [builtin, setBuiltin] = useState(false);
+  const [nano, setNano] = useState("unavailable");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const current = useRef<Promise<unknown> | null>(null);
@@ -84,9 +84,7 @@ export function useAccounts() {
     if (current.current) return current.current;
     setLoading(true);
     setError("");
-    void builtinReady()
-      .then(setBuiltin)
-      .catch(() => setBuiltin(false));
+    void builtinStatus().then(setNano);
     current.current = listAccounts({ native: true })
       .then((list: Account[]) => {
         setAccounts(list);
@@ -99,7 +97,14 @@ export function useAccounts() {
       });
     return current.current;
   }
-  return { accounts, builtin, error, loading, refresh };
+  return {
+    accounts,
+    builtin: nano !== "unavailable",
+    nano,
+    error,
+    loading,
+    refresh,
+  };
 }
 export type Sources = ReturnType<typeof useAccounts>;
 type Choose = (choice: Selection, settings?: Settings) => void;
@@ -466,7 +471,7 @@ export function SettingsView({
             </button>
           </div>
           <p className="note">
-            Chats run on this computer, on the plan you already pay for.
+            Connect Claude Code or Codex to use your existing plan.
           </p>
           <h2>Other models</h2>
           <div className="panel-card group">
@@ -495,7 +500,9 @@ export function SettingsView({
                   <small>
                     {p === "builtin"
                       ? sources.builtin
-                        ? "Runs on this computer, no key"
+                        ? sources.nano === "available"
+                          ? "Runs in Chrome for free"
+                          : "Download in Chrome for free"
                         : "Unavailable in this browser"
                       : p === "openai"
                         ? "Or any compatible service"
@@ -547,7 +554,8 @@ export function SettingsView({
                       },
                 );
                 setApi(undefined);
-                report("Saved");
+                if (api !== "builtin" || sources.nano === "available")
+                  report("Saved");
               }}
             >
               {api !== "builtin" && (

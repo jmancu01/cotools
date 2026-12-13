@@ -59,10 +59,14 @@ const chrome = await launch(path.join(root, 'build/chrome'));
 console.log('Welcome');
 const welcome = await chrome.open(`chrome-extension://${chrome.extensionId}/welcome.html`);
 await check('a missing connector offers a download and model settings without a pairing code', async () => {
+  await welcome.until(`!!document.querySelector('[data-connect]')`);
+  expect(await welcome.ev(`!!document.querySelector('[data-models]')`), 'missing model settings');
+  await welcome.ev(`Object.defineProperty(navigator, 'platform', {value:'MacIntel'}); document.querySelector('[data-connect]').click()`);
   await welcome.until(`!!document.querySelector('[data-retry]')`);
   expect(await welcome.ev(`/^sh ~\\/Downloads\\/tansy-connect-[0-9a-f]{8}\\.sh$/.test(document.querySelector('.prompt').textContent)`), 'missing install command');
   expect(await welcome.ev(`!!document.querySelector('[data-download]')`), 'missing download');
-  expect(await welcome.ev(`!!document.querySelector('[data-models]')`), 'missing model settings');
+  expect(await welcome.ev(`document.querySelector('[data-copy^="Help me"]')?.dataset.copy.includes(document.querySelector('#prompt').textContent)`), 'missing setup prompt');
+  expect(await welcome.ev(`document.body.innerText.includes('private copy')`), 'missing automatic Node setup');
   await welcome.shot(path.join(shots, 'setup.png'));
 });
 await check('switching agents ignores stale status and handles a signed-out CLI', async () => {

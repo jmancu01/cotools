@@ -207,6 +207,10 @@ function Root({
 
   function choose(choice: Selection, next: Settings = settings) {
     if (current.current.running) return;
+    if (choice.api === "builtin" && sources.nano !== "available") {
+      void browser.tabs.create({ url: "welcome.html#nano" });
+      return;
+    }
     const updated = applied(next, choice);
     if (choice.api && !current.current.api)
       updated.lastNative = selection(current.current);
@@ -224,8 +228,9 @@ function Root({
   useEffect(() => {
     let live = true;
     const handoff = async () => {
-      const { openSettings, firstPrompt, firstMode, handoffWindow } =
+      const { openApps, openSettings, firstPrompt, firstMode, handoffWindow } =
         await browser.storage.session.get([
+          "openApps",
           "openSettings",
           "firstPrompt",
           "firstMode",
@@ -233,8 +238,9 @@ function Root({
         ]);
       if (handoffWindow !== undefined && handoffWindow !== windowId) return;
       if (!live || current.current.running) return;
-      if (openSettings) setView({ screen: "settings" });
-      else if (typeof firstPrompt === "string" && firstPrompt) {
+      if (openApps) setView({ screen: "apps" });
+      else if (openSettings) setView({ screen: "settings" });
+      else if (typeof firstPrompt === "string") {
         const prefs = await getSettings();
         if (!live || current.current.running) return;
         if (prefs.provider)
@@ -244,9 +250,11 @@ function Root({
           undefined,
           firstMode === "tool" ? "restricted" : "full",
         );
+        if (prefs.provider === "builtin") setAttachment(false);
         setPrefill(firstPrompt);
       } else return;
       await browser.storage.session.remove([
+        "openApps",
         "firstPrompt",
         "firstMode",
         "openSettings",
@@ -259,7 +267,9 @@ function Root({
     ) => {
       if (
         area === "session" &&
-        (changes.firstPrompt?.newValue || changes.openSettings?.newValue)
+        (changes.firstPrompt?.newValue !== undefined ||
+          changes.openSettings?.newValue ||
+          changes.openApps?.newValue)
       )
         void handoff();
       if (area === "local" && changes.settings) {

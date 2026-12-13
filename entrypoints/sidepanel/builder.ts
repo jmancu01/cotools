@@ -2,6 +2,7 @@ import { pageControls } from "./tools";
 import { complete, decide } from "../../extension/ai.js";
 import {
   systemPrompt,
+  nanoPrompt,
   extractTool,
   connectorPrompt,
   proseOf,
@@ -53,6 +54,7 @@ export async function buildTool(options: Options) {
     writing,
   } = options;
   const tool = toolId ? await readTool(toolId) : undefined;
+  const nano = settings.provider === "builtin";
   const page = attachment.page ? options.page : null;
   const context = [];
   if (tool) context.push(`<current_tool>\n${tool.html}\n</current_tool>`);
@@ -61,7 +63,7 @@ export async function buildTool(options: Options) {
     signal.throwIfAborted();
     dispatch({ type: "activity", name: "Read " + page.host });
     context.push(
-      `<page url=${JSON.stringify(page.url)} title=${JSON.stringify(page.title)}>\n${outline}\n</page>`,
+      `<page url=${JSON.stringify(page.url)} title=${JSON.stringify(page.title)}>\n${nano ? outline.slice(0, 4000) : outline}\n</page>`,
     );
   }
   if (page && picks.length) {
@@ -74,7 +76,8 @@ export async function buildTool(options: Options) {
     });
     context.push(...describePicks(safe));
   }
-  const messages = (chat?.messages ?? []).flatMap((m) => {
+  const history = chat?.messages ?? [];
+  const messages = (nano ? history.slice(-4) : history).flatMap((m) => {
     if (m.role === "user") return [{ role: "user", content: m.text }];
     const content = m.parts
       .map((p) => (p.kind === "text" ? p.text : ""))
@@ -85,9 +88,8 @@ export async function buildTool(options: Options) {
   messages.push({ role: "user", content: [...context, text].join("\n\n") });
   const connectors =
     settings.provider === "claude-code" ? attachment.connectors : [];
-  const ui = await loadToolUI();
   const system =
-    systemPrompt(ui.icons) +
+    (nano ? nanoPrompt : systemPrompt((await loadToolUI()).icons)) +
     siteNotes(page?.host) +
     (connectors.length ? connectorPrompt(connectors.map(shortName)) : "");
   let streamed = "",

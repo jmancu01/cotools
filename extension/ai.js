@@ -4,7 +4,7 @@ import { chromeModel } from './builtin.js';
 import { native, approve } from './native.js';
 import { nativeStream, readReply } from './chat.js';
 
-export { builtinReady } from './builtin.js';
+export { builtinStatus } from './builtin.js';
 export const DEFAULT_MODEL = 'claude-opus-5-5';
 
 export const AGENTS = { 'claude-code': 'claude', codex: 'codex' }; // provider -> name the bridge uses

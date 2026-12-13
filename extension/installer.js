@@ -14,26 +14,61 @@ export async function buildInstaller() {
   const script = `#!/bin/sh
 # Installs the Tansy connector for this copy of the extension.
 set -eu
+umask 077
 PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
-if ! command -v node >/dev/null 2>&1; then
-  echo "Tansy needs Node.js 22 or later. Install it from https://nodejs.org and run this again." >&2
+if [ "$(uname -s)" != Darwin ]; then
+  echo "The Tansy connector requires macOS." >&2
   exit 1
 fi
-if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)'; then
-  echo "Tansy needs Node.js 22 or later. Yours is $(node --version)." >&2
+if ! command -v claude >/dev/null && ! command -v codex >/dev/null; then
+  echo "Install the Claude Code or Codex CLI first, then run this command again." >&2
   exit 1
 fi
 # The real path: the installer compares it with its own module URL.
 dir=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$dir"' EXIT
+runtime=node
+if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)' 2>/dev/null; then
+  # Pin both archives from https://nodejs.org/dist/v24.24.0/SHASUMS256.txt.
+  version=v24.24.0
+  case "$(uname -m)" in
+    arm64) arch=arm64; sha=a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14 ;;
+    x86_64) arch=x64; sha=584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272 ;;
+    *) echo "Unsupported Mac processor." >&2; exit 1 ;;
+  esac
+  support="$HOME/Library/Application Support/Tansy/runtime"
+  runtime="$support/node"
+  if [ ! -x "$runtime" ] || [ "$("$runtime" --version 2>/dev/null || true)" != "$version" ]; then
+    echo "Downloading a private copy of Node.js for Tansy…"
+    package="node-$version-darwin-$arch"
+    if ! curl --fail --silent --show-error --location --proto '=https' --retry 2 --connect-timeout 15 --max-time 300 -o "$dir/node.tar.gz" "https://nodejs.org/dist/$version/$package.tar.gz"; then
+      echo "Check your internet connection and run the command again." >&2
+      exit 1
+    fi
+    if ! (cd "$dir" && echo "$sha  node.tar.gz" | shasum -a 256 -c -); then
+      echo "Node.js verification failed. Download the latest connector and try again." >&2
+      exit 1
+    fi
+    tar -xzf "$dir/node.tar.gz" -C "$dir" "$package/bin/node" "$package/LICENSE"
+    if [ "$("$dir/$package/bin/node" --version)" != "$version" ]; then
+      echo "This version of Node.js cannot run on this Mac." >&2
+      exit 1
+    fi
+    mkdir -p "$support"
+    mv -f "$dir/$package/LICENSE" "$support/LICENSE"
+    mv -f "$dir/$package/bin/node" "$runtime"
+  fi
+fi
 mkdir -p "$dir/build/host" "$dir/scripts"
-` + write('extension-key.txt', chrome.runtime.getManifest().key) + parts.join('') + `node "$dir/scripts/install.mjs"
+` + write('extension-key.txt', chrome.runtime.getManifest().key) + parts.join('') + `"$runtime" "$dir/scripts/install.mjs"
 echo "Done. Go back to the Tansy tab."
 `;
   // Named by content, so an older download is never the one that runs.
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script));
-  const hash = [...new Uint8Array(digest)].slice(0, 4).map(n => n.toString(16).padStart(2, '0')).join('');
-  return { name: `tansy-connect-${hash}.sh`, script };
+  const sha256 = [...new Uint8Array(digest)].map(n => n.toString(16).padStart(2, '0')).join('');
+  const name = `tansy-connect-${sha256.slice(0, 8)}.sh`;
+  const prompt = `Help me install the Tansy connector on this Mac. Verify that ~/Downloads/${name} has SHA-256 ${sha256}. If it is missing or the hash differs, stop and tell me. Otherwise run sh ~/Downloads/${name} as my user. It can download a private copy of Node.js if needed. Report the result and remind me to return to the Tansy tab to sign in.`;
+  return { name, script, prompt };
 }
 
 export function saveInstaller({ name, script }) {

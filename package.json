@@ -17,11 +17,11 @@
     "test:browser": "pnpm build && node tests/browser.mjs",
     "build:sdk": "esbuild scripts/ai-sdk.js --bundle --format=esm --target=chrome138 --minify --legal-comments=eof --define:process.env.NODE_ENV='\"production\"' --outfile=extension/vendor/ai-sdk.js",
     "prepare": "pnpm build:sdk",
-    "test:extension": "pnpm build && node tests/ui.mjs && node tests/e2e.mjs",
+    "test:extension": "pnpm build && node tests/nano.mjs && node tests/ui.mjs && node tests/e2e.mjs",
     "board": "vercel --scope gettansy board",
     "test:ui": "pnpm build && node tests/ui.mjs && node tests/shifts.mjs",
     "test:tools": "pnpm build && node tests/e2e.mjs",
-    "test:all": "pnpm typecheck && pnpm test && pnpm test:browser && node tests/e2e.mjs && node tests/ui.mjs && node tests/shifts.mjs"
+    "test:all": "pnpm typecheck && pnpm test && pnpm test:browser && node tests/nano.mjs && node tests/e2e.mjs && node tests/ui.mjs && node tests/shifts.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",

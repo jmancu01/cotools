@@ -139,6 +139,8 @@ const inBlock = expr => `(() => { const all = document.querySelectorAll('#messag
 const runButton = "b.querySelector('[data-act=run]')";
 await panel.until('!!document.querySelector(".ready")');
 await check('welcome connects through native messaging and opens the suggested builder draft',async()=>{
+  await welcome.until('!!document.querySelector("[data-connect]")');
+  await welcome.ev('document.querySelector("[data-connect]").click()');
   await welcome.until('!!document.querySelector("[data-continue]:enabled")');
   await welcome.ev('document.querySelector("[data-continue]").click()');
   await welcome.until('!!document.querySelector("[data-try]")');

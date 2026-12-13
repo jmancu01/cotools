@@ -1,7 +1,23 @@
 // Chrome's on-device model as a streaming AI SDK language model.
 const textOf = content => typeof content === 'string' ? content : content.filter(p => p.type === 'text').map(p => p.text).join('');
 
-export const builtinReady = async () => !!globalThis.LanguageModel && await LanguageModel.availability().catch(() => 'unavailable') !== 'unavailable';
+export async function builtinStatus() {
+  try {
+    const status = await globalThis.LanguageModel?.availability();
+    if (['available', 'downloadable', 'downloading'].includes(status)) return status;
+  } catch { /* Browser policy can block this API. */ }
+  return 'unavailable';
+}
+
+// Called directly from a click so Chrome can authorize the first download.
+// The chat gets a fresh session with its own instructions and history.
+export async function prepareBuiltin(signal, progress) {
+  const session = await LanguageModel.create({
+    signal,
+    monitor: m => m.addEventListener('downloadprogress', e => progress(e.loaded)),
+  });
+  session.destroy();
+}
 
 export const chromeModel = ({ onDownload } = {}) => ({
   specificationVersion: 'v4',
@@ -10,13 +26,19 @@ export const chromeModel = ({ onDownload } = {}) => ({
   supportedUrls: {},
   async doGenerate() { throw new Error('Only streaming is supported.'); },
   async doStream({ prompt, abortSignal }) {
-    if (!globalThis.LanguageModel) throw new Error("Chrome's built-in model is not available in this browser.");
-    if (await LanguageModel.availability() === 'unavailable') throw new Error("This computer can't run Chrome's built-in model.");
+    const status = await builtinStatus();
+    if (status === 'unavailable') throw new Error('Gemini Nano is unavailable. Try a template or choose another model in Settings.');
     const turns = prompt.map(m => ({ role: m.role, content: textOf(m.content) }));
     // The first use downloads the model, which can take a while.
     const monitor = m => m.addEventListener('downloadprogress', e => onDownload?.(e.loaded));
-    const session = await LanguageModel.create({ monitor, initialPrompts: turns.slice(0, -1), signal: abortSignal });
-    const tooBig = e => e.name === 'QuotaExceededError' ? new Error('This is too much for Chrome’s built-in model. Start a new chat, or connect Claude or ChatGPT.') : e;
+    const tooBig = e => e.name === 'QuotaExceededError' ? new Error('This is too much for Gemini Nano. Start a new chat or turn off page context.') : e;
+    let session;
+    try {
+      session = await LanguageModel.create({ monitor, initialPrompts: turns.slice(0, -1), signal: abortSignal });
+    } catch (e) {
+      if (e.name === 'NotAllowedError') throw new Error('Open Setup and permissions in Settings to enable Gemini Nano.');
+      throw tooBig(e);
+    }
     let reader, closed = false;
     const close = () => {
       if (closed) return;

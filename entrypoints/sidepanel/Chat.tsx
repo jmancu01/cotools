@@ -366,6 +366,7 @@ export function ChatView({
   }
   const skin = "tansy";
   const filled = !!chat?.messages.length;
+  const needsSetup = status === "offline" && !options.settings.provider && !app && !state.chats.length;
   const alerts = (
     <>
       <RepairNotice />
@@ -812,6 +813,14 @@ export function ChatView({
                 </p>
               </div>
             </>
+          ) : needsSetup ? (
+            <div className="empty">
+              <h1 className="greet">Get started with Tansy</h1>
+              <button className="btn press" onClick={openApps}>Browse apps and templates</button>
+              <button className="link" onClick={() => void browser.tabs.create({ url: "welcome.html" })}>
+                Choose a model
+              </button>
+            </div>
           ) : (
             <div className="empty">
               <h1 className="greet">

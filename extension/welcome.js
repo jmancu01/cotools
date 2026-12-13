@@ -1,7 +1,8 @@
 import { sp, esc, ic, claudeMark, gptMark } from './brand.js';
 import { liquidLogo } from './logo.js';
 import { getSettings, saveSettings, APP } from './connect.js';
-import { AGENTS, accountOf, builtinReady, nativeStatus, signIn } from './ai.js';
+import { AGENTS, accountOf, nativeStatus, signIn } from './ai.js';
+import { builtinStatus, prepareBuiltin } from './builtin.js';
 import { WELCOME } from './sites.js';
 import { HOST_VERSION } from './host-version.js';
 import { buildInstaller, saveInstaller } from './installer.js';
@@ -18,8 +19,8 @@ try {
 
 const button = (label, attr, variant = 'primary') => `<button type="button" data-ui="button" data-variant="${variant}" data-wide data-${attr}>${label}</button>`;
 const waiting = text => `<p data-ui="status" data-live role="status">${text}</p>`;
-const change = '<button type="button" data-ui="button" data-variant="ghost" data-size="small" data-change>Change agent</button>';
-const modelNames = { anthropic: 'Anthropic API', openai: 'OpenAI API', builtin: 'Chrome’s built-in model' };
+const change = '<button type="button" data-ui="button" data-variant="ghost" data-size="small" data-change>Change model</button>';
+const modelNames = { anthropic: 'Anthropic API', openai: 'OpenAI API', builtin: 'Gemini Nano' };
 
 function show(step, bold, rest, title, body) {
   const n = { connect: 1, allow: 2, done: 3 }[step];
@@ -40,6 +41,51 @@ function reset() {
   return controller.signal;
 }
 
+async function start() {
+  const signal = reset();
+  const status = await builtinStatus();
+  if (signal.aborted) return;
+  const supported = status !== 'unavailable';
+  const actions = {
+    available: 'Use Gemini Nano',
+    downloadable: 'Download Gemini Nano',
+    downloading: 'Continue download',
+  };
+  show('connect', 'Make the browser yours.', 'Build a small app or try one that’s ready to use.',
+    supported ? '<h2>Start free with Chrome</h2>' : '<h2>Start with a template</h2>',
+    (supported
+      ? `<p>Gemini Nano runs on this computer without an account or subscription.${status === 'available' ? '' : ' Chrome downloads the model once. This may take a few minutes.'}</p>
+         ${button(actions[status], 'nano')}`
+      : '<p>Gemini Nano isn’t available in this browser. You can still use ready-made apps for free.</p>') +
+    button('Browse apps and templates', 'apps', supported ? 'secondary' : 'primary') +
+    button('Connect Claude Code or Codex', 'connect', 'ghost') +
+    button('Use an API key', 'models', 'ghost'));
+}
+
+async function useNano() {
+  const signal = reset();
+  show('connect', 'Getting Gemini Nano ready.', 'Keep this tab open while Chrome prepares the model.',
+    '<h2>Gemini Nano</h2>', waiting('Starting…') + button('Cancel', 'change', 'ghost'));
+  try {
+    await prepareBuiltin(signal, part => {
+      if (!signal.aborted) $('#card [role=status]').textContent = `Downloading… ${Math.round(part * 100)}%`;
+    });
+  } catch {
+    if (signal.aborted) return;
+    await start();
+    $('#error').textContent = 'Chrome couldn’t start Gemini Nano. Check your connection and free disk space, then try again.';
+    return;
+  }
+  if (signal.aborted) return;
+  const saved = await getSettings();
+  if (signal.aborted) return;
+  const agent = AGENTS[saved.provider];
+  const lastNative = agent ? { provider: agent, account: accountOf(saved), model: saved.model } : saved.lastNative;
+  settings = { ...saved, provider: 'builtin', account: undefined, model: undefined, lastNative };
+  await saveSettings(settings);
+  if (!signal.aborted) await checkScripts(signal, true);
+}
+
 // Keep only one check or sign-in alive. The user may switch agents while a CLI is starting.
 async function checkAgent(selected, { existing = false, login = false, selectedAccount = selected } = {}) {
   const signal = reset();
@@ -52,7 +98,7 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
   </div>`;
   function card(content) {
     show('connect', 'Change any website by asking.', 'Choose the agent you use on this computer.', pills,
-      content + '<button type="button" data-ui="button" data-variant="ghost" data-size="small" data-models>Use an API key or Chrome’s built-in model for apps</button>');
+      content + button('Other ways to start', 'change', 'ghost'));
   }
   if (login) card(waiting(`Finish signing in to ${app} in your browser.`) + button('Cancel', 'retry', 'ghost'));
   else if (!existing) card(waiting(`Checking ${app}…`));
@@ -93,12 +139,14 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
     const message = outdated ? 'Your Tansy connector is out of date.'
       : error?.offline ? `Tansy needs its connector to reach ${app}.` : `Couldn’t detect ${app} on this computer.`;
     card(`<p role="status">${message}</p>
-      <ol data-ui="steps"><li>Make sure ${app} and Node.js are installed.</li><li>Download the connector.</li><li>Run this in Terminal. This page continues on its own.</li></ol>
+      <ol data-ui="steps"><li>Install the ${app} command line tool if needed.</li><li>Download the connector to Downloads.</li><li>Paste the setup prompt into ${app} or run the command in Terminal.</li></ol>
       ${button(outdated ? 'Download update' : 'Download connector', 'download')}
+      <button type="button" data-ui="button" data-wide data-copy="${esc(installer.prompt)}">Copy setup prompt for ${app}</button>
       <div data-ui="row">
         <pre data-ui="code" id="prompt" class="prompt" data-grow>sh ~/Downloads/${installer.name}</pre>
         <button type="button" data-ui="button" data-icon="copy" data-square aria-label="Copy install command" data-copy="#prompt"></button>
       </div>
+      <p class="muted">If needed, the installer downloads a private copy of Node.js for Tansy.</p>
       ${button('Check again', 'retry', 'ghost')}`);
     waitForConnector(signal);
   }
@@ -121,7 +169,14 @@ async function checkScripts(signal, refresh = false) {
   const step = allowed ? 'done' : 'allow';
   const source = modelNames[settings.provider] || APP[agent];
   if (refresh || document.body.dataset.step !== step) {
-    if (!allowed) {
+    if (settings.provider === 'builtin') {
+      show(step, 'Gemini Nano is ready.', 'Start with a small app. You can review it before it runs.',
+        '<h2>Try a first prompt</h2>',
+        `<div data-ui="list"><button type="button" data-ui="item" data-example><span data-part="tile">${ic('clock')}</span><b>Build a five-minute timer in the side panel</b>${ic('right')}</button></div>
+        ${button('Open Tansy', 'open')}
+        ${allowed ? '' : '<p>To change websites too, turn on “Allow User Scripts” in Chrome.</p>' + button('Open extension settings', 'settings', 'secondary')}
+        ${button('Connect Claude Code or Codex', 'connect', 'ghost')}`);
+    } else if (!allowed) {
       show(step, `${source} is ready.`, 'One switch lets Tansy run your changes on websites.',
         '<h2>Let Tansy change pages</h2>',
         `<ol data-ui="steps"><li>Open the extension’s settings in Chrome.</li><li>Turn on “Allow User Scripts”.</li><li>Come back here.</li></ol>
@@ -134,7 +189,7 @@ async function checkScripts(signal, refresh = false) {
         <div data-ui="row" data-align="between"><span class="muted">${source}</span>${change}</div>`);
     }
   }
-  timer = setTimeout(() => checkScripts(signal), 1000);
+  if (!allowed) timer = setTimeout(() => checkScripts(signal), 1000);
 }
 
 async function load(force = false) {
@@ -144,12 +199,13 @@ async function load(force = false) {
   settings = saved;
   const selected = AGENTS[saved.provider] || 'claude';
   if (!force && modelNames[saved.provider]) {
-    const valid = saved.provider === 'builtin' ? await builtinReady()
+    const valid = saved.provider === 'builtin' ? await builtinStatus() === 'available'
       : saved.apiKey && (saved.provider === 'anthropic' || saved.apiModel || saved.model);
     if (signal.aborted) return;
     if (valid) return checkScripts(signal, true);
   }
   const existing = !force && !!saved.native && !!AGENTS[saved.provider];
+  if (!force && !existing) return start();
   await checkAgent(selected, { existing, selectedAccount: existing ? accountOf(saved) : selected });
 }
 
@@ -168,14 +224,21 @@ async function useAgent() {
 // so a failed open cannot leave a stale prompt for a later session.
 async function handleClick(button) {
   const data = button.dataset;
-  if ('change' in data) return load(true);
+  if ('change' in data) return start();
+  if ('connect' in data) return load(true);
+  if ('nano' in data) return useNano();
   if ('download' in data) return saveInstaller(installer);
   if ('continue' in data) return useAgent();
   if ('login' in data || 'retry' in data) return checkAgent(agent, { login: 'login' in data, selectedAccount: account });
   if ('settings' in data) return chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
-  if ('models' in data || 'try' in data || 'open' in data) {
+  if (['apps', 'models', 'try', 'open', 'example'].some(key => key in data)) {
     await chrome.sidePanel.open({ windowId });
+    if ('apps' in data) await chrome.storage.session.set({ openApps: true, handoffWindow: windowId });
     if ('models' in data) await chrome.storage.session.set({ openSettings: true, handoffWindow: windowId });
+    if ('example' in data || ('open' in data && settings.provider === 'builtin')) {
+      const firstPrompt = 'example' in data ? button.querySelector('b').textContent : '';
+      await chrome.storage.session.set({ firstPrompt, handoffWindow: windowId, firstMode: 'tool' });
+    }
     if ('try' in data) {
       const { ask, url } = WELCOME[data.try];
       await chrome.storage.session.set({ firstPrompt: ask, handoffWindow: windowId, firstMode: modelNames[settings.provider] ? 'tool' : 'agent' });
@@ -206,5 +269,6 @@ chrome.windows.getCurrent().then(async window => {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.settings) load();
   });
-  await load(location.hash === '#connect');
+  if (location.hash === '#nano') await start();
+  else await load(location.hash === '#connect');
 }).catch(error => { $('#error').textContent = error.message; });

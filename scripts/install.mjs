@@ -43,7 +43,14 @@ export function install({ support, hosts, claude, codex, uninstall = false }) {
     throw new Error("An unrelated host is already registered at " + manifest);
   }
   if (uninstall) {
-    for (const path of [manifest, launcher, script, server])
+    for (const path of [
+      manifest,
+      launcher,
+      script,
+      server,
+      join(support, "runtime/node"),
+      join(support, "runtime/LICENSE"),
+    ])
       rmSync(path, { force: true });
     return;
   }
