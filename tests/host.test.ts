@@ -14,7 +14,7 @@ const fakeClaude = resolve("tests/fake-claude.mjs");
 const fakeCodex = resolve("tests/fake-codex.mjs");
 const origin = "chrome-extension://test/";
 // The MCP server is unused here, so any command will do.
-const mcp = { command: process.execPath, args: ["dist/mcp.mjs"], env: {} };
+const mcp = { command: process.execPath, args: ["build/host/mcp.mjs"], env: {} };
 
 test("Native Messaging handles split UTF-8 frames and coalesced frames", async () => {
   const data = [
@@ -82,7 +82,7 @@ test("Requests are parsed into known shapes", () => {
 
 test("Reject a mismatched origin before invoking the CLI", () => {
   const result = spawnSync(process.execPath, [
-    "dist/main.mjs",
+    "build/host/main.mjs",
     fakeClaude,
     "",
     "expected",
@@ -189,7 +189,7 @@ test("Abort stops a pending CLI process", { timeout: 5000 }, async () => {
 
 function host(claudePath: string, codexPath: string) {
   const child = spawn(process.execPath, [
-    "dist/main.mjs",
+    "build/host/main.mjs",
     claudePath,
     codexPath,
     origin,

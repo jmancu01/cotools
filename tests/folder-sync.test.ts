@@ -27,8 +27,8 @@ test(
         env: {
           HOME: dir,
           PATH: dir,
-          TOOLSMITH_PORT: String(port),
-          TOOLSMITH_TOKEN_FILE: tokenFile,
+          TANSY_PORT: String(port),
+          TANSY_TOKEN_FILE: tokenFile,
         },
       },
     );
@@ -46,7 +46,7 @@ test(
     ]);
     const url = "http://127.0.0.1:" + port;
     const token = await readFile(tokenFile, "utf8");
-    const headers = { "x-toolsmith-token": token };
+    const headers = { "x-tansy-token": token };
     const body = JSON.stringify({ code: "ABCD-1234" });
     assert.equal((await fetch(url + "/tools")).status, 401);
     assert.equal(

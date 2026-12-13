@@ -160,7 +160,7 @@ function setup() {
 }
 
 const html = (meta: RecordMap = {}, code = "") =>
-  "<!-- toolsmith " +
+  "<!-- tansy " +
   JSON.stringify({ name: "Example", ...meta }) +
   " --><script>" +
   code +

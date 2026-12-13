@@ -14,7 +14,7 @@ test(
   { skip: !process.env.TANSY_TEST_CODEX, timeout: 30000 },
   async (t) => {
     const codex = process.env.TANSY_TEST_CODEX!;
-    const mcpServer = join(process.cwd(), "dist/mcp.mjs");
+    const mcpServer = join(process.cwd(), "build/host/mcp.mjs");
     const temp = await mkdtemp(join(tmpdir(), "tansy-codex-"));
     const home = join(temp, "home");
     await mkdir(home);

@@ -1,6 +1,6 @@
 // The connector ships inside the extension, so installing it needs no repository or package manager.
 // Chrome cannot run it: the page saves one script and the user runs it in Terminal.
-const files = { 'dist/main.mjs': 'host/main.mjs', 'dist/mcp.mjs': 'host/mcp.mjs', 'scripts/install.mjs': 'host/install.mjs' };
+const files = { 'build/host/main.mjs': 'host/main.mjs', 'build/host/mcp.mjs': 'host/mcp.mjs', 'scripts/install.mjs': 'host/install.mjs' };
 const END = 'TANSY_FILE_END';
 
 const write = (path, text) => `cat > "$dir/${path}" <<'${END}'\n${text.replace(/\n?$/, '\n')}${END}\n`;
@@ -26,7 +26,7 @@ fi
 # The real path: the installer compares it with its own module URL.
 dir=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$dir"' EXIT
-mkdir "$dir/dist" "$dir/scripts"
+mkdir -p "$dir/build/host" "$dir/scripts"
 ` + write('extension-key.txt', chrome.runtime.getManifest().key) + parts.join('') + `node "$dir/scripts/install.mjs"
 echo "Done. Go back to the Tansy tab."
 `;

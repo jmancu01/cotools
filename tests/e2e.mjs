@@ -1,5 +1,5 @@
-// End-to-end test.  node test/e2e.mjs         (no AI calls)
-//                   REAL=1 node test/e2e.mjs  (the chat uses your real Claude Code instead of test/fake-agent.mjs)
+// End-to-end test.  node tests/e2e.mjs         (no AI calls)
+//                   REAL=1 node tests/e2e.mjs  (the chat uses your real Claude Code instead of tests/fake-agent.mjs)
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -45,10 +45,10 @@ const SITE = `http://127.0.0.1:${site.address().port}/`;
 // A free port, so two runs at once don't meet.
 const PORT = await new Promise(r => { const s = http.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(String(port))); }); });
 const seen = path.join(work, 'prompt.txt');
-const env = { ...process.env, TOOLSMITH_PORT: PORT, TOOLSMITH_TOKEN_FILE: path.join(work, 'token'), TOOLSMITH_FAKE_LOG: seen };
+const env = { ...process.env, TANSY_PORT: PORT, TANSY_TOKEN_FILE: path.join(work, 'token'), TANSY_FAKE_LOG: seen };
 if (!process.env.REAL) {
   fs.mkdirSync(path.join(work, 'bin'));
-  fs.symlinkSync(path.join(root, 'test/fake-agent.mjs'), path.join(work, 'bin/claude'));
+  fs.symlinkSync(path.join(root, 'tests/fake-agent.mjs'), path.join(work, 'bin/claude'));
   env.PATH = `${path.join(work, 'bin')}:${env.PATH}`;
 }
 const cli = (...args) => new Promise(resolve => {
@@ -63,7 +63,7 @@ await sleep(700);
 // Headless Chrome cannot interact with its permission sheet. Pregrant the
 // optional namespaces only in this disposable copy for the API matrix.
 const extension=path.join(work,'extension');
-fs.cpSync(path.join(root,'.output/chrome-mv3'),extension,{recursive:true});
+fs.cpSync(path.join(root,'build/chrome'),extension,{recursive:true});
 const manifestPath=path.join(extension,'manifest.json');
 const manifest=JSON.parse(fs.readFileSync(manifestPath,'utf8'));
 manifest.permissions.push(...manifest.optional_permissions);
@@ -71,7 +71,7 @@ delete manifest.optional_permissions;
 fs.writeFileSync(manifestPath,JSON.stringify(manifest));
 let chrome;
 try {
-const claude=process.env.REAL?process.env.TANSY_TEST_CLI:path.join(root,'test/fake-agent.mjs');
+const claude=process.env.REAL?process.env.TANSY_TEST_CLI:path.join(root,'tests/fake-agent.mjs');
 if(!claude)throw new Error("Set TANSY_TEST_CLI to the Claude binary for REAL=1.");
 chrome=await launch(extension,{claude,env});
 const page = await chrome.open(SITE);
@@ -89,8 +89,8 @@ const waitLog = async (id, text, ms = 8000) => {
   }
   throw new Error(`no log "${text}" from ${id}; got ${JSON.stringify(await logs(id))}`);
 };
-const card = (id, expr) => `(() => { const c = document.getElementById('toolsmith-dock')?.shadowRoot.querySelector('[data-tool="${id}"]')?.shadowRoot; return c && (${expr}); })()`;
-const tool = (meta, body, markup = '') => `<!-- toolsmith ${JSON.stringify(meta)} -->\n${markup}\n<script>\n${body}\n</script>`;
+const card = (id, expr) => `(() => { const c = document.getElementById('tansy-dock')?.shadowRoot.querySelector('[data-tool="${id}"]')?.shadowRoot; return c && (${expr}); })()`;
+const tool = (meta, body, markup = '') => `<!-- tansy ${JSON.stringify(meta)} -->\n${markup}\n<script>\n${body}\n</script>`;
 const install = async (id, html, approve = true) => {
   await send({ type: 'save', id, html });
   let r = await send({ type: 'run', id });
@@ -392,7 +392,7 @@ await check('undeclared API is refused, extension storage is out of reach, bridg
   expect(all.includes('info: storage {}'), 'saw other storage: ' + all);
 });
 await check('a web page cannot reach the bridge', async () => {
-  const r = await page.ev(`fetch('http://127.0.0.1:${PORT}/tools', {headers: {'x-toolsmith-token': 'x'}}).then(r => r.status, () => 'blocked')`);
+  const r = await page.ev(`fetch('http://127.0.0.1:${PORT}/tools', {headers: {'x-tansy-token': 'x'}}).then(r => r.status, () => 'blocked')`);
   expect(r === 'blocked', 'got ' + r);
 });
 
@@ -403,10 +403,10 @@ const apis = {
   tabGroups: `await chrome.tabGroups.query({});`,
   bookmarks: `const b = await chrome.bookmarks.create({ title: 'ts', url: 'https://example.com/' }); await chrome.bookmarks.remove(b.id);`,
   history: `await chrome.history.addUrl({ url: 'https://example.com/h' }); const h = await chrome.history.search({ text: 'example.com/h' }); if (!h.length) throw new Error('no history');`,
-  downloads: `await chrome.downloads.download({ url: 'data:text/plain,hello', filename: 'toolsmith-test.txt' });`,
+  downloads: `await chrome.downloads.download({ url: 'data:text/plain,hello', filename: 'tansy-test.txt' });`,
   notifications: `await chrome.notifications.create({ title: 't', message: 'm' });`,
   cookies: `await chrome.cookies.set({ url: 'https://example.com/', name: 'ts', value: '1' }); if ((await chrome.cookies.get({ url: 'https://example.com/', name: 'ts' })).value !== '1') throw new Error('no cookie');`,
-  contextMenus: `await chrome.contextMenus.create({ id: 'm', title: 'Toolsmith test', contexts: ['all'] }); await chrome.contextMenus.update('m', { title: 'x' });`,
+  contextMenus: `await chrome.contextMenus.create({ id: 'm', title: 'Tansy test', contexts: ['all'] }); await chrome.contextMenus.update('m', { title: 'x' });`,
   declarativeNetRequest: `await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [9], addRules: [{ id: 9, priority: 1, action: { type: 'block' }, condition: { urlFilter: '||blocked.invalid', resourceTypes: ['image'] } }] });`,
   sessions: `await chrome.sessions.getRecentlyClosed();`,
   topSites: `await chrome.topSites.get();`,

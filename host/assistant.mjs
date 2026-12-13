@@ -9,8 +9,8 @@ const AGENTS = { claude: "Claude Code", codex: "Codex" };
 // "claude" and "codex" are the sign-ins this computer already has. Extra ones, like "claude-2", each get a private
 // folder that the agent keeps its own sign-in in.
 const extraFolder =
-  process.env.TOOLSMITH_ACCOUNTS ||
-  path.join(os.homedir(), ".splodge", "accounts");
+  process.env.TANSY_ACCOUNTS ||
+  path.join(os.homedir(), ".tansy", "accounts");
 const extraHome = (id) => path.join(extraFolder, id);
 const isExtra = (id) => /^(claude|codex)-\d+$/.test(id);
 const extras = () =>

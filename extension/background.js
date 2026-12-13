@@ -94,7 +94,7 @@ async function pageScripts(t, token) {
   const [uiSource, uiStyles, sdkSource] = await sources;
   const hasUI = t.ui || /\b(toast|confirm|busy|copy)\b/.test(t.code);
   const meta = { id: t.id, token, name: t.name, ui: t.ui, markup: t.markup, theme: t.theme, css: hasUI ? uiStyles : '' };
-  return [{ code: `${hasUI ? uiSource : ''}\n${sdkSource}\n__toolsmith.startPage(${JSON.stringify(meta)}, async function (tk, root, chrome) {\n${t.code}\n});` }];
+  return [{ code: `${hasUI ? uiSource : ''}\n${sdkSource}\n__tansySdk.startPage(${JSON.stringify(meta)}, async function (tk, root, chrome) {\n${t.code}\n});` }];
 }
 const scriptId = id => 'tool:' + id;
 const worldId = id => 'ts-tool-' + encodeURIComponent(id);
@@ -136,7 +136,7 @@ async function cleanup(id, surface, keepScript = false) {
     const ids = [scriptId(id)];
     if (!keepScript && (await chrome.userScripts.getScripts({ ids })).length)
       await chrome.userScripts.unregister({ ids });
-    const code = `document.dispatchEvent(new CustomEvent(${JSON.stringify('toolsmith-stop-' + id)}))`;
+    const code = `document.dispatchEvent(new CustomEvent(${JSON.stringify('tansy-stop-' + id)}))`;
     const tabs = await chrome.tabs.query({});
     await Promise.allSettled(tabs.map(tab => chrome.userScripts.execute({
       target: { tabId: tab.id }, js: [{ code }], world: 'USER_SCRIPT', worldId: worldId(id)
@@ -549,7 +549,7 @@ async function bridge(path, body) {
   const r = await fetch(`http://127.0.0.1:${bridgePort}${path}`, {
     signal: AbortSignal.timeout(5000), redirect: 'error',
     method: body ? 'POST' : 'GET',
-    headers: { 'content-type': 'application/json', 'x-toolsmith-token': bridgeToken },
+    headers: { 'content-type': 'application/json', 'x-tansy-token': bridgeToken },
     body: body && JSON.stringify(body)
   });
   if (!r.ok) throw new Error(r.status === 401 ? 'Wrong pairing code' : `Bridge error ${r.status}`);

@@ -16,7 +16,7 @@ pnpm run setup
 ```
 
 1. Open `chrome://extensions` and enable **Developer mode**.
-2. Click **Load unpacked**. Press **Cmd+Shift+G** in the file picker and paste the absolute path ending in `.output/chrome-mv3` printed by setup.
+2. Click **Load unpacked**. Press **Cmd+Shift+G** in the file picker and paste the absolute path ending in `build/chrome` printed by setup.
 3. Open the Tansy **Details** page and turn on **Allow User Scripts**. Tansy uses it to run code on pages and to keep your apps.
 4. Pin Tansy and click its toolbar icon to open the side panel. Choose Claude Code or Codex in the model menu under the message box. It says Offline when the CLI reports no signed-in account.
 

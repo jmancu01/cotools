@@ -9,7 +9,7 @@ import { extensionId, install } from "../scripts/install.mjs";
 
 const directory = mkdtempSync(join(tmpdir(), "tansy-"));
 const extension = join(directory, "extension");
-cpSync(resolve(".output/chrome-mv3"), extension, { recursive: true });
+cpSync(resolve("build/chrome"), extension, { recursive: true });
 const id = extensionId(
   JSON.parse(readFileSync(join(extension, "manifest.json"))).key,
 );
@@ -384,7 +384,7 @@ try {
   const htmlTool = async (page, type) => {
     const reply = await page.evaluate(async (type) => {
       const html =
-        '<!-- toolsmith {"name":"Mark videos","ui":false,"matches":["http://127.0.0.1/*"]} -->' +
+        '<!-- tansy {"name":"Mark videos","ui":false,"matches":["http://127.0.0.1/*"]} -->' +
         '<script>document.body.dataset.videos = "marked"; tk.onCleanup(() => delete document.body.dataset.videos);</script>';
       return chrome.runtime.sendMessage({ type, id: "mark-videos", html });
     }, type);
@@ -656,7 +656,7 @@ try {
       updatedAt: 3,
     };
     const html =
-      '<!-- toolsmith {"name":"Legacy panel","surface":"panel","capabilities":["tabs"]} --><p>Legacy content</p>';
+      '<!-- tansy {"name":"Legacy panel","surface":"panel","capabilities":["tabs"]} --><p>Legacy content</p>';
     await chrome.storage.local.set({
       apps: [
         { ...site, previous: { ...site, name: "Earlier site", version: 2 } },

@@ -13,7 +13,7 @@ To run installed CLIs against local API fixtures with isolated settings, use the
 TANSY_TEST_CLI="$(command -v claude)" TANSY_TEST_CODEX="$(command -v codex)" pnpm test
 ```
 
-For an opt-in live Claude generation test that uses your subscription, build first and run `REAL=1 TANSY_TEST_CLI="$(command -v claude)" node test/e2e.mjs`.
+For an opt-in live Claude generation test that uses your subscription, build first and run `REAL=1 TANSY_TEST_CLI="$(command -v claude)" node tests/e2e.mjs`.
 
 ## Manual checks
 

@@ -39,7 +39,7 @@ const html = {
   surface: "panel" as const,
   capabilities: ["history"],
   source: "template",
-  html: '<!-- toolsmith {"name":"Clock","surface":"panel","capabilities":["history"]} -->',
+  html: '<!-- tansy {"name":"Clock","surface":"panel","capabilities":["history"]} -->',
   updatedAt: 200,
 };
 

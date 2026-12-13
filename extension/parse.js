@@ -1,6 +1,7 @@
 import { CAPABILITIES } from './capabilities.js';
 
-const META = /<!--\s*toolsmith\s*(\{[\s\S]*?\})\s*-->/;
+// Tools saved before the rename start with <!-- toolsmith {...} -->, and still load.
+const META = /<!--\s*(?:tansy|toolsmith)\s*(\{[\s\S]*?\})\s*-->/;
 // A drawing the agent made for its tool. Only plain shapes: it goes into the panel's own page.
 const ART = /^(\s*<(path|circle|rect)(\s+(d|cx|cy|r|x|y|width|height|rx)=(["'])[-\d\s.,a-zA-Z]*\5)+\s*\/>)+\s*$/;
 const SCRIPT = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi;
@@ -8,7 +9,7 @@ const SCRIPT = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi;
 export function parseTool(html) {
   if (typeof html !== 'string') throw new Error('Expected an HTML string.');
   const m = html.match(META);
-  if (!m) throw new Error('Missing the <!-- toolsmith {...} --> header.');
+  if (!m) throw new Error('Missing the <!-- tansy {...} --> header.');
   let meta;
   try { meta = JSON.parse(m[1]); } catch (e) { throw new Error('Header is not valid JSON: ' + e.message); }
   if (typeof meta.name !== 'string' || !meta.name.trim()) throw new Error('Header needs a "name".');

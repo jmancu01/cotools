@@ -16,8 +16,8 @@ import { HOST_VERSION } from "../extension/host-version.js";
 
 // The files the build copies into the extension.
 const bundled: Record<string, string> = {
-  "host/main.mjs": "dist/main.mjs",
-  "host/mcp.mjs": "dist/mcp.mjs",
+  "host/main.mjs": "build/host/main.mjs",
+  "host/mcp.mjs": "build/host/mcp.mjs",
   "host/install.mjs": "scripts/install.mjs",
 };
 

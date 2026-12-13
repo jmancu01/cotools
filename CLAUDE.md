@@ -1,6 +1,6 @@
 # Tansy
 
-Build the single WXT extension with `pnpm build`. Load `.output/chrome-mv3`. The React panel and worker live in `entrypoints/`. Keep the browser agent's MCP session separate from restricted HTML generation. Both use the host in `host/`. The loopback service in `bridge/` only synchronizes HTML files and logs.
+Build the single WXT extension with `pnpm build`. Load `build/chrome` in Chrome; `extension/` holds source files and has no manifest. The React panel and worker live in `entrypoints/`. Keep the browser agent's MCP session separate from restricted HTML generation. Both use the host in `host/`. The loopback service in `bridge/` only synchronizes HTML files and logs.
 
 ## Writing a tool
 

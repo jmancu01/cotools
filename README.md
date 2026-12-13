@@ -17,7 +17,7 @@ pnpm run setup
 ```
 
 1. Open `chrome://extensions` and enable **Developer mode**.
-2. Choose **Load unpacked** and select `.output/chrome-mv3`. If you already loaded this build, use **Reload** on its existing card to retain apps and chats.
+2. Choose **Load unpacked** and select `build/chrome` (not `extension/`, which only holds source files). If you already loaded this build, use **Reload** on its existing card to retain apps and chats.
 3. In Tansy **Details**, enable **Allow User Scripts**. Pin Tansy and open its side panel.
 4. Select an account or model under the message box. **Menu → Settings** also lets you manage accounts and reopen setup.
 
@@ -49,7 +49,7 @@ Page apps can read matching websites. Review their scope and code. Tansy checks 
 
 In **Settings → Local tools folder**, choose **Connect folder** and run the displayed command from this repository. The one-time code pairs a loopback service for HTML files and logs. Chat and account discovery use Chrome Native Messaging independently.
 
-Use `node bridge/tansy.mjs status` to inspect sync and `node bridge/tansy.mjs stop` to stop it. To use another folder, run `node bridge/tansy.mjs serve path/to/tools` before pairing. See [the setup test](projects/setup-test/README.md).
+Use `node bridge/tansy.mjs status` to inspect sync and `node bridge/tansy.mjs stop` to stop it. To use another folder, run `node bridge/tansy.mjs serve path/to/tools` before pairing.
 
 ## Development
 

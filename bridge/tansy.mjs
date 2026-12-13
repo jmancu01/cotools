@@ -12,8 +12,8 @@ import { fileURLToPath } from 'node:url';
 
 const self = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(self), '..');
-const port = Number(process.env.TOOLSMITH_PORT || 7717);
-const tokenFile = process.env.TOOLSMITH_TOKEN_FILE || path.join(root, '.bridge-token');
+const port = Number(process.env.TANSY_PORT || 7717);
+const tokenFile = process.env.TANSY_TOKEN_FILE || path.join(root, '.bridge-token');
 const logFile = path.join(path.dirname(tokenFile), '.bridge.log');
 const token = () => {
   if (!fs.existsSync(tokenFile)) fs.writeFileSync(tokenFile, randomBytes(24).toString('hex'), { mode: 0o600 });
@@ -31,7 +31,7 @@ const [command = 'serve', arg] = args;
 // Calls the running bridge. null means nothing is listening.
 async function local(url, body) {
   const r = await fetch(`http://127.0.0.1:${port}${url}`, {
-    method: body ? 'POST' : 'GET', headers: { 'x-toolsmith-token': token() }, body: body && JSON.stringify(body)
+    method: body ? 'POST' : 'GET', headers: { 'x-tansy-token': token() }, body: body && JSON.stringify(body)
   }).catch(() => null);
   if (!r) return null;
   if (!r.ok) fail(`Something else is using port ${port}, or it has a different pairing token (${r.status}).`);
@@ -42,7 +42,7 @@ if (command === 'new') {
   if (!arg || !/^[\w-]+$/.test(arg)) fail('Usage: new <name> (letters, numbers, - _)');
   const file = path.join(root, 'tools', `${arg}.html`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `<!-- toolsmith {"name":"${arg}","description":"","surface":"page"} -->
+  fs.writeFileSync(file, `<!-- tansy {"name":"${arg}","description":"","surface":"page"} -->
 <button class="primary" id="go">Go</button>
 <script>
 root.querySelector('#go').addEventListener('click', () => tk.toast('Hello from ${arg}'));
@@ -110,7 +110,7 @@ function serve(folder) {
     const reply = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
     // Host check stops DNS rebinding; the token stops everything else. No CORS headers on purpose.
     if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(req.headers.host)) return reply(403, { error: 'bad host' });
-    const trusted = same(req.headers['x-toolsmith-token'] || '', secret.toString());
+    const trusted = same(req.headers['x-tansy-token'] || '', secret.toString());
     if (!trusted && req.url !== '/pair') return reply(401, { error: 'wrong pairing code' });
     let body = '';
     req.setEncoding('utf8');

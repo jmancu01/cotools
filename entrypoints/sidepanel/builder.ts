@@ -108,7 +108,7 @@ export async function buildTool(options: Options) {
         dispatch({ type: "delta", text: prose.slice(shown.length) });
         shown = prose;
       }
-      const fence = streamed.search(/```html|<!--\s*toolsmith/i);
+      const fence = streamed.search(/```html|<!--\s*(?:tansy|toolsmith)/i);
       if (fence >= 0) writing(streamed.slice(fence));
     }
   }

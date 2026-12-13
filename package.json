@@ -8,20 +8,20 @@
   },
   "scripts": {
     "postinstall": "wxt prepare",
-    "build:host": "esbuild host/main.ts host/mcp.ts --bundle --platform=node --format=esm --target=node22 --outdir=dist --out-extension:.js=.mjs",
+    "build:host": "esbuild host/main.ts host/mcp.ts --bundle --platform=node --format=esm --target=node22 --outdir=build/host --out-extension:.js=.mjs",
     "build": "pnpm build:sdk && pnpm build:host && wxt build",
     "setup": "pnpm build && node scripts/install.mjs",
     "uninstall:host": "node scripts/install.mjs --uninstall",
     "typecheck": "wxt prepare && tsc --noEmit",
     "test": "pnpm build:sdk && pnpm build:host && tsx --test tests/*.test.ts",
     "test:browser": "pnpm build && node tests/browser.mjs",
-    "build:sdk": "esbuild src/ai-sdk.js --bundle --format=esm --target=chrome138 --minify --legal-comments=eof --define:process.env.NODE_ENV='\"production\"' --outfile=extension/vendor/ai-sdk.js",
+    "build:sdk": "esbuild scripts/ai-sdk.js --bundle --format=esm --target=chrome138 --minify --legal-comments=eof --define:process.env.NODE_ENV='\"production\"' --outfile=extension/vendor/ai-sdk.js",
     "prepare": "pnpm build:sdk",
-    "test:extension": "pnpm build && node test/ui.mjs && node test/e2e.mjs",
+    "test:extension": "pnpm build && node tests/ui.mjs && node tests/e2e.mjs",
     "board": "vercel --scope gettansy board",
-    "test:ui": "pnpm build && node test/ui.mjs && node test/shifts.mjs",
-    "test:tools": "pnpm build && node test/e2e.mjs",
-    "test:all": "pnpm typecheck && pnpm test && pnpm test:browser && node test/e2e.mjs && node test/ui.mjs && node test/shifts.mjs"
+    "test:ui": "pnpm build && node tests/ui.mjs && node tests/shifts.mjs",
+    "test:tools": "pnpm build && node tests/e2e.mjs",
+    "test:all": "pnpm typecheck && pnpm test && pnpm test:browser && node tests/e2e.mjs && node tests/ui.mjs && node tests/shifts.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
