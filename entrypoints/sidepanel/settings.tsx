@@ -63,6 +63,8 @@ export function fromSettings(s: Settings): Selection {
   return { provider, account: s.account ?? provider, model: s.model };
 }
 export { applied } from "../../shared/chat/settings";
+// Adding an API key is not offered yet. Keys saved earlier keep working.
+const API_KEYS: boolean = false;
 export const apiNames = {
   anthropic: "Anthropic API",
   openai: "OpenAI API",
@@ -103,6 +105,7 @@ export function useAccounts() {
   const [nano, setNano] = useState("unavailable");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const current = useRef<Promise<unknown> | null>(null);
   async function refresh() {
     if (current.current) return current.current;
@@ -117,6 +120,7 @@ export function useAccounts() {
       .catch((e: Error) => setError(e.message))
       .finally(() => {
         setLoading(false);
+        setLoaded(true);
         current.current = null;
       });
     return current.current;
@@ -127,6 +131,7 @@ export function useAccounts() {
     nano,
     error,
     loading,
+    loaded,
     refresh,
   };
 }
@@ -149,67 +154,95 @@ export function ModelMenu({
     document.getElementById("models")?.hidePopover();
     choose(s);
   };
-  // Only what is connected: signed-in accounts and a saved API key.
+  // Only what can answer: signed-in accounts, a saved API key and Chrome's own model.
   const signedIn = sources.accounts.filter((a) => a.signedIn);
   const apis = (["anthropic", "openai", "builtin"] as const).filter((p) =>
     p === "builtin"
-      ? value.api === p
+      ? sources.builtin || value.api === p
       : !!settings.apiKey && settings.apiProvider === p,
   );
-  const tabs = [
-    ...(["claude", "codex"] as const)
-      .filter((agent) => signedIn.some((a) => a.agent === agent))
-      .map((id) => ({ id, name: id === "claude" ? "Claude" : "Codex" })),
-    ...apis.map((id) => ({ id, name: apiName(id, settings) })),
-  ];
-  const own = value.api ?? value.provider;
-  const [picked, setPicked] = useState<string>();
-  const tab = tabs.find((t) => t.id === (picked ?? own))?.id ?? tabs[0]?.id;
+  const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  // Every typed word has to appear in the model, its provider or its account.
+  const matches = (...about: (string | undefined)[]) => {
+    const text = about.join(" ").toLowerCase();
+    return query.toLowerCase().split(/\s+/).every((word) => text.includes(word));
+  };
+  const groups = signedIn
+    .map((a) => {
+      const active = !value.api && a.id === (value.account ?? value.provider);
+      const all = a.models.length
+        ? newest(a.models, active ? value.model : undefined)
+        : [{ id: "", name: providerName[a.agent], main: true }];
+      return {
+        a,
+        active,
+        models: all.filter((m) => matches(m.name, providerName[a.agent], a.email)),
+      };
+    })
+    .filter((g) => g.models.length);
+  const keys = apis.filter((api) => matches(apiName(api, settings), settings.apiModel));
+  // Arrows walk the models from the search box; Enter takes the first match.
+  const walk = (e: React.KeyboardEvent<HTMLElement>) => {
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>("li > button")];
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "Enter" && document.activeElement === search.current) {
+      e.preventDefault();
+      rows[0]?.click();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      rows[Math.min(at + 1, rows.length - 1)]?.focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      (at > 0 ? rows[at - 1] : search.current)?.focus();
+    }
+  };
   return (
     <div
       id="models"
       popover="auto"
+      onKeyDown={walk}
       onBeforeToggle={(e) => {
         if (e.newState !== "open") return;
-        setPicked(undefined);
+        e.currentTarget.style.minHeight = "";
+        setQuery("");
         void sources.refresh();
       }}
     >
-      {tabs.length > 1 && (
-        <div className="toggle" role="group" aria-label="Provider">
-          {tabs.map((t) => (
-            <button
-              type="button"
-              key={t.id}
-              aria-pressed={tab === t.id}
-              onClick={() => setPicked(t.id)}
-            >
-              {t.name}
-            </button>
-          ))}
-        </div>
-      )}
-      {!tabs.length && (
+      <div className="search">
+        <input
+          // The popover itself focuses this on open; React's autoFocus would only do it on mount.
+          ref={(input) => {
+            search.current = input;
+            input?.setAttribute("autofocus", "");
+          }}
+          type="text"
+          aria-label="Search models"
+          placeholder="Search models"
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          onChange={(e) => {
+            // The menu hangs from its bottom: hold its height so the box stays put while typing.
+            const menu = e.currentTarget.closest<HTMLElement>("#models")!;
+            menu.style.minHeight ||= menu.getBoundingClientRect().height + "px";
+            setQuery(e.target.value);
+          }}
+        />
+      </div>
+      {!signedIn.length && !apis.length ? (
         <p>{sources.loading ? "Checking accounts…" : "Nothing connected."}</p>
+      ) : (
+        !groups.length && !keys.length && <p>No matches.</p>
       )}
-      {signedIn
-        .filter((a) => a.agent === tab)
-        .map((a) => {
-          const active =
-            !value.api && a.id === (value.account ?? value.provider);
+      {groups.map(({ a, active, models }) => {
           return (
             <section key={a.id}>
-              <h2>
-                <Icon
-                  html={a.agent === "claude" ? claudeMark(14) : gptMark(14)}
-                />
-                {a.email || "Local account"}
+              <h2 title={a.email || undefined}>
+                <span>{a.email || "Local account"}</span>
               </h2>
               <ul>
-                {(a.models.length
-                  ? newest(a.models, active ? value.model : undefined)
-                  : [{ id: "", name: providerName[a.agent], main: true }]
-                ).map((m) => {
+                {models.map((m) => {
                   // No model chosen means the account's default, the starred one.
                   const pressed =
                     active && (value.model ? value.model === m.id : !!m.main);
@@ -226,6 +259,13 @@ export function ModelMenu({
                           })
                         }
                       >
+                        <i
+                          className="mark"
+                          aria-hidden="true"
+                          dangerouslySetInnerHTML={{
+                            __html: a.agent === "claude" ? claudeMark(14) : gptMark(14),
+                          }}
+                        />
                         <span>
                           {m.name}
                           {m.main && !!a.models.length && (
@@ -243,9 +283,7 @@ export function ModelMenu({
             </section>
           );
         })}
-      {apis
-        .filter((api) => api === tab)
-        .map((api) => (
+      {keys.map((api) => (
           <ul key={api}>
             <li>
               <button
@@ -258,6 +296,14 @@ export function ModelMenu({
                   })
                 }
               >
+                <i
+                  className="mark"
+                  aria-hidden="true"
+                  dangerouslySetInnerHTML={{
+                    __html:
+                      api === "builtin" ? I.chip : api === "anthropic" ? claudeMark(14) : gptMark(14),
+                  }}
+                />
                 <span>
                   {(api !== "builtin" && settings.apiModel) ||
                     apiName(api, settings)}
@@ -267,9 +313,11 @@ export function ModelMenu({
             </li>
           </ul>
         ))}
-      <button className="link" type="button" onClick={openSettings}>
-        Accounts and settings
-      </button>
+      <footer>
+        <button className="link" type="button" onClick={openSettings}>
+          Accounts and settings
+        </button>
+      </footer>
     </div>
   );
 }
@@ -309,9 +357,6 @@ export function Connectors({
           {error ||
             (list ? "No connectors available." : "Checking your connectors…")}
         </p>
-      )}
-      {!change && !!list?.length && (
-        <p>This chat can use these without asking.</p>
       )}
       <ul>
         {list && [...list]
@@ -439,6 +484,10 @@ export function SettingsView({
     }
   }
   const activeApi = api === settings.apiProvider;
+  useEffect(() => {
+    if (api)
+      document.getElementById("api")?.scrollIntoView({ block: "nearest" });
+  }, [api]);
   return (
     <>
       <Head
@@ -446,9 +495,9 @@ export function SettingsView({
         left={<BackButton title="Back to chat" onClick={back} />}
       />
       <main id="view">
-        <div className="plain">
+        <div className="plain settings">
           <h2>Accounts</h2>
-          <div className="panel-card group">
+          <div className="list">
             {sources.accounts
               .filter((a) => a.signedIn || (!selected.api && selected.account === a.id))
               .map((a) => (
@@ -539,7 +588,7 @@ export function SettingsView({
                   <Icon html={I.plus} />
                 </span>
                 <span className="t">
-                  <b>Add account or key</b>
+                  <b>Add account</b>
                 </span>
                 <Icon html={adding ? I.down : I.right} />
               </button>
@@ -569,7 +618,8 @@ export function SettingsView({
                     <button
                       type="button"
                       key={p}
-                      aria-expanded={p === "builtin" ? undefined : api === p}
+                      disabled={p !== "builtin" && !API_KEYS}
+                      aria-expanded={p === "builtin" || !API_KEYS ? undefined : api === p}
                       onClick={() => {
                         if (p !== "builtin")
                           return setApi(api === p ? undefined : p);
@@ -579,7 +629,7 @@ export function SettingsView({
                     >
                       {mark(p)}
                       <span>{apiNames[p]}</span>
-                      {p === "openai" && <small>or OpenRouter</small>}
+                      {p !== "builtin" && !API_KEYS && <small>Soon</small>}
                       {p === "builtin" && (
                         <small>
                           {sources.nano === "available" ? "Free" : "Free download"}
@@ -632,12 +682,12 @@ export function SettingsView({
                   report("Saved");
                 }}
               >
-                {(
-                  <div className="group">
+                  <div className="fields">
                     <label className="item">
-                      API key
+                      <span>API key</span>
                       <input
                         name="apiKey"
+                      placeholder="Paste your key"
                         type="password"
                         required
                         autoComplete="off"
@@ -645,16 +695,17 @@ export function SettingsView({
                       />
                     </label>
                     <label className="item">
-                      Model
+                      <span>Model</span>
                       <input
                         name="model"
+                      placeholder={api === "openai" ? "Model name" : "Optional"}
                         required={api === "openai"}
                         defaultValue={activeApi ? settings.apiModel : ""}
                       />
                     </label>
                     {api === "openai" && (
                       <label className="item">
-                        Base URL
+                        <span>Base URL</span>
                         <input
                           name="baseUrl"
                           type="url"
@@ -664,9 +715,7 @@ export function SettingsView({
                       </label>
                     )}
                   </div>
-                )}
                 <button className="btn wide press">Save and use</button>
-                <p className="note">Stored in this Chrome profile, billed per request.</p>
               </form>
             )}
             {extra && (
@@ -698,7 +747,7 @@ export function SettingsView({
               </button>
             )}
           </div>
-          <div className="panel-card group">
+          <div className="list">
             <button
               type="button"
               className="item"

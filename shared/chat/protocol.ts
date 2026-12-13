@@ -29,8 +29,15 @@ export type Command =
       model?: string;
       removal?: ToolContext["removal"];
       queuedBehind?: string;
+      immediate?: boolean;
     }
-  | { type: "resume"; id: string; itemId: string; windowId: number }
+  | {
+      type: "resume";
+      turn?: string;
+      id: string;
+      itemId: string;
+      windowId: number;
+    }
   | { type: "stop"; id: string; turn: string }
   | {
       type: "answer";
@@ -42,7 +49,16 @@ export type Command =
   | { type: "focus"; id: string; key: string }
   | Extract<
       Action,
-      { type: "discard" | "clear" | "remove" | "toolError" | "unlink" }
+      {
+        type:
+          | "discard"
+          | "move"
+          | "clearQueue"
+          | "clear"
+          | "remove"
+          | "toolError"
+          | "unlink";
+      }
     >;
 export type Update =
   | { type: "ack"; token: string; error?: string }

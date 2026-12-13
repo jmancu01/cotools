@@ -2,11 +2,13 @@
 
 Use one chat to inspect a website, change it or build an app for the page, side panel or background. With Claude Code or Codex, you can do all three in the same conversation.
 
-Choose **New chat** while a reply is running to work in parallel in one Chrome window. **Menu → Chats** shows activity, approvals and queued messages. Switching back to a web tab brings up the last chat you sent a message from on that tab while the background session is active. You can also select any chat manually.
+Choose **New chat** while a reply is running to work in parallel in one Chrome window. The **Menu** shows activity, approvals and queued messages. Switching back to a web tab brings up the last chat you sent a message from on that tab while the background session is active. You can also select any chat manually.
 
 With Claude Code or Codex, the browser agent can inspect and interact with its target tab in the background. Screenshots require the target to be visible. If you switch tabs, the current reply keeps its target and a new message uses the tab selected when you send it. For independent work, use separate tabs. Two chats targeting the same tab share that page.
 
-Press **Enter** during a reply to queue another message in that chat. Each message keeps its attachments and target tab. Replies run in order within each chat. **Stop response** affects only that chat. You can close the panel after sending. Keep Chrome and any target tabs open. The toolbar badge shows the number of running chats or **!** when a chat needs approval. Reopen the panel to answer. Provider timeouts still apply.
+Press **Enter** during a reply to queue another message in that chat. Each message keeps its attachments and target tab. Replies run in order within each chat. Drag to reorder messages or use **Alt + ↑/↓** on a row. Press **↑** in an empty composer to edit the last queued message. **Cmd/Ctrl + Enter** stops the current reply and sends your draft immediately. **Stop response** affects only that chat.
+
+You can close the panel after sending. Keep Chrome and any target tabs open. The toolbar badge shows the number of running chats or **!** when a chat needs approval. Reopen the panel to answer. Provider timeouts still apply.
 
 Stopping or failing a reply pauses its queue. If Chrome exits or the background process restarts, Tansy marks unfinished replies as interrupted and leaves pending messages paused. Check any changes already made before retrying. Use **Resume queue** to continue or remove individual messages.
 
@@ -35,7 +37,7 @@ pnpm run setup
 3. In Tansy **Details**, enable **Allow User Scripts**. Pin Tansy and open its side panel.
 4. Select an account or model under the message box. **Menu → Settings** also lets you manage accounts and reopen setup.
 
-Run `pnpm run setup` again after updating, then reload Tansy in Chrome. The command builds the extension and installs the matching local host. Remove that host with `pnpm uninstall:host`.
+Run `pnpm run setup` again after updating, then reload Tansy in Chrome. If the panel cannot connect to a previous background version, finish any active work, copy unsent drafts, click **Reload Tansy** and reopen the panel. The command builds the extension and installs the matching local host. Remove that host with `pnpm uninstall:host`.
 
 The new native host is `com.tansy.bridge` and the MCP server is `tansy`. If you use a Claude MCP allowlist, include `tansy`.
 
@@ -43,7 +45,7 @@ The new native host is `com.tansy.bridge` and the MCP server is `tansy`. If you 
 
 The extension keeps the original browser agent's ID. An older unpacked extension loaded from `extension/` has separate Chrome storage. Save copies of any HTML you need from its Code view before removing it. Files in a synced folder can be paired again. The unified build does not import another extension's chats, keys or approvals.
 
-For HTML apps only, `pnpm build` works without installing the host. Configure an Anthropic or OpenAI-compatible API key, or select Chrome's built-in model when available. Keys are stored in the local Chrome profile. API calls may incur charges.
+For HTML apps only, `pnpm build` works without installing the host. Select Chrome's built-in model when available. Adding an Anthropic or OpenAI-compatible API key is not offered yet; keys saved earlier keep working and are stored in the local Chrome profile. API calls may incur charges.
 
 ## Access and execution
 

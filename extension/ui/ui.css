@@ -10,6 +10,7 @@
     --surface: light-dark(#fff, #171717);
     --inset: light-dark(#f4f4f4, #0f0f0f);
     --fill: light-dark(rgb(0 0 0/.05), rgb(255 255 255/.08));
+    --fill-press: light-dark(rgb(0 0 0/.08), rgb(255 255 255/.12));
     --ink: light-dark(#141414, #fff);
     --ink-2: light-dark(#666, #a3a3a3);
     --line: light-dark(rgb(0 0 0/.08), rgb(255 255 255/.1));
@@ -100,6 +101,7 @@
   .ui button:is([data-ui=button], :not([data-ui], [data-part])):active { transform: scale(.97); }
   .ui :is(button, input, select, textarea):disabled, .ui button[aria-disabled=true]:not([data-loading]) { opacity: .45; cursor: default; }
   .ui button:disabled:active { transform: none; }
+  .ui button[data-ui=item]:active { background: var(--fill-press); }
   /* The label keeps its space while loading, and quick answers never flash a spinner. */
   .ui button[data-loading] { color: transparent !important; cursor: default; pointer-events: none; transition: color 0s 150ms; }
   .ui button[data-loading] > * { opacity: 0; transition: opacity 0s 150ms; }
@@ -379,6 +381,7 @@
   .ui form[data-ui=ask]:has(> [data-part=bar]) > textarea { flex: none; min-height: 24px; padding: 0 var(--s2); }
   .ui form[data-ui=ask] > [data-part=bar] { display: flex; align-items: center; gap: var(--s1); min-width: 0; }
   .ui form[data-ui=ask] > [data-part=bar] > [data-grow] { flex: 1; min-width: var(--s2); }
+  .ui form[data-ui=ask] > [data-part=bar] > .grow { min-width: 0; }
   .ui form[data-ui=ask] [data-part=send] { display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; border-radius: 50%; background: var(--solid); color: var(--on-solid); box-shadow: none; }
   .ui form[data-ui=ask] [data-part=send]:disabled { opacity: 1; background: var(--fill); color: var(--ink-2); }
   .ui form[data-ui=ask] [data-part=send] > [data-ui=icon] { font-size: 14px; }
@@ -389,6 +392,7 @@
   .ui [data-ui=response] ul { list-style: disc; padding-inline-start: 1.3em; } .ui [data-ui=response] ol { list-style: decimal; padding-inline-start: 1.4em; } .ui [data-ui=response] li + li { margin-top: .25em; }
   .ui [data-ui=response] :is(code, pre) { border-radius: 5px; background: var(--fill); font: .86em/1.6 var(--mono); padding: .12em .35em; }
   .ui [data-ui=response] pre { padding: var(--s3); border-radius: var(--r-m); white-space: pre-wrap; }
+  .ui [data-ui=response] pre code { padding: 0; border-radius: 0; background: none; font: inherit; }
 
   .ui details[data-ui=reasoning] { interpolate-size: allow-keywords; min-width: 0; font-size: var(--t-m); color: var(--ink-2); }
   .ui details[data-ui=reasoning] > summary { display: flex; align-items: center; gap: 6px; min-height: 22px; min-width: 0; list-style: none; border-radius: var(--r-s); cursor: pointer; }
@@ -419,6 +423,8 @@
     .ui form[data-ui=ask] > button:hover:not(:disabled) { background: color-mix(in srgb, var(--on-solid) 14%, var(--solid)); }
     .ui :is(input:not([type=checkbox], [type=radio], [type=range], [type=color]), textarea, select, [data-part=combo]):hover:not(:focus-visible, :disabled) { box-shadow: inset 0 0 0 1px var(--mark); }
     .ui :is([data-ui=segmented], [data-ui=tabs] > [data-part=list]) > button:hover, .ui :is([data-part=grip], [data-part=remove], [data-part=clear]):hover { color: var(--ink); }
+    .ui :is([data-ui=segmented], [data-ui=tabs] > [data-part=list]) > button:hover:not(:disabled, [data-loading]) { background: none; }
+    .ui form[data-ui=ask] [data-part=send]:hover:not(:disabled) { background: color-mix(in srgb, var(--on-solid) 14%, var(--solid)); }
     .ui [data-part=step]:hover:not([aria-disabled=true]), .ui button[data-ui=item]:hover { background: var(--fill); }
     .ui [data-variant=flat] > [data-ui=item]:hover { background: var(--fill); }
     .ui [data-variant=flat] > [data-ui=item]:not([data-added]):hover > [data-part=tile] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 2px 6px -1px rgb(0 0 0/.1); }

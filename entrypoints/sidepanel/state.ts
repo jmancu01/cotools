@@ -78,6 +78,8 @@ export type Action =
   | { type: "toolError"; id: string; text: string }
   | { type: "enqueue"; id: string; item: Pending }
   | { type: "discard"; id: string; itemId: string }
+  | { type: "move"; id: string; itemId: string; to: number }
+  | { type: "clearQueue"; id: string; itemIds: string[] }
   | { type: "clear" }
   | ({ type: "provider" } & Selection)
   | { type: "remove"; id: string }
@@ -377,6 +379,26 @@ export function reducer(
       return edit(state, action.id, (c) => ({
         ...c,
         queue: [...(c.queue ?? []), action.item],
+      }));
+    case "move":
+      return edit(state, action.id, (chat) => {
+        const queue = [...(chat.queue ?? [])];
+        const from = queue.findIndex((item) => item.id === action.itemId);
+        if (
+          from < 0 ||
+          from === action.to ||
+          action.to < 0 ||
+          action.to >= queue.length
+        )
+          return chat;
+        const [item] = queue.splice(from, 1);
+        queue.splice(action.to, 0, item!);
+        return { ...chat, queue };
+      });
+    case "clearQueue":
+      return edit(state, action.id, (chat) => ({
+        ...chat,
+        queue: chat.queue?.filter((item) => !action.itemIds.includes(item.id)),
       }));
     case "discard":
       return edit(state, action.id, (c) => ({

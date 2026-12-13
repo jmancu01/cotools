@@ -9,7 +9,8 @@ import {
 import { RepairNotice } from "./AppHealth";
 import { AppUndo } from "./AppUndo";
 import Markdown from "react-markdown";
-import { I } from "../../extension/kit.js";
+import { Queue, type Queued } from "./Queue";
+import { claudeMark, gptMark, I } from "../../extension/kit.js";
 import {
   ModelMenu,
   Connectors,
@@ -326,7 +327,25 @@ export type ComposerDraft = {
   connectors: string[];
 };
 
+// Today, Yesterday, then everything older. Chats arrive newest first.
+function byDay<T extends { updatedAt: number }>(chats: T[]) {
+  const today = new Date().setHours(0, 0, 0, 0);
+  const yesterday = new Date(today - 1).setHours(0, 0, 0, 0);
+  const days = new Map<string, T[]>();
+  for (const chat of chats) {
+    const day =
+      chat.updatedAt >= today
+        ? "Today"
+        : chat.updatedAt >= yesterday
+          ? "Yesterday"
+          : "Earlier";
+    days.set(day, [...(days.get(day) ?? []), chat]);
+  }
+  return [...days];
+}
+
 export function ChatView({
+  queue,
   windowId,
   options,
   state,
@@ -346,6 +365,13 @@ export function ChatView({
 }: {
   windowId: number;
   state: State;
+  queue: {
+    items: Queued[];
+    remove: (id: string) => Promise<boolean>;
+    move: (id: string, to: number) => void;
+    clear: () => void;
+    sendNow: (id: string) => void;
+  };
   app?: CatalogApp;
   scripts: boolean;
   storageError: boolean;
@@ -354,6 +380,7 @@ export function ChatView({
     picks: Picked[],
     retry?: boolean,
     images?: Image[],
+    now?: boolean,
   ) => Promise<boolean>;
   stop: () => void;
   reconnect: () => void;
@@ -372,8 +399,6 @@ export function ChatView({
     setConnectors: (names: string[]) => void;
     approval?: Approval;
     waiting: string[];
-    discard: (itemId: string) => void;
-    resume: () => void;
     answer: (call: Approval, answer: "chat" | "once" | "deny") => void;
     settingsView: () => void;
   };
@@ -390,18 +415,34 @@ export function ChatView({
   const busy = !!chat && running.has(chat.id);
   const target = chat && running.get(chat.id);
   const host = targetHost(target?.url);
-  const queue = chat?.queue ?? [];
-  const queueing = busy || queue.length > 0;
+  const queueing = busy || queue.items.length > 0;
   const restricted = state.access === "restricted";
   const saved = chat && options.drafts.get(chat.id);
   const [draft, setDraft] = useState(saved?.text ?? options.prefill);
-  const [showConnectors, setShowConnectors] = useState(false);
+  const [menuOpens, setMenuOpens] = useState(0);
   const { approval, page } = options;
   const activeModel = state.api
     ? undefined
     : options.sources.accounts
         .find((a) => a.id === (state.account ?? provider))
         ?.models.find((m) => (state.model ? m.id === state.model : m.main));
+  // The button names the model from its first paint: the last name seen for this
+  // choice, or one read from its id, until the account list arrives.
+  const nameKey = `modelName:${state.account ?? provider}:${state.model ?? ""}`;
+  const shownModel =
+    activeModel?.name ||
+    (!state.api && localStorage.getItem(nameKey)) ||
+    (state.model && modelName(state.model)) ||
+    label(state, options.settings);
+  // On a first open nothing is known yet: show the name once, rather than swap it.
+  const unnamed =
+    !state.api &&
+    !state.model &&
+    !localStorage.getItem(nameKey) &&
+    !options.sources.loaded;
+  useEffect(() => {
+    if (activeModel) localStorage.setItem(nameKey, activeModel.name);
+  }, [nameKey, activeModel?.name]);
   useEffect(() => {
     if (options.prefill) setDraft(options.prefill);
   }, [options.prefill]);
@@ -477,12 +518,14 @@ export function ChatView({
     const observer = new ResizeObserver(() => {
       if (follow.current) el.scrollTop = el.scrollHeight;
     });
+    observer.observe(el);
     observer.observe(el.firstElementChild);
     return () => observer.disconnect();
   }, [state.active]);
   useEffect(() => {
     follow.current = true;
-    input.current?.focus();
+    if (!busy || document.activeElement === document.body)
+      input.current?.focus();
   }, [busy, state.active]);
   const [picks, setPicks] = useState<Picked[]>([]);
   const [picking, setPicking] = useState<PickSession | null>(null);
@@ -536,16 +579,28 @@ export function ChatView({
     if (last?.role === "user")
       void send(last.text, last.picks ?? [], true, last.images);
   }
-  async function submit() {
-    const text = draft.trim();
-    if (picking || (!text && !images.length) || status !== "ready") return;
+  const written = !!draft.trim() || images.length > 0;
+  async function submit(now = false) {
+    if (picking || !written || status !== "ready") return;
     follow.current = true;
-    if (await send(text, picks, false, images)) {
+    if (await send(draft.trim(), picks, false, images, now)) {
       setDraft(current => current === draft ? "" : current);
       setImages(current => current.filter(image => !images.includes(image)));
       setFileError("");
       setPicks([]);
     }
+  }
+  async function edit(item: Queued) {
+    if (images.length + item.images.length > maxImages) {
+      setFileError("Remove some images before editing this message.");
+      return;
+    }
+    // A row can already be running by the time the edit reaches the worker.
+    if (!await queue.remove(item.id)) return;
+    setDraft((d) => [item.text, d].filter(Boolean).join("\n"));
+    setImages((list) => [...item.images, ...list]);
+    setPicks(item.target?.tabId === page?.tabId && item.target?.url === page?.url ? item.picks : []);
+    input.current?.focus();
   }
   const skin = "tansy";
   const filled = !!chat?.messages.length;
@@ -618,28 +673,6 @@ export function ChatView({
       {!restricted && page && target && target.tabId !== page.tabId && (
         <p className="next-tab" title={page.url}>Next message goes to {page.host}</p>
       )}
-      {queue.length > 0 && (
-        <section className="pending" aria-label="Queued messages">
-          <div>
-            <strong>{queue.length} queued{!busy && " · Paused"}</strong>
-            {!busy && <button type="button" className="link" disabled={status!=="ready"} onClick={options.resume}>Resume queue</button>}
-          </div>
-          <ol>
-            {queue.map(item => (
-              <li key={item.id}>
-                <span title={item.text}>
-                  {item.text || "Image"}
-                  {item.images.length > 0 && item.text && " · Image"}
-                </span>
-                {item.target?.url && <small>{targetHost(item.target.url)}</small>}
-                <button type="button" className="ib" title="Remove queued message" aria-label={"Remove queued message " + (item.text || "Image")} onClick={()=>options.discard(item.id)}>
-                  <Icon html={I.x}/>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
       {images.length > 0 && (
         <Thumbs
           images={images}
@@ -700,9 +733,16 @@ export function ChatView({
           void addFiles(files);
         }}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
-            void submit();
+            void submit(e.metaKey || e.ctrlKey);
+          }
+          // Up in an empty box takes back the last queued message.
+          const last = queue.items.at(-1);
+          if (e.key === "ArrowUp" && !draft && !images.length && last) {
+            e.preventDefault();
+            edit(last);
           }
         }}
       />
@@ -766,13 +806,38 @@ export function ChatView({
             popoverTarget="models"
             aria-label="AI provider"
             disabled={queueing}
+            style={unnamed ? { visibility: "hidden" } : undefined}
           >
-            <span>{activeModel?.name || state.model || label(state, options.settings)}</span>
+            <i
+              className="mark"
+              aria-hidden="true"
+              dangerouslySetInnerHTML={{
+                __html:
+                  state.api === "builtin"
+                    ? I.chip
+                    : (state.api ?? provider) === "anthropic" || (!state.api && provider === "claude")
+                      ? claudeMark(14)
+                      : gptMark(14),
+              }}
+            />
+            <span>{shownModel}</span>
             <Icon html={I.down} />
           </button>
         </span>
         <span id="go">
-          {busy && (
+          {busy && written && (
+            <button
+              type="submit"
+              className="go press add-queue"
+              data-part="send"
+              title="Add to queue (Enter). ⌘ Enter sends it now"
+              aria-label="Add to queue"
+              disabled={!!picking || status !== "ready"}
+            >
+              <Icon html={I.up} />
+            </button>
+          )}
+          {busy ? (
             <button
               type="button"
               className="go press"
@@ -783,8 +848,7 @@ export function ChatView({
             >
               <Icon html={I.stop} />
             </button>
-          )}
-          {(!busy || !!draft.trim() || !!images.length) && (
+          ) : (
             <button
               type="submit"
               className="go press"
@@ -832,6 +896,62 @@ export function ChatView({
         )}
       </Head>
       <div id="recents" popover="auto">
+        {/* The one chat history: every chat, newest first, grouped by day. */}
+        <div id="past">
+          {!state.chats.length && <p>No chats</p>}
+          {byDay(state.chats).map(([day, chats]) => (
+            <section key={day}>
+              <h2>{day}</h2>
+              <ul>
+                {chats.map((c) => (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      title={c.title}
+                      aria-current={c.id === state.active || undefined}
+                      onClick={() => {
+                        close("recents");
+                        openChat(c.id);
+                      }}
+                    >
+                      <span>{c.title}</span>
+                      {(running.has(c.id) || !!c.queue?.length) && (
+                        <small>
+                          {options.waiting.includes(c.id) ? "Awaiting approval" : running.has(c.id) ? "Running" : "Paused"}
+                          {c.queue?.length ? ` · ${c.queue.length} queued` : ""}
+                          {running.get(c.id)?.url && ` · ${targetHost(running.get(c.id)?.url)}`}
+                        </small>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="ib"
+                      title="Remove from history"
+                      aria-label={"Remove " + c.title + " from history"}
+                      disabled={running.has(c.id) || !!c.queue?.length}
+                      onClick={() => removeChat(c.id)}
+                    >
+                      <Icon html={I.x} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          {state.chats.length > 0 && (
+            <button
+              type="button"
+              className="link"
+              disabled={!!running.size || state.chats.some(c=>c.queue?.length)}
+              onClick={() => {
+                close("recents");
+                clearChats();
+              }}
+            >
+              Clear all
+            </button>
+          )}
+        </div>
         <nav aria-label="Tansy">
           <button type="button" title="Apps" onClick={openApps}>
             <Icon html={I.tool} />
@@ -842,48 +962,6 @@ export function ChatView({
             Settings
           </button>
         </nav>
-        {/* The one chat history: every chat, newest first, in the menu. */}
-        {state.chats.length > 0 && (
-          <div id="past">
-            <h2>Chats</h2>
-            <ul>
-              {state.chats.map((c) => (
-                <li key={c.id}>
-                  <button
-                    type="button"
-                    aria-current={c.id === state.active || undefined}
-                    onClick={() => {
-                      close("recents");
-                      openChat(c.id);
-                    }}
-                  >
-                    <span>{c.title}</span>
-                    {(running.has(c.id) || !!c.queue?.length) && (
-                      <small>
-                        {options.waiting.includes(c.id) ? "Awaiting approval" : running.has(c.id) ? "Running" : "Paused"}
-                        {c.queue?.length ? ` · ${c.queue.length} queued` : ""}
-                        {running.get(c.id)?.url && ` · ${targetHost(running.get(c.id)?.url)}`}
-                      </small>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className="ib"
-                    title="Remove from history"
-                    aria-label={"Remove " + c.title + " from history"}
-                    disabled={running.has(c.id) || !!c.queue?.length}
-                    onClick={() => removeChat(c.id)}
-                  >
-                    <Icon html={I.x} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <button type="button" className="link" disabled={!!running.size || state.chats.some(c=>c.queue?.length)} onClick={() => { close("recents"); clearChats(); }}>
-              Clear all
-            </button>
-          </div>
-        )}
       </div>
       <main id="view">
         {!scripts && <ScriptsBanner />}
@@ -894,6 +972,10 @@ export function ChatView({
                 className="log"
                 data-ui="thread"
                 ref={log}
+                onClickCapture={(e) => {
+                  if ((e.target as Element).closest("[aria-expanded], summary"))
+                    follow.current = false;
+                }}
                 onScroll={(e) => {
                   const m = e.currentTarget;
                   follow.current =
@@ -1076,12 +1158,16 @@ export function ChatView({
                   </button>
                 )}
                 {alerts}
+                <Queue
+                  items={queue.items}
+                  busy={busy}
+                  remove={queue.remove}
+                  edit={edit}
+                  sendNow={queue.sendNow}
+                  move={queue.move}
+                  clear={queue.clear}
+                />
                 {composer}
-                <p className="fine">
-                  {restricted
-                    ? "Review apps before you run them."
-                    : "The agent can run local commands without asking."}
-                </p>
               </div>
             </>
           ) : needsSetup ? (
@@ -1096,11 +1182,7 @@ export function ChatView({
             <div className="empty">
               <h1 className="greet">
                 <span>
-                  {app
-                    ? "Edit " + app.name
-                    : page
-                      ? "What should change on this page?"
-                      : hello()}
+                  {app ? "Edit " + app.name : "What are we shipping?"}
                 </span>
               </h1>
               {alerts}
@@ -1112,7 +1194,9 @@ export function ChatView({
       <div
         id="more"
         popover="auto"
-        onBeforeToggle={(e) => setShowConnectors(e.newState === "open")}
+        onBeforeToggle={(e) => {
+          if (e.newState === "open") setMenuOpens((n) => n + 1);
+        }}
       >
         <ul>
           <li>
@@ -1151,8 +1235,9 @@ export function ChatView({
         </ul>
         {provider === "claude" &&
           !state.api &&
-          showConnectors && (
+          menuOpens > 0 && (
             <Connectors
+              key={menuOpens}
               account={state.account ?? "claude"}
               enabled={options.connectors}
               change={restricted ? options.setConnectors : undefined}
@@ -1169,15 +1254,6 @@ export function ChatView({
       />
     </>
   );
-}
-
-function hello() {
-  const h = new Date().getHours();
-  return h < 5 || h >= 18
-    ? "Good evening"
-    : h < 12
-      ? "Good morning"
-      : "Good afternoon";
 }
 
 export function ScriptsBanner() {
@@ -1263,4 +1339,12 @@ export function BackButton({
       <Icon html={I.left} />
     </button>
   );
+}
+
+// "claude-opus-5-5" reads as "Opus 5.5"; anything else is left as it is.
+function modelName(id: string) {
+  const [, family, major, minor] =
+    id.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/) ?? [];
+  if (!family) return id;
+  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${[major, minor].filter(Boolean).join(".")}`;
 }

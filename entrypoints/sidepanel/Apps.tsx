@@ -195,7 +195,7 @@ export function AppView({
             )}
             {app.js.trim() && (
               <>
-                <h2>JavaScript · {app.runAt.replace("document_", "")}</h2>
+                <h2>JavaScript</h2>
                 <pre>{app.js}</pre>
               </>
             )}

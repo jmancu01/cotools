@@ -62,6 +62,18 @@ import "../../extension/connect.css";
 import "../../extension/panel.css";
 import "./style.css";
 
+// Opened from the keyboard: no movement (panel.css).
+addEventListener(
+  "keydown",
+  () => document.documentElement.setAttribute("data-still", ""),
+  true,
+);
+addEventListener(
+  "pointerdown",
+  () => document.documentElement.removeAttribute("data-still"),
+  true,
+);
+
 type View =
   | { screen: "chat" }
   | { screen: "settings" }
@@ -83,6 +95,8 @@ function Root({
 }) {
   const [settings, setSettings] = useState(preferences);
   const sources = useAccounts();
+  // Loaded with the panel, so the model button and menu are right before anyone opens them.
+  useEffect(() => void sources.refresh(), []);
   const [prefill, setPrefill] = useState("");
 
   const [page, setPage] =
@@ -394,6 +408,7 @@ function Root({
     retry = false,
     images: Image[] = [],
     removal?: ToolContext["removal"],
+    immediate = false,
   ) {
     const s = current.current;
     const id = removal ? undefined : s.active;
@@ -472,6 +487,7 @@ function Root({
         windowId,
         retry,
         removal,
+        immediate: immediate && enqueue,
         queuedBehind: id && enqueue ? progress.get(id)?.turn : undefined,
         model: selected.model,
         draft: id
@@ -545,6 +561,43 @@ function Root({
   const chat = state.chats.find((c) => c.id === state.active);
   const scope = apps[chat?.appKeys[0] ?? state.draftApp ?? ""];
   const back = () => setView({ screen: "chat" });
+
+  // Bind controls to the chat shown when the user acted, even if the view
+  // changes before an animation finishes or the worker acknowledges it.
+  const queue = {
+    items: chat?.queue ?? [],
+    async remove(itemId: string) {
+      if (!chat) return false;
+      try {
+        await request({ type: "discard", id: chat.id, itemId });
+        return true;
+      } catch (error) {
+        dispatch({ type: "notice", message: (error as Error).message });
+        return false;
+      }
+    },
+    move(itemId: string, to: number) {
+      if (chat) control({ type: "move", id: chat.id, itemId, to });
+    },
+    clear() {
+      if (chat?.queue)
+        control({
+          type: "clearQueue",
+          id: chat.id,
+          itemIds: chat.queue.map((item) => item.id),
+        });
+    },
+    sendNow(itemId: string) {
+      if (chat)
+        control({
+          type: "resume",
+          id: chat.id,
+          itemId,
+          windowId,
+          turn: live?.turn,
+        });
+    },
+  };
   function edit(key: string) {
     const existing = state.chats.find((c) => c.appKeys.includes(key));
     // Keep folder imports isolated. Edits always create an independent local copy.
@@ -652,18 +705,6 @@ function Root({
               waiting: [...progress]
                 .filter(([, p]) => p.approvals.length || p.questions.length)
                 .map(([id]) => id),
-              discard: (itemId) => {
-                if (chat) control({ type: "discard", id: chat.id, itemId });
-              },
-              resume: () => {
-                if (chat?.queue?.[0])
-                  control({
-                    type: "resume",
-                    id: chat.id,
-                    windowId,
-                    itemId: chat.queue[0].id,
-                  });
-              },
               answer,
               connectors,
               setConnectors,
@@ -677,7 +718,10 @@ function Root({
             app={scope}
             scripts={scripts}
             storageError={storageError}
-            send={send}
+            send={(text, picks, retry, images, now) =>
+              send(text, picks, retry, images, undefined, now)
+            }
+            queue={queue}
             stop={stop}
             reconnect={connect}
             setProvider={choose}

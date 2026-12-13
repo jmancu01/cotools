@@ -26,6 +26,7 @@ import { appKey, catalogKey, type Catalog } from "../catalog";
 type Port = ReturnType<typeof browser.runtime.connect>;
 type Job = {
   controller: AbortController;
+  sendNext?: string;
   live: Live;
   answers: Map<string, (allow: boolean) => void>;
 };
@@ -242,13 +243,41 @@ export function registerChats() {
     const before = state.chats;
     state = reducer(state, outcome);
     const next = state.chats.find((c) => c.id === id)?.queue?.[0];
-    if (next && outcome.type === "done") {
+    if (
+      next &&
+      (outcome.type === "done" ||
+        (outcome.type === "cancelled" && job.sendNext === next.id))
+    ) {
       // No await between releasing one turn and claiming the next.
       return run(id, next, windowId, true);
     }
     sync(undefined, before);
     badge();
     await flush();
+  }
+
+  // Only the turn visible when the user clicked can be interrupted. A
+  // delayed command must never cancel a newer turn or start a different item.
+  function prioritize(
+    id: string,
+    itemId: string,
+    turn: string | undefined,
+    windowId: number,
+  ) {
+    const job = jobs.get(id);
+    if (job && (job.live.turn !== turn || job.controller.signal.aborted))
+      return;
+    const items = state.chats.find((c) => c.id === id)?.queue;
+    const item = items?.find((q) => q.id === itemId);
+    if (!item) return;
+    state = reducer(state, { type: "move", id, itemId, to: 0 });
+    if (job) {
+      job.sendNext = itemId;
+      job.controller.abort();
+      for (const answer of job.answers.values()) answer(false);
+    } else {
+      void run(id, item, windowId, true).catch(console.warn);
+    }
   }
 
   function send(command: Extract<Command, { type: "send" }>) {
@@ -266,6 +295,8 @@ export function registerChats() {
       if (retry || removal) throw new Error("This chat is already running.");
       const previous = state.chats;
       state = reducer(state, { type: "enqueue", id, item });
+      if (command.immediate)
+        prioritize(id, item.id, command.queuedBehind, windowId);
       sync(undefined, previous);
       return flush();
     }
@@ -286,6 +317,7 @@ export function registerChats() {
       const job = jobs.get(command.id);
       if (!job || job.live.turn !== command.turn) return;
       if (command.type === "stop") {
+        job.sendNext = undefined;
         job.controller.abort();
         for (const answer of job.answers.values()) answer(false);
         return;
@@ -303,12 +335,21 @@ export function registerChats() {
       return;
     }
     if (command.type === "resume") {
-      const chat = state.chats.find((c) => c.id === command.id);
-      const next = chat?.queue?.[0];
-      if (next?.id !== command.itemId || jobs.has(command.id)) return;
-      void run(command.id, next, command.windowId, true).catch(console.warn);
+      const previous = state.chats;
+      prioritize(command.id, command.itemId, command.turn, command.windowId);
+      if (state.chats !== previous) {
+        sync(undefined, previous);
+        await flush();
+      }
       return;
     }
+    if (
+      command.type === "discard" &&
+      !state.chats
+        .find((c) => c.id === command.id)
+        ?.queue?.some((item) => item.id === command.itemId)
+    )
+      throw new Error("This message is no longer queued.");
     if (command.type === "toolError" && jobs.has(command.id)) return;
     const previous = state.chats;
     state = reducer(

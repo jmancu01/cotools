@@ -20,6 +20,13 @@ export async function findFavicon(site) {
   icon.src = url.href;
   try {
     await icon.decode();
-    return icon.naturalWidth >= 32 ? url.href : '';
+    if (icon.naturalWidth < 32) return '';
+    // With nothing cached Chrome hands out its grey globe. That is not the site's icon.
+    const blank = new URL(url);
+    blank.searchParams.set('pageUrl', 'https://unknown.invalid/');
+    const [found, globe] = await Promise.all([bytes(url), bytes(blank)]);
+    return found === globe ? '' : url.href;
   } catch { return ''; }
 }
+
+const bytes = async url => new Uint8Array(await (await fetch(url)).arrayBuffer()).join();

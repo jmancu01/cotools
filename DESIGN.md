@@ -44,6 +44,7 @@ Named by job. `light-dark()` holds both modes, so no part mentions dark mode.
 - `--surface`: Cards, lists, fields, anything that holds content.
 - `--inset`: A quiet area inside a surface, like code or an icon's tile.
 - `--fill`: Hover, badges, tracks. Transparent, so it works on any surface.
+- `--fill-press`: The same, one step darker, while something is pressed.
 - `--ink`: Text and icons.
 - `--ink-2`: Secondary text. Readable on every surface, so it is fine for a full sentence.
 - `--line`: Dividers and the edge of a card.

@@ -70,6 +70,7 @@ const installed = !!process.env.TANSY_CHROME;
 const launch = async () => {
   const context = await chromium.launchPersistentContext(profile, {
     channel: installed ? "chrome" : "chromium",
+    executablePath: installed ? process.env.CHROME : undefined,
     headless: true,
     viewport: { width: 900, height: 700 },
     ignoreDefaultArgs: installed ? ["--disable-extensions"] : [],
@@ -167,6 +168,22 @@ try {
     .getByRole("button", { name: "Remove queued message Discard me" })
     .click();
   await send("Second queued");
+  await pending.getByText("Second queued").waitFor();
+  await pending
+    .locator("li")
+    .filter({ hasText: "Second queued" })
+    .press("Alt+ArrowUp");
+  await pending.locator("li").first().getByText("Second queued").waitFor();
+  await panel.reload();
+  await ready();
+  await pending.locator("li").first().getByText("Second queued").waitFor();
+  await pending.locator("li").first().press("Alt+ArrowDown");
+  await pending.locator("li").first().getByText("First queued").waitFor();
+  await message.press("ArrowUp");
+  await panel.waitForFunction(
+    () => document.querySelector("#msg").value === "Second queued",
+  );
+  await message.press("Enter");
   await pending.getByText("Second queued").waitFor();
   await button("New chat").click();
   await send("Parallel wait");
@@ -366,6 +383,40 @@ try {
   console.log(
     "Worker interruption restores a paused queue without replaying side effects.",
   );
+
+  await button("New chat").click();
+  await send("Wait");
+  await panel.getByText("Hello 🌊").waitFor();
+  await send("Later queued");
+  await pending.getByText("Later queued").waitFor();
+  await send("Priority queued");
+  await pending
+    .locator("li")
+    .filter({ hasText: "Priority queued" })
+    .getByTitle("Stop and send this now")
+    .click();
+  await panel.getByText(/^Later queued [a-f0-9-]+$/).waitFor();
+  await done();
+  const priority = await panel.evaluate(
+    async () => (await chrome.storage.local.get("chats")).chats[0],
+  );
+  assert.equal(priority.messages[1].stopped, true);
+  assert.deepEqual(
+    priority.messages.filter((m) => m.role === "user").map((m) => m.text),
+    ["Wait", "Priority queued", "Later queued"],
+  );
+  await send("Wait after reload");
+  await panel.getByText("Still running").waitFor();
+  await send("Remove one");
+  await pending.getByText("Remove one").waitFor();
+  await send("Remove two");
+  await pending.getByRole("button", { name: "Clear", exact: true }).click();
+  await pending.waitFor({ state: "detached" });
+  await message.fill("Shortcut queued");
+  await message.press("Control+Enter");
+  await panel.getByText(/^Shortcut queued [a-f0-9-]+$/).waitFor();
+  await done();
+  console.log("Queue reorder, edit, clear and both send-now controls passed.");
 
   const shortsHidden = (hidden) =>
     site.waitForFunction(
