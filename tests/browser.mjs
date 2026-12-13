@@ -555,10 +555,12 @@ try {
     .click();
   await panel.getByText("Deletion denied.").waitFor();
   await done();
+  // The header title opens the app's controls.
+  await panel.locator(".scope").getByText("Updated clock").click();
   await button("Undo to v1").click();
   await panel.locator(".scope").getByText("Panel clock").waitFor();
   await button("Redo to v2").click();
-  await panel.locator(".scope").getByText("Updated clock").click();
+  await panel.locator(".scope").getByText("Updated clock").waitFor();
   await button("Check now").click();
   await panel.locator(".app-panel").getByText("Syntax valid · Stopped").waitFor();
   await panel.getByText("Opens in this panel").waitFor();
@@ -736,11 +738,39 @@ try {
   await panel.locator(".scope").getByText("No Shorts v2").waitFor();
   await panel.locator(".scope").click();
   await panel.locator(".app-panel summary", { hasText: "Chats" }).click();
-  await panel.getByRole("button", { name: /Hide shorts/ }).waitFor();
-  await panel.getByRole("button", { name: /Rename the app/ }).waitFor();
+  await panel.locator(".app-panel").getByRole("button", { name: /Hide shorts/ }).waitFor();
+  await panel.locator(".app-panel").getByRole("button", { name: /Rename the app/ }).waitFor();
   if (process.env.TANSY_APPS)
     await panel.screenshot({ path: process.env.TANSY_APPS });
   console.log("Apps, switches, app chats and app edits passed.");
+
+  // The header's switch and Undo show while the pointer is over it.
+  await panel.keyboard.press("Escape");
+  await panel.locator(".app-panel").waitFor({ state: "detached" });
+  const header = panel.getByRole("banner");
+  const power = header.getByRole("switch", { name: "No Shorts" });
+  const shown = (value) =>
+    panel.waitForFunction(
+      (value) =>
+        getComputedStyle(document.querySelector(".app-actions")).opacity === value,
+      value,
+    );
+  await panel.evaluate(() => document.activeElement?.blur());
+  await panel.locator("#view").hover();
+  await shown("0");
+  await header.hover();
+  await shown("1");
+  if (process.env.TANSY_HEADER)
+    await panel.screenshot({ path: process.env.TANSY_HEADER });
+  await power.click();
+  await shortsHidden(false);
+  await power.click();
+  await shortsHidden(true);
+  await panel.locator(".scope").click();
+  if (process.env.TANSY_HEADER)
+    await panel.screenshot({
+      path: process.env.TANSY_HEADER.replace(".png", "-open.png"),
+    });
 
   await button("Undo to v1").click();
   await button("Redo to v2").click();

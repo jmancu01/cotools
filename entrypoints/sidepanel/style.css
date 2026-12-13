@@ -77,8 +77,7 @@
   gap: 6px;
   margin-bottom: 10px;
 }
-.pick,
-.scope {
+.pick {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -88,12 +87,6 @@
   border-radius: 9px;
   background: rgb(0 0 0 / 0.055);
   font-size: 13px;
-}
-.scope {
-  margin-bottom: 10px;
-}
-.scope small {
-  opacity: 0.6;
 }
 .pickLabel {
   overflow: hidden;
@@ -118,44 +111,75 @@
 }
 
 /* App screens */
-.revision {
-  display: flex;
+/* The app a chat edits: the header title opens its controls below. */
+.scope {
+  display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: var(--s2);
-}
-.revision .scope {
-  flex: 0 1 auto;
-  min-width: 0;
+  gap: 4px;
   max-width: 100%;
-  margin: 0 auto 0 0;
+  min-height: 40px;
+  padding: 0 6px;
+  border-radius: 10px;
+  text-align: start;
 }
-.revision:has([data-ui="button"]) .scope {
-  max-width: calc(100% - 6rem);
+#title:has(.scope) {
+  margin-inline-start: -2px;
 }
-.revision small,
-.revision svg {
-  flex: none;
+.scope > span:not(.i) {
+  min-width: 0;
+}
+.scope :is(b, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.revision .err {
-  flex-basis: 100%;
+.scope b {
+  font: 600 15px/18px var(--display);
 }
-/* The open app's controls, inside the composer. */
+.scope small {
+  color: var(--ink-2);
+  font: 400 12px/15px var(--sans);
+  letter-spacing: 0;
+}
+.scope .i {
+  flex: none;
+  color: var(--ink-2);
+}
+.app-actions {
+  display: flex;
+  align-items: center;
+  transition: opacity 140ms ease;
+}
+.app-actions .sw {
+  margin-inline: 4px 6px;
+}
+.app-actions .err {
+  position: fixed;
+  z-index: 2;
+  inset: 52px 8px auto auto;
+  max-width: calc(100vw - 16px);
+}
+@media (hover: hover) and (pointer: fine) {
+  .scope:hover {
+    background: var(--fill);
+  }
+  .phead:not(:hover, :has(:focus-visible)) .app-actions:not([data-show]) {
+    opacity: 0;
+  }
+}
 .app-bar {
-  margin-bottom: 10px;
-}
-.app-bar .revision .scope {
-  margin-bottom: 0;
+  flex: none;
+  padding: 0 10px 6px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
 }
 .app-panel {
   display: grid;
   gap: 2px;
   max-height: min(52vh, 420px);
   overflow-y: auto;
-  margin-top: 6px;
-  padding: 0 6px 4px;
-  border-bottom: 1px solid rgb(127 127 127 / 0.18);
+  padding-inline-end: 4px;
   font-size: 13px;
   text-align: start;
   overflow-wrap: anywhere;
@@ -306,7 +330,6 @@ summary {
   max-height: min(60vh, 420px);
 }
 #models h2 small,
-.scope span,
 .phead #title {
   white-space: nowrap;
   overflow: hidden;
@@ -376,16 +399,6 @@ summary {
   color: var(--ink-2);
   margin-top: 6px;
 }
-.chat form[data-ui="ask"] > .scope {
-  width: fit-content;
-  height: auto;
-  color: var(--ink);
-  margin-bottom: 0;
-  align-self: flex-start;
-  display: flex;
-  align-items: center;
-}
-
 #app-consent {
   overflow-wrap: anywhere;
 }

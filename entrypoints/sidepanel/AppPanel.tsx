@@ -49,7 +49,7 @@ export function AppPanel({
           {app.kind === "site" ? sites(app) : surfaceText(app)}
         </span>
         <CheckNow key={app.updatedAt + ":" + on} app={app} />
-        {app.surface === "panel" ? (
+        {app.surface === "panel" && (
           <>
             {on && (
               <button type="button" data-ui="button" data-variant="ghost" data-size="small" onClick={() => void stop(key)}>
@@ -60,15 +60,6 @@ export function AppPanel({
               Open
             </button>
           </>
-        ) : (
-          <button
-            type="button"
-            className="sw"
-            role="switch"
-            aria-checked={on}
-            aria-label={app.name}
-            onClick={() => void (on ? stop(key) : run(key))}
-          />
         )}
       </div>
       {app.kind === "html" && app.description && <p className="note">{app.description}</p>}
