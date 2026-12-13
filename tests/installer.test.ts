@@ -28,11 +28,14 @@ test(
   { skip: process.platform !== "darwin" },
   async (t) => {
     const key = readFileSync("extension-key.txt", "utf8").trim();
-    Object.assign(globalThis, {
-      chrome: {
-        runtime: { getURL: (p: string) => p, getManifest: () => ({ key }) },
+    const chrome = {
+      runtime: {
+        id: "tansy-id",
+        getURL: (p: string) => p,
+        getManifest: () => ({ key }),
       },
-    });
+    };
+    Object.assign(globalThis, { chrome });
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async (path: string) =>
       new Response(readFileSync(bundled[path]!))) as typeof fetch;
@@ -42,6 +45,10 @@ test(
     assert.match(name, /^tansy-connect-[0-9a-f]{8}\.sh$/);
     assert.ok(prompt.includes(createHash("sha256").update(script).digest("hex")));
     assert.ok(prompt.includes(`~/Downloads/${name}`));
+    // With the switch off, the agent also opens the page that has it.
+    assert.ok(prompt.includes('"chrome://extensions/?id=tansy-id"'));
+    Object.assign(chrome, { userScripts: { getScripts: async () => [] } });
+    assert.ok(!(await buildInstaller()).prompt.includes("chrome://"));
     // Pasted in a shell, the whole prompt reaches the agent as one argument.
     assert.equal(
       execFileSync(

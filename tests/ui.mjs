@@ -71,6 +71,7 @@ await check('a missing connector offers one setup command to paste, which also s
   });
   const file = await welcome.ev(`document.querySelector('#prompt').textContent.split('/').pop()`);
   expect((await command('claude')).includes(file), 'the setup names another file');
+  expect(await welcome.ev(`[...document.querySelectorAll('#card > [data-ui=card] > p')].some(p => p.checkVisibility() && p.textContent.includes('downloads ${file}'))`), 'the download is not announced');
   await welcome.ev(`
     window.saved = [];
     HTMLAnchorElement.prototype.click = function () { saved.push(this.download); };

@@ -67,8 +67,13 @@ echo "Done. Go back to the Tansy tab."
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script));
   const sha256 = [...new Uint8Array(digest)].map(n => n.toString(16).padStart(2, '0')).join('');
   const name = `tansy-connect-${sha256.slice(0, 8)}.sh`;
-  // No quotes or apostrophes: setupCommand puts this inside a single-quoted shell argument.
-  const prompt = `Set up the Tansy connector on this Mac for me. I just saved its installer from the Tansy extension as ~/Downloads/${name}. If it is not there, look for a file with that name elsewhere in my home folder. Check that its SHA-256 is ${sha256}. If the file is missing or the hash differs, stop and tell me. Otherwise run it with sh, as my user, without sudo. It registers the connector in ~/Library/Application Support and may download a private copy of Node.js, so ask for permission to run outside your sandbox if you have one. If it fails, fix what it reports and run it again. When it finishes, tell me to go back to the Tansy tab in Chrome, which continues on its own.`;
+  // Chrome lets only the user turn on this switch, so the agent opens its page and says what to press.
+  let allowed = false;
+  try { await chrome.userScripts.getScripts(); allowed = true; } catch { /* The switch is off. */ }
+  const last = allowed ? 'When it finishes, tell me to go back to the Tansy tab in Chrome.'
+    : `When it finishes, run: open -a "Google Chrome" "chrome://extensions/?id=${chrome.runtime.id}". That opens the Tansy settings in Chrome. You cannot change them for me, so tell me to turn on Allow User Scripts there and then go back to the Tansy tab.`;
+  // No single quotes or apostrophes: setupCommand puts this inside a single-quoted shell argument.
+  const prompt = `Set up the Tansy connector on this Mac for me. I just saved its installer from the Tansy extension as ~/Downloads/${name}. If it is not there, look for a file with that name elsewhere in my home folder. Check that its SHA-256 is ${sha256}. If the file is missing or the hash differs, stop and tell me. Otherwise run it with sh, as my user, without sudo. It registers the connector in ~/Library/Application Support and may download a private copy of Node.js, so ask for permission to run outside your sandbox if you have one. If it fails, fix what it reports and run it again. ${last}`;
   return { name, script, prompt };
 }
 
