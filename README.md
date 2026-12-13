@@ -1,5 +1,45 @@
 # Tansy
 
+## Instalación
+
+Para macOS con Chrome 138 o posterior.
+
+**1. Prepara tu Mac.** Necesitas Git, Node.js 22.12 o posterior, pnpm y [Claude Code](https://code.claude.com/docs/en/setup) o Codex. Si te falta Git, Node.js o pnpm, instálalos con [Homebrew](https://brew.sh/es/):
+
+```sh
+brew install git node pnpm
+```
+
+Abre `claude` o `codex` una vez e inicia sesión antes de seguir.
+
+**2. Descarga e instala Tansy.** En la carpeta donde quieras guardarlo, ejecuta:
+
+```sh
+git clone https://github.com/jmancu01/cotools.git tansy
+cd tansy
+pnpm install
+pnpm run setup
+```
+
+Al terminar, la última línea muestra `Load unpacked from …/tansy/build/chrome`. Copia esa ruta.
+
+**3. Carga la extensión en Chrome.**
+
+1. Abre `chrome://extensions` y activa **Developer mode** (Modo de desarrollador).
+2. Haz clic en **Load unpacked** (Cargar descomprimida), presiona **⌘⇧G**, pega la ruta, presiona Return y haz clic en **Select** (Seleccionar).
+3. En la tarjeta de Tansy, abre **Details** (Detalles) y activa **Allow User Scripts**.
+4. Fija Tansy en la barra de Chrome, abre su panel lateral y elige tu cuenta o un modelo.
+
+No muevas ni borres la carpeta `tansy`: Chrome carga la extensión desde ahí.
+
+**Para actualizar,** ejecuta esto en la carpeta `tansy` y luego haz clic en **Reload** (Volver a cargar) en la tarjeta de Tansy:
+
+```sh
+git pull && pnpm install && pnpm run setup
+```
+
+## About Tansy
+
 Use one chat to inspect a website, change it or build an app for the page, side panel or background. With Claude Code or Codex, you can do all three in the same conversation.
 
 Choose **New chat** while a reply is running to work in parallel in one Chrome window. The **Menu** shows activity, approvals and queued messages. Switching back to a web tab brings up the last chat you sent a message from on that tab while the background session is active. You can also select any chat manually.
