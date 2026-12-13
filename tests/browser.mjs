@@ -20,10 +20,38 @@ const config = {
   codex: resolve("tests/fake-codex.mjs"),
   claude: resolve("tests/fake-claude.mjs"),
 };
+// A details card that loads its items with fetch, and a replica that renders
+// the same items locally.
+const flow = `<!doctype html><html><head><title>Flow</title>
+<style>body{font:16px system-ui;margin:0;padding:12px}.card{border:1px solid #ccc;margin:8px;padding:8px;width:300px}</style></head>
+<body><h1>Flow</h1>
+<div class="card" id="original"><button id="open" aria-expanded="false" aria-controls="details">Details</button><section id="details" hidden><ul id="items"></ul></section></div>
+<div class="card" id="replica"><button id="open2" aria-expanded="false" aria-controls="details2">Details</button><section id="details2" hidden><ul id="items2"></ul></section></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const item = (text) => Object.assign(document.createElement("li"), { textContent: text });
+$("open").addEventListener("click", async () => {
+  const items = await (await fetch("/items")).json();
+  $("items").replaceChildren(...items.map(item));
+  $("open").setAttribute("aria-expanded", "true");
+  $("details").hidden = false;
+});
+$("open2").addEventListener("click", () => {
+  for (const text of ["Shipping", "Returns"]) $("items2").append(item(text));
+  $("open2").setAttribute("aria-expanded", "true");
+  $("details2").hidden = false;
+});
+</script></body></html>`;
 // A video site with two Shorts shelves and a value only the page's own
 // JavaScript can see.
 const server = createServer((req, res) => {
+  if (req.url === "/items") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    setTimeout(() => res.end(JSON.stringify(["Shipping", "Returns"])), 150);
+    return;
+  }
   res.writeHead(200, { "Content-Type": "text/html" });
+  if (req.url === "/flow") return res.end(flow);
   res.end(`<!doctype html><html><head><title>Videos</title>
 <style>body{font:16px system-ui;margin:0}.short{background:#fdd;height:120px;margin:8px}.video{background:#ddf;height:80px;margin:8px}</style>
 <script>window.pageValue = 42</script></head>
@@ -126,6 +154,96 @@ try {
     await panel.screenshot({ path: process.env.COTOOLS_SCREENSHOT });
   console.log(
     "The agent saw the page, ran JavaScript, saved an app and verified it.",
+  );
+
+  await site.goto(siteUrl + "flow");
+  await panel.getByTitle("New chat").click();
+  await send("Inspect details");
+  try {
+    await panel
+      .getByText(/^Inspected o\d+: the replica matches\.$/)
+      .waitFor({ timeout: 20000 });
+  } catch (error) {
+    console.error(await panel.locator("main").innerText());
+    throw error;
+  }
+  await panel.getByText("Listed controls").first().waitFor();
+  await panel.getByText("Observed what changed").first().waitFor();
+  console.log(
+    "The agent listed controls, observed a flow and verified a replica against it.",
+  );
+
+  // Pick an element. The selecting click must not reach the page.
+  await site.reload();
+  const overlay = (present) =>
+    site.waitForFunction(
+      (present) => !!document.querySelector("cotools-overlay") === present,
+      present,
+    );
+  await panel.getByTitle("New chat").click();
+  await button("Select").click();
+  await panel.locator(".picking").waitFor();
+  await overlay(true);
+  await panel.keyboard.press("Escape");
+  await panel.locator(".picking").waitFor({ state: "detached" });
+  await overlay(false);
+  await button("Select").click();
+  await overlay(true);
+  const box = await site.locator("#open").boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await site.mouse.move(x - 4, y);
+  await site.mouse.move(x, y);
+  const selected = (kind) =>
+    site.locator(`cotools-overlay[data-selected="${kind}"]`).waitFor({
+      state: "attached",
+    });
+  await selected("button");
+  if (process.env.COTOOLS_OVERLAY) {
+    await site.waitForTimeout(500);
+    await site.screenshot({ path: process.env.COTOOLS_OVERLAY });
+    await panel.screenshot({ path: process.env.COTOOLS_PICKING });
+  }
+  // Arrow keys in the panel adjust the selection on the page.
+  await panel.keyboard.press("ArrowUp");
+  await selected("div");
+  await panel.keyboard.press("ArrowDown");
+  await selected("button");
+  await site.mouse.click(x, y);
+  const chip = panel.locator(".composer .pick");
+  await chip.getByText("button", { exact: true }).waitFor();
+  await chip.getByText("Details").waitFor();
+  assert.equal(
+    await site.locator("#open").getAttribute("aria-expanded"),
+    "false",
+  );
+  assert.equal(await panel.locator(".picking").count(), 0);
+  await overlay(false);
+  await chip.getByRole("button", { name: "+1" }).click();
+  await chip.getByRole("button", { name: "All 2" }).waitFor();
+  await message.fill("Make these green");
+  if (process.env.COTOOLS_COMPOSER) {
+    await panel.waitForTimeout(500);
+    await panel.screenshot({ path: process.env.COTOOLS_COMPOSER });
+  }
+  await message.fill("");
+  assert.equal(
+    await message.getAttribute("placeholder"),
+    "What should happen to these?",
+  );
+  await send("What is this?");
+  await panel
+    .getByText('You picked button "Details" and its twin')
+    .waitFor({ timeout: 20000 });
+  assert.equal(await chip.count(), 0);
+  const sent = panel.locator(".user .pick");
+  await sent.getByText("All 2").waitFor();
+  await sent.hover();
+  await overlay(true);
+  if (process.env.COTOOLS_PICK)
+    await panel.screenshot({ path: process.env.COTOOLS_PICK });
+  console.log(
+    "The picker selects without clicking, adjusts, cancels, groups and highlights.",
   );
 
   await button("Apps").click();

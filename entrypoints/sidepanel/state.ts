@@ -1,10 +1,11 @@
 import type { Event, Provider } from "../../shared/protocol";
+import type { Picked } from "../../shared/inspection";
 
 export type Part =
   | { kind: "text"; text: string }
   | { kind: "tool"; name: string; detail?: string };
 export type Message =
-  | { role: "user"; text: string }
+  | { role: "user"; text: string; picks?: Picked[] }
   | { role: "assistant"; parts: Part[]; failed?: string };
 export type Chat = {
   id: string;
@@ -40,7 +41,7 @@ export type Action =
   | { type: "remove"; id: string }
   | { type: "link"; id: string; appId: string }
   | { type: "unlinkApp"; appId: string }
-  | { type: "start"; id: string; prompt: string }
+  | { type: "start"; id: string; prompt: string; picks?: Picked[] }
   | { type: "connecting" | "offline" };
 
 // Older versions stored assistant replies as plain text.
@@ -50,9 +51,15 @@ export function normalize(chats: unknown): Chat[] {
     if (!chat || typeof chat.id !== "string" || !Array.isArray(chat.messages))
       return [];
     const messages: Message[] = chat.messages.map(
-      (m: { role: string; text?: string; parts?: Part[] }) =>
+      (m: { role: string; text?: string; parts?: Part[]; picks?: unknown }) =>
         m.role === "user"
-          ? { role: "user", text: m.text ?? "" }
+          ? {
+              role: "user",
+              text: m.text ?? "",
+              ...(Array.isArray(m.picks) && m.picks.length
+                ? { picks: m.picks as Picked[] }
+                : {}),
+            }
           : {
               role: "assistant",
               parts:
@@ -190,7 +197,11 @@ export function reducer(state: State, action: Action): State {
         updatedAt: Date.now(),
         messages: [
           ...chat.messages,
-          { role: "user", text: action.prompt },
+          {
+            role: "user",
+            text: action.prompt,
+            ...(action.picks?.length ? { picks: action.picks } : {}),
+          },
           { role: "assistant", parts: [] },
         ],
       };

@@ -38,6 +38,80 @@ export const browserTools = [
     },
   },
   {
+    name: "list_controls",
+    description:
+      "List the visible interactive controls in the active tab (buttons, links, tabs, disclosures, inputs, menus) in document order, each with its label, state, what it opens or links to, and a selector you can pass to inspect, observe or run_js. Faster and more precise than reading the DOM to find what to click.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        within: {
+          type: "string",
+          description: "CSS selector of a container to search in.",
+        },
+        query: {
+          type: "string",
+          description: "Only controls whose label contains this text.",
+        },
+        limit: { type: "number", description: "Defaults to 60." },
+      },
+    },
+  },
+  {
+    name: "inspect",
+    description:
+      "Describe one element as structured data: a stable selector, size and position, visibility, attributes, ARIA and form state, key computed styles, its text, how many similar elements exist, and an outline of its subtree.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        selector: { type: "string", description: "CSS selector." },
+        limit: {
+          type: "number",
+          description: "Subtree elements to outline. Defaults to 60.",
+        },
+      },
+      required: ["selector"],
+    },
+  },
+  {
+    name: "observe",
+    description:
+      "Perform one action in the active tab and report exactly what it changed, after the page settles: elements that became visible or hidden, attribute and ARIA state changes, elements added or removed, text changes, fetch and XHR request counts, and URL changes. Pass click or js for the action; pass neither to watch the page (for example while the user interacts). Watch the smallest container that holds both the control and what changes. Use it to learn how a site behaves and to verify your own changes. Each result has an id; pass it as compare_to on a later observation to check that another implementation behaves the same.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        selector: {
+          type: "string",
+          description: "Container to watch. Defaults to the whole body.",
+        },
+        click: {
+          type: "string",
+          description:
+            "CSS selector of an element to click with a full pointer, mouse and click sequence.",
+        },
+        js: {
+          type: "string",
+          description:
+            "JavaScript to run as the action instead of a click, as in run_js (USER_SCRIPT world). Its return value is reported.",
+        },
+        until: {
+          type: "string",
+          description:
+            "CSS selector that must match a visible element before the page counts as settled.",
+        },
+        wait: {
+          type: "number",
+          description:
+            "Maximum milliseconds to wait for the page to settle (default 4000), or to watch without an action (default 5000).",
+        },
+        compare_to: {
+          type: "string",
+          description:
+            "Id of an earlier observation, such as o1, to compare this one with.",
+        },
+      },
+    },
+  },
+  {
     name: "list_apps",
     description:
       "List the saved apps with their full CSS and JavaScript. An app is CSS and/or JavaScript that Chrome injects automatically into every page that matches its URL patterns, on every visit.",

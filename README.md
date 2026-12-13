@@ -1,6 +1,6 @@
 # Cotools
 
-Chat with Claude Code or Codex from Chrome's side panel to look at and change any site. The agent sees the active tab, runs JavaScript in it, checks its work with screenshots and, when you want a change to stay, saves it as an app that Chrome runs on every visit.
+Chat with Claude Code or Codex from Chrome's side panel to look at, understand and change any site. The agent sees the active tab, inspects and runs JavaScript in it, checks its work with screenshots and observed changes and, when you want a change to stay, saves it as an app that Chrome runs on every visit.
 
 <img src="docs/panel.png" width="300" alt="The agent looks at the page, runs JavaScript, saves an app and verifies it"> <img src="docs/apps.png" width="300" alt="An app with its chats">
 
@@ -25,6 +25,8 @@ After code changes, run `npm run setup` again and reload Cotools on the extensio
 ## Use it
 
 - **Chat.** Ask anything about the page or describe a change, for example “Quiero YouTube sin Shorts, que se mantenga siempre.” The agent takes a screenshot, inspects the page, applies the change and takes another screenshot to verify it. Changes stay temporary until you ask to keep them.
+- **Select.** Click **Select** below the message box and point at something on the page. Hover shows the element, its size and how many similar elements exist; ↑ and ↓ pick the parent or child, Esc cancels, and the selecting click never reaches the page. Each selection becomes a chip. **+N** applies your message to every similar element, hovering a chip outlines the element again, and the agent receives the selectors with your message.
+- **Investigate a site.** Ask how something works or how to rebuild it. The agent clicks through it while recording exactly what changes, reports observed behavior, hypotheses and unknowns, and can check a rebuilt version against the original. See [Inspect and replicate a site's behavior](docs/inspection.md).
 - **Keep a change.** Say “keep it”, “always” or similar. The agent saves an app with CSS and JavaScript for the site's URL patterns, reloads the page and checks the result again. The chat becomes one of the app's chats.
 - **Apps.** Lists your apps with a switch to turn each one on or off. Styles change immediately in open tabs. Script changes apply when the page reloads.
 - **An app's chats.** Open an app to see the chats that built it, continue one, or start **New chat about this app** to change it. The agent reads the app's code and updates it in place. **Code** shows the saved CSS and JavaScript.
@@ -36,9 +38,13 @@ After code changes, run `npm run setup` again and reload Cotools on the extensio
 - For each message the host starts the selected CLI without permission prompts: Claude Code with `--dangerously-skip-permissions`, Codex with `--dangerously-bypass-approvals-and-sandbox`. Both keep their normal tools, configuration and MCP servers, and also get the `cotools` MCP server.
 - The `cotools` MCP server relays tool calls through a private Unix socket to the host and over Native Messaging to the side panel, which runs them in the active tab:
   - `screenshot` captures the visible tab.
+  - `list_controls` lists visible buttons, links, tabs, disclosures and inputs with their state and selectors.
+  - `inspect` describes one element: selector, box, visibility, attributes, state, styles, text, similar elements and subtree.
+  - `observe` clicks or runs JavaScript, waits for the page to settle and reports what changed: visibility, attributes, added and removed elements, text, request counts and URL. `compare_to` checks that another implementation changes the same things.
   - `run_js` runs JavaScript in the page with [`chrome.userScripts.execute`](https://developer.chrome.com/docs/extensions/reference/api/userScripts), either isolated from or alongside the page's own scripts.
   - `navigate` opens a URL, goes back or forward, or reloads.
   - `list_apps`, `save_app` and `delete_app` manage apps.
+- The inspection tools and the picker live in `inspector.js`, which the side panel injects into the same user script world as `run_js`. The picker's overlay sits in a closed shadow root so page styles cannot reach it.
 - An app is CSS, injected at `document_start`, plus optional JavaScript that runs at the chosen time. Chrome registers both as user scripts for the app's match patterns, so apps run on future visits without the bridge or a model call.
 - Chrome local storage keeps apps and chats with their CLI session IDs. Each CLI keeps its own session files.
 
@@ -51,7 +57,7 @@ npx playwright install chromium --no-shell
 npm run test:browser
 ```
 
-The browser test loads the extension in a temporary Chromium profile, turns on user scripts, and uses test CLIs that call the real MCP server. It covers screenshots, JavaScript in both worlds, syntax errors, saving and verifying an app, app switches and chats, a restart without the bridge, and Codex.
+The browser test loads the extension in a temporary Chromium profile, turns on user scripts, and uses test CLIs that call the real MCP server. It covers screenshots, JavaScript in both worlds, syntax errors, saving and verifying an app, listing controls, inspecting, observing a flow and verifying a replica, the picker, app switches and chats, a restart without the bridge, and Codex.
 
 To check the installed CLIs against loopback API fixtures with isolated configuration, set the corresponding environment variables.
 

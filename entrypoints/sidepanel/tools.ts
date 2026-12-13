@@ -1,6 +1,15 @@
 import type { Browser } from "wxt/browser";
 import type { ToolContent, ToolReply } from "../../shared/protocol";
 import {
+  formatControls,
+  formatInspect,
+  formatObservation,
+  type ControlList,
+  type InspectResult,
+  type Observation,
+  type Picked,
+} from "../../shared/inspection";
+import {
   configureWorlds,
   deleteApp,
   listApps,
@@ -212,6 +221,161 @@ async function navigate(windowId: number, input: Record<string, unknown>) {
   return [text(await describeTab(tabId))];
 }
 
+// The inspector (entrypoints/inspector.ts) shares the run_js world, so it is
+// injected once per document and stays available to later calls.
+async function inspector<T>(tab: Tab, method: string, input: unknown = {}) {
+  await requireUserScripts();
+  try {
+    await browser.userScripts.execute({
+      target: { tabId: tab.id! },
+      js: [{ file: "inspector.js" }],
+      world: "USER_SCRIPT",
+      worldId: runWorld,
+      injectImmediately: true,
+    });
+  } catch (error) {
+    throw new Error(
+      `Cotools cannot run in ${tab.url || "this tab"}: ${(error as Error).message}`,
+    );
+  }
+  const result = await execute<T | { failure: string }>(
+    tab,
+    `globalThis.__cotools.${method}(${JSON.stringify(input)})`,
+    "USER_SCRIPT",
+    runWorld,
+  );
+  if (
+    result &&
+    typeof result === "object" &&
+    typeof (result as { failure?: unknown }).failure === "string"
+  )
+    throw new Error((result as { failure: string }).failure);
+  return result as T;
+}
+
+const optional = (input: Record<string, unknown>, key: string) => {
+  const value = input[key];
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string") throw new Error(key + " must be text.");
+  return value;
+};
+const number = (input: Record<string, unknown>, key: string) =>
+  typeof input[key] === "number" ? input[key] : undefined;
+
+// Observations stay in memory while the panel is open, for compare_to.
+const observations = new Map<string, string[]>();
+
+async function observeTool(windowId: number, input: Record<string, unknown>) {
+  const tab = await activeTab(windowId);
+  const compareTo = optional(input, "compare_to");
+  const reference = compareTo ? observations.get(compareTo) : undefined;
+  if (compareTo && !reference)
+    throw new Error(
+      `There is no observation ${compareTo}. Observations last while the side panel is open.`,
+    );
+  let result: Observation;
+  try {
+    result = await inspector<Observation>(tab, "observe", {
+      selector: optional(input, "selector"),
+      click: optional(input, "click"),
+      js: optional(input, "js"),
+      until: optional(input, "until"),
+      wait: number(input, "wait"),
+      limit: number(input, "limit"),
+    });
+  } catch (error) {
+    // A click that loads a new document ends the observation with it.
+    const now = await browser.tabs.get(tab.id!).catch(() => undefined);
+    if (now && now.url !== tab.url)
+      throw new Error(
+        `The action loaded a new page (${now.url}), so its changes cannot be compared. Take a screenshot or inspect the new page.`,
+      );
+    throw error;
+  }
+  const id = "o" + (observations.size + 1);
+  observations.set(id, result.fingerprint);
+  return [
+    text(
+      formatObservation(
+        id,
+        result,
+        compareTo && reference ? { to: compareTo, reference } : undefined,
+      ),
+    ),
+  ];
+}
+
+// The element picker, started from the chat composer.
+export type PickSession = {
+  result: Promise<Picked | null>;
+  cancel: () => void;
+  step: (direction: "up" | "down") => void;
+  confirm: () => void;
+};
+export async function startPick(windowId: number): Promise<PickSession> {
+  const tab = await activeTab(windowId);
+  const tabId = tab.id!;
+  if (!/^(https?|file):/.test(tab.url ?? ""))
+    throw new Error("Chrome does not let extensions select elements here.");
+  const call = (method: string, input?: unknown) =>
+    inspector<unknown>(tab, method, input);
+  // Leaving the tab or loading another page ends the selection.
+  let stop = () => {};
+  const interrupted = new Promise<null>((resolve) => {
+    const updated = (id: number, change: { status?: string }) => {
+      if (id === tabId && change.status === "loading") resolve(null);
+    };
+    const activated = (info: { tabId: number; windowId: number }) => {
+      if (info.windowId === windowId && info.tabId !== tabId) resolve(null);
+    };
+    const removed = (id: number) => {
+      if (id === tabId) resolve(null);
+    };
+    browser.tabs.onUpdated.addListener(updated);
+    browser.tabs.onActivated.addListener(activated);
+    browser.tabs.onRemoved.addListener(removed);
+    stop = () => {
+      browser.tabs.onUpdated.removeListener(updated);
+      browser.tabs.onActivated.removeListener(activated);
+      browser.tabs.onRemoved.removeListener(removed);
+      resolve(null);
+    };
+  });
+  const picked = call("pick").then(
+    (value) => (value as Picked | null) ?? null,
+    () => null,
+  );
+  const result = Promise.race([picked, interrupted]).finally(() => {
+    stop();
+    void call("cancelPick").catch(() => {});
+  });
+  return {
+    result,
+    cancel: () => stop(),
+    step: (direction) => void call("pickStep", direction).catch(() => {}),
+    confirm: () => void call("pickConfirm").catch(() => {}),
+  };
+}
+
+const withoutHash = (url = "") => url.replace(/#.*$/, "");
+export async function highlight(windowId: number, picked: Picked | null) {
+  if (!userScriptsAvailable()) return;
+  const tab = await activeTab(windowId).catch(() => undefined);
+  if (!tab || !/^(https?|file):/.test(tab.url ?? "")) return;
+  if (picked && withoutHash(tab.url) !== withoutHash(picked.url)) return;
+  await inspector(
+    tab,
+    "highlight",
+    picked && {
+      selector:
+        picked.all && picked.similar
+          ? picked.similar.selector
+          : picked.selector,
+      all: !!(picked.all && picked.similar),
+    },
+  ).catch(() => {});
+}
+
 const runAts = ["document_start", "document_end", "document_idle"];
 function appChange(input: Record<string, unknown>): AppChange {
   const change: AppChange = {};
@@ -314,6 +478,27 @@ export async function runTool(
         return { content: await runJs(context.windowId, input) };
       case "navigate":
         return { content: await navigate(context.windowId, input) };
+      case "list_controls": {
+        const tab = await activeTab(context.windowId);
+        const list = await inspector<ControlList>(tab, "controls", {
+          within: optional(input, "within"),
+          query: optional(input, "query"),
+          limit: number(input, "limit"),
+        });
+        return { content: [text(formatControls(list))] };
+      }
+      case "inspect": {
+        const selector = optional(input, "selector");
+        if (!selector) throw new Error("Pass selector.");
+        const tab = await activeTab(context.windowId);
+        const result = await inspector<InspectResult>(tab, "inspect", {
+          selector,
+          limit: number(input, "limit"),
+        });
+        return { content: [text(formatInspect(result))] };
+      }
+      case "observe":
+        return { content: await observeTool(context.windowId, input) };
       case "list_apps":
         return {
           content: [text(JSON.stringify(await listApps(), null, 2))],

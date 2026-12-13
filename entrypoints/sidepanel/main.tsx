@@ -12,6 +12,7 @@ import {
   userScriptsAvailable,
   type App,
 } from "../../shared/apps";
+import type { Picked } from "../../shared/inspection";
 import { initial, normalize, reducer, type State } from "./state";
 import { runTool } from "./tools";
 import { contextBlock, systemPrompt } from "./prompt";
@@ -126,17 +127,17 @@ function Root({ saved, windowId }: { saved: State; windowId: number }) {
   }, [scripts]);
 
   const sending = useRef(false);
-  async function send(text: string) {
+  async function send(text: string, picks: Picked[] = []) {
     const s = current.current;
     if (s.running || !port.current || sending.current) return false;
     sending.current = true;
     try {
-      return await start(s, text);
+      return await start(s, text, picks);
     } finally {
       sending.current = false;
     }
   }
-  async function start(s: State, text: string) {
+  async function start(s: State, text: string, picks: Picked[]) {
     const chat = s.chats.find((c) => c.id === s.active);
     const app = appsRef.current.find(
       (a) => a.id === (chat?.appId ?? s.draftApp),
@@ -148,7 +149,7 @@ function Root({ saved, windowId }: { saved: State; windowId: number }) {
       post({
         type: "send",
         provider: s.provider,
-        prompt: contextBlock(tab, app) + text,
+        prompt: contextBlock(tab, app, picks) + text,
         system: systemPrompt,
         sessionId: chat?.sessionId,
       });
@@ -160,6 +161,7 @@ function Root({ saved, windowId }: { saved: State; windowId: number }) {
       type: "start",
       id: chat?.id ?? crypto.randomUUID(),
       prompt: text,
+      picks,
     });
     return true;
   }
@@ -215,6 +217,7 @@ function Root({ saved, windowId }: { saved: State; windowId: number }) {
     default:
       return (
         <ChatView
+          windowId={windowId}
           state={state}
           app={scope}
           scripts={scripts}

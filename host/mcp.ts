@@ -85,7 +85,7 @@ createInterface({ input: process.stdin, crlfDelay: Infinity }).on(
           capabilities: { tools: {} },
           serverInfo: { name: "cotools", version: "0.2.0" },
           instructions:
-            "Control the user's active Chrome tab: see it with screenshot, inspect and change it with run_js, and persist changes as apps with save_app.",
+            "Control the user's active Chrome tab: see it with screenshot, find controls with list_controls, read elements with inspect, act and see exactly what changed with observe, change anything with run_js, and persist changes as apps with save_app.",
         });
       case "tools/list":
         return reply({ tools: browserTools });
