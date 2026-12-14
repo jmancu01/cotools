@@ -17,6 +17,12 @@ TANSY_TEST_CLI="$(command -v claude)" TANSY_TEST_CODEX="$(command -v codex)" pnp
 
 For an opt-in live Claude generation test that uses your subscription, build first and run `REAL=1 TANSY_TEST_CLI="$(command -v claude)" node tests/e2e.mjs`.
 
+## Windows connector
+
+Run `pnpm build:host` and `pnpm exec tsx --test tests/windows.test.ts` on Windows. The test downloads no dependencies and uses a temporary installation, a unique per-user Chrome registration and fixture CLIs. It exercises the batch launcher, origin check and MCP calls for both agents. On macOS and Linux the test substitutes a registry recorder and starts the launch module directly.
+
+For a native smoke test, extract the ZIP to a folder with spaces, load it in Chrome and use **Copy agent setup** in PowerShell. Check login and a browser tool call. Close the chat, remove the connector with the downloaded installer’s `--uninstall` option, and verify setup appears again.
+
 ## Manual checks
 
 Use the unmodified build in a clean Chrome profile. Review the native Chrome permission prompt for a tool requesting bookmarks. Deny, retry, allow and revoke access. Check that a stopped tool no longer receives events. Check real account sign-in, any external connectors, the eyedropper and operating-system shortcuts on the target machine.

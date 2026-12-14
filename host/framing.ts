@@ -1,6 +1,6 @@
 import type { AssistantEvent, Event, Request } from "../shared/protocol";
 
-// Chrome on macOS uses a little-endian uint32 byte count before each JSON object.
+// Chrome on macOS and Windows uses a little-endian uint32 byte count before each JSON object.
 const limit = 1024 * 1024;
 export function encode(message: Event | AssistantEvent | Request) {
   const body = Buffer.from(JSON.stringify(message));

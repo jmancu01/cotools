@@ -1,5 +1,9 @@
 # Tansy
 
+## Windows setup
+
+[Install from a ZIP](#start-with-the-extension) or [build from source](#build-or-update-from-source-on-macos-or-windows).
+
 ## Instalación
 
 Para macOS con Chrome 138 o posterior.
@@ -61,9 +65,18 @@ Open **Menu → Apps** to find saved apps and templates. Select an app to see it
 
 Load the prebuilt `build/chrome` folder in Chrome 138 or later using **Developer mode → Load unpacked**. Choose **Browse apps and templates** for ready-made apps. To change websites, turn on **Allow User Scripts** in the extension details.
 
-For the full browser agent on macOS, choose **Connect Claude Code or Codex**. Install the corresponding CLI, click **Copy agent setup** and paste it in Terminal. The click also saves the installer to Downloads. Your agent opens, verifies the installer and runs it. Approve its commands when asked and keep the setup tab open: it continues on its own. The agent then opens Tansy's details in Chrome, where you turn on **Allow User Scripts**. To install without an agent, use the command under **Set up without an agent**. The installer reuses Node.js 22+ or downloads a private, checksum-verified copy from nodejs.org for Apple Silicon or Intel. It does not require a global Node installation or pnpm.
+To use a ZIP, extract it to a permanent folder and load the folder containing `manifest.json`. For an update, replace the files in that folder and click **Reload** on the existing extension card.
 
-## Build or update from source on macOS
+For the full browser agent, install Claude Code or Codex and choose **Connect Claude Code or Codex**.
+
+- **Windows** — Install [Node.js 22 or later](https://nodejs.org/en/download) and the Windows CLI on your PATH. A CLI installed only in WSL is unavailable to Windows Chrome. Open a new PowerShell window as your normal user.
+- **macOS** — Open Terminal. The installer reuses Node.js 22+ or downloads a private, checksum-verified copy from nodejs.org for Apple Silicon or Intel.
+
+Click **Copy agent setup**, paste the command into the shell and press Enter. The first click also saves an installer to Downloads. Your agent verifies the file and runs it. Keep the setup tab open and approve the installation when prompted. To install directly, use the command under **Set up without an agent**. In Chrome, open Tansy’s details and enable **Allow User Scripts**.
+
+On Windows, the connector stores its runtime in `%LOCALAPPDATA%\Tansy` and registers with Chrome for the current user. To remove it, close Tansy and run the downloaded installer again with `--uninstall` using Node.js.
+
+## Build or update from source on macOS or Windows
 
 Use Chrome 138 or later, Node.js 22.12 or later and a signed-in Claude Code or Codex CLI on your PATH.
 

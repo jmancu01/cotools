@@ -1,17 +1,40 @@
-// The connector ships inside the extension, so installing it needs no repository or package manager.
-// Chrome cannot run it: the page saves one script and the user runs it in Terminal.
+// The connector ships inside the extension, so setup needs no repository or package manager.
+// Chrome cannot run it: the page saves one script and the user runs it in Terminal or PowerShell.
 const files = { 'build/host/main.mjs': 'host/main.mjs', 'build/host/mcp.mjs': 'host/mcp.mjs', 'scripts/install.mjs': 'host/install.mjs' };
 const END = 'TANSY_FILE_END';
 
 const write = (path, text) => `cat > "$dir/${path}" <<'${END}'\n${text.replace(/\n?$/, '\n')}${END}\n`;
 
-export async function buildInstaller() {
+// Keep Windows setup usable under the default PowerShell script policy.
+// Node executes the downloaded module and unpacks only the bundled files.
+function windowsInstaller(entries) {
+  return `import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+if (process.platform !== "win32") throw new Error("Use this installer on Windows.");
+if (Number(process.versions.node.split(".")[0]) < 22) throw new Error("Install Node.js 22 or later.");
+const dir = mkdtempSync(join(tmpdir(), "tansy-"));
+try {
+  mkdirSync(join(dir, "build/host"), { recursive: true });
+  mkdirSync(join(dir, "scripts"));
+  for (const [path, contents] of ${JSON.stringify(entries)}) writeFileSync(join(dir, path), contents);
+  const { setup } = await import(pathToFileURL(join(dir, "scripts/install.mjs")).href);
+  setup();
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
+`;
+}
+
+export async function buildInstaller(windows = false) {
   const parts = await Promise.all(Object.entries(files).map(async ([path, source]) => {
     const response = await fetch(chrome.runtime.getURL(source));
     if (!response.ok) throw new Error('This build of Tansy is missing its connector.');
-    return write(path, await response.text());
+    return [path, await response.text()];
   }));
-  const script = `#!/bin/sh
+  parts.unshift(['extension-key.txt', chrome.runtime.getManifest().key]);
+  const script = windows ? windowsInstaller(parts) : `#!/bin/sh
 # Installs the Tansy connector for this copy of the extension.
 set -eu
 umask 077
@@ -60,28 +83,37 @@ if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0
   fi
 fi
 mkdir -p "$dir/build/host" "$dir/scripts"
-` + write('extension-key.txt', chrome.runtime.getManifest().key) + parts.join('') + `"$runtime" "$dir/scripts/install.mjs"
+` + parts.map(([path, text]) => write(path, text)).join('') + `"$runtime" "$dir/scripts/install.mjs"
 echo "Done. Go back to the Tansy tab."
 `;
   // Named by content, so an older download is never the one that runs.
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script));
   const sha256 = [...new Uint8Array(digest)].map(n => n.toString(16).padStart(2, '0')).join('');
-  const name = `tansy-connect-${sha256.slice(0, 8)}.sh`;
+  const name = `tansy-connect-${sha256.slice(0, 8)}.${windows ? 'mjs' : 'sh'}`;
   // Chrome lets only the user turn on this switch, so the agent opens its page and says what to press.
   let allowed = false;
   try { await chrome.userScripts.getScripts(); allowed = true; } catch { /* The switch is off. */ }
+  if (windows) {
+    const command = `$file = "$HOME\\Downloads\\${name}"; if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq "${sha256}") { node.exe $file } else { throw "Check the Tansy download" }`;
+    const prompt = `Set up the Tansy connector on Windows. Find ${name} in my Downloads folder and verify its SHA-256 is ${sha256}. Stop if it is missing or the hash differs. Run the verified file with node.exe (Node.js 22 or newer) as my current user, without elevation. It installs in LocalAppData and registers the Chrome native host for my user. After setup, tell me to return to the Tansy tab${allowed ? '.' : ' and turn on Allow User Scripts in the extension settings.'}`;
+    return { name, script, prompt, command, windows };
+  }
   const last = allowed ? 'When it finishes, tell me to go back to the Tansy tab in Chrome.'
     : `When it finishes, run: open -a "Google Chrome" "chrome://extensions/?id=${chrome.runtime.id}". That opens the Tansy settings in Chrome. You cannot change them for me, so tell me to turn on Allow User Scripts there and then go back to the Tansy tab.`;
   // No single quotes or apostrophes: setupCommand puts this inside a single-quoted shell argument.
   const prompt = `Set up the Tansy connector on this Mac for me. I just saved its installer from the Tansy extension as ~/Downloads/${name}. If it is not there, look for a file with that name elsewhere in my home folder. Check that its SHA-256 is ${sha256}. If the file is missing or the hash differs, stop and tell me. Otherwise run it with sh, as my user, without sudo. It registers the connector in ~/Library/Application Support and may download a private copy of Node.js, so ask for permission to run outside your sandbox if you have one. If it fails, fix what it reports and run it again. ${last}`;
-  return { name, script, prompt };
+  return { name, script, prompt, command: `sh ~/Downloads/${name}` };
 }
 
-// One line for Terminal: it opens the agent with the setup prompt. An agent that is already open can read it too.
-export const setupCommand = (agent, { prompt }) => `${agent} '${prompt}'`;
+// Select the executable or npm .cmd on Windows, even if an unsigned .ps1
+// shim with the same name takes precedence in PowerShell.
+export function setupCommand(agent, { prompt, windows = false }) {
+  const cli = windows ? `& (Get-Command ${agent} -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source` : agent;
+  return `${cli} '${prompt}'`;
+}
 
 export function saveInstaller({ name, script }) {
-  const url = URL.createObjectURL(new Blob([script], { type: 'text/x-shellscript' }));
+  const url = URL.createObjectURL(new Blob([script], { type: name.endsWith('.mjs') ? 'text/javascript' : 'text/x-shellscript' }));
   Object.assign(document.createElement('a'), { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

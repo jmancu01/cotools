@@ -54,7 +54,14 @@ function call(name: string, input: unknown) {
       resolve(reply);
     });
     try {
-      bridge().write(JSON.stringify({ id, name, input }) + "\n");
+      bridge().write(
+        JSON.stringify({
+          id,
+          name,
+          input,
+          token: process.env.TANSY_PIPE_TOKEN,
+        }) + "\n",
+      );
     } catch (error) {
       waiting.delete(id);
       clearTimeout(timer);

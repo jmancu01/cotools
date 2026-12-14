@@ -17,7 +17,7 @@
     "test": "pnpm build:sdk && pnpm build:host && tsx --test tests/*.test.ts",
     "test:browser": "pnpm build && node tests/browser.mjs",
     "icons": "node scripts/icons.mjs",
-    "build:sdk": "esbuild scripts/ai-sdk.js --bundle --format=esm --target=chrome138 --minify --legal-comments=eof --define:process.env.NODE_ENV='\"production\"' --outfile=extension/vendor/ai-sdk.js",
+    "build:sdk": "esbuild scripts/ai-sdk.js --bundle --format=esm --target=chrome138 --minify --legal-comments=eof --define:process.env.NODE_ENV=\\\"production\\\" --outfile=extension/vendor/ai-sdk.js",
     "prepare": "pnpm build:sdk",
     "test:extension": "pnpm build && node tests/welcome.mjs && node tests/ui.mjs && node tests/e2e.mjs",
     "board": "vercel --scope gettansy board",

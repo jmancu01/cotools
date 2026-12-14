@@ -6,9 +6,9 @@ Chat with Claude Code or Codex from Chrome's side panel to look at, understand a
 
 <img src="panel.png" width="300" alt="The agent looks at the page, runs JavaScript, saves an app and verifies it"> <img src="apps.png" width="300" alt="An app with its chats">
 
-## Install on macOS
+## Install on macOS or Windows
 
-Use Google Chrome 138 or later, Node.js 22.12 or later, pnpm and at least one local CLI. Tansy was tested with Claude Code 2.1.346 and Codex CLI 0.177.4. Check the account in Terminal with `claude auth status` or `codex login status`. If needed, run `claude auth login` or `codex login`.
+Use Google Chrome 138 or later, Node.js 22.12 or later, pnpm and at least one local CLI. Tansy was tested with Claude Code 2.1.346 and Codex CLI 0.177.4. On Windows, use the Windows CLI in PowerShell. Check the account in your shell with `claude auth status` or `codex login status`. If needed, run `claude auth login` or `codex login`.
 
 ```sh
 pnpm install
@@ -16,7 +16,7 @@ pnpm run setup
 ```
 
 1. Open `chrome://extensions` and enable **Developer mode**.
-2. Click **Load unpacked**. Press **Cmd+Shift+G** in the file picker and paste the absolute path ending in `build/chrome` printed by setup.
+2. Click **Load unpacked**. Select the folder ending in `build/chrome` printed by setup. On macOS, press **Cmd+Shift+G** to paste its path.
 3. Open the Tansy **Details** page and turn on **Allow User Scripts**. Tansy uses it to run code on pages and to keep your apps.
 4. Pin Tansy and click its toolbar icon to open the side panel. Choose Claude Code or Codex in the model menu under the message box. It says Offline when the CLI reports no signed-in account.
 
@@ -39,9 +39,9 @@ After code changes, run `pnpm run setup` again and reload Tansy on the extension
 
 ## How it works
 
-- Setup installs a Node host in `~/Library/Application Support/Tansy` and registers it with Chrome through [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The host only accepts the Tansy extension origin.
+- Setup installs a Node host in `~/Library/Application Support/Tansy` on macOS or `%LOCALAPPDATA%\Tansy` on Windows and registers it with Chrome through [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). The host only accepts the Tansy extension origin.
 - For each full-access message the host starts the selected CLI without permission prompts: Claude Code with `--dangerously-skip-permissions`, Codex with `--dangerously-bypass-approvals-and-sandbox`. Both keep their normal tools, configuration and MCP servers, and also get the `tansy` MCP server.
-- The `tansy` MCP server relays tool calls through a private Unix socket to the host and over Native Messaging to the extension service worker. Each turn has its own connection and targets the tab selected at send time. Closing the panel detaches the view and leaves active connections running.
+- The `tansy` MCP server relays tool calls through a private Unix socket on macOS or an authenticated named pipe on Windows to the host and over Native Messaging to the extension service worker. Each turn has its own connection and targets the tab selected at send time. Closing the panel detaches the view and leaves active connections running.
   - `tool_guide` returns the SDK guide and, when available, the current HTML for a specific app.
   - `screenshot` captures the target only while it is visible.
   - `list_controls` lists visible buttons, links, tabs, disclosures and inputs with their state and selectors.

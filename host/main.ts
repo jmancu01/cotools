@@ -122,7 +122,10 @@ async function handle(request: Request) {
     const provider = providers[request.provider ?? "claude"];
     prefix = provider.name + " failed: ";
     if (!provider.binary)
-      throw new Error(provider.name + " is not installed. Open Setup and permissions in Settings.");
+      throw new Error(
+        provider.name +
+          " is not installed. Open Setup and permissions in Settings.",
+      );
     // Only the full agent gets an MCP socket. Account queries and text
     // generation never expose the browser tools, even on a fresh port.
     bridge ??= await createBridge((call) => send({ type: "tool", ...call }));
@@ -133,7 +136,10 @@ async function handle(request: Request) {
     const mcp = {
       command: process.execPath,
       args: [fileURLToPath(new URL("./mcp.mjs", import.meta.url))],
-      env: { TANSY_SOCKET: bridge.path },
+      env: {
+        TANSY_SOCKET: bridge.path,
+        ...(bridge.token ? { TANSY_PIPE_TOKEN: bridge.token } : {}),
+      },
     };
     await provider.chat(provider.binary, request, send, controller.signal, mcp);
     send({ type: controller.signal.aborted ? "cancelled" : "done" });

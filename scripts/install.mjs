@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   accessSync,
@@ -6,11 +7,12 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  statSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve, dirname } from "node:path";
+import { join, resolve, dirname, isAbsolute, delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export function extensionId(key) {
@@ -31,8 +33,83 @@ const key = readFileSync(
 );
 const origin = "chrome-extension://" + extensionId(key) + "/";
 
-export function install({ support, hosts, claude, codex, uninstall = false }) {
-  const launcher = join(support, "launch");
+// Never run an npm .cmd shim with agent arguments via cmd.exe. Locate its
+// actual entry point so launch() can pass JSON and prompts as literal argv.
+export function findCLI(tool, dirs, windows = process.platform === "win32") {
+  for (const dir of dirs) {
+    if (!dir || !isAbsolute(dir)) continue;
+    const binary = join(dir, windows ? tool + ".exe" : tool);
+    try {
+      accessSync(binary, constants.X_OK);
+      if (statSync(binary).isFile()) return binary;
+    } catch {
+      /* Try the npm entry point or the next directory. */
+    }
+    if (!windows || !existsSync(join(dir, tool + ".cmd"))) continue;
+    const pkg =
+      tool === "codex" ? "@openai/codex" : "@anthropic-ai/claude-code";
+    for (const root of [join(dir, "node_modules", pkg), join(dir, "..", pkg)]) {
+      try {
+        const { bin } = JSON.parse(
+          readFileSync(join(root, "package.json"), "utf8"),
+        );
+        const file = resolve(root, typeof bin === "string" ? bin : bin[tool]);
+        if (/\.(?:[cm]?js|exe)$/i.test(file) && statSync(file).isFile())
+          return file;
+      } catch {
+        /* Missing or incomplete npm package. */
+      }
+    }
+  }
+}
+
+// Keep paths out of PowerShell source. The registry API preserves Unicode
+// and distinguishes a missing registration from an access error.
+function windowsRegistry(action, manifest) {
+  const shell = join(
+    process.env.SystemRoot,
+    "System32/WindowsPowerShell/v1.0/powershell.exe",
+  );
+  execFileSync(
+    shell,
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `
+    $ErrorActionPreference = 'Stop'
+    $root = [Microsoft.Win32.Registry]::CurrentUser
+    $key = 'Software\\Google\\Chrome\\NativeMessagingHosts\\${name}'
+    $entry = $root.OpenSubKey($key)
+    if ($entry) {
+      try {
+        if ($entry.GetValue('') -ne $env:TANSY_MANIFEST) { throw 'Another connector owns this registration.' }
+      } finally { $entry.Close() }
+    }
+    if ($env:TANSY_ACTION -eq 'install') {
+      $entry = $root.CreateSubKey($key)
+      try { $entry.SetValue('', $env:TANSY_MANIFEST) } finally { $entry.Close() }
+    } elseif ($env:TANSY_ACTION -eq 'uninstall' -and $entry) {
+      $root.DeleteSubKey($key)
+    }
+  `,
+    ],
+    {
+      windowsHide: true,
+      env: { ...process.env, TANSY_MANIFEST: manifest, TANSY_ACTION: action },
+    },
+  );
+}
+
+export function install({
+  support,
+  hosts,
+  claude,
+  codex,
+  uninstall = false,
+  windows = false,
+}) {
+  const launcher = join(support, windows ? "launch.cmd" : "launch");
   const script = join(support, "host.mjs");
   const server = join(support, "mcp.mjs");
   const manifest = join(hosts, name + ".json");
@@ -42,12 +119,16 @@ export function install({ support, hosts, claude, codex, uninstall = false }) {
   ) {
     throw new Error("An unrelated host is already registered at " + manifest);
   }
+  if (windows) windowsRegistry(uninstall ? "uninstall" : "check", manifest);
   if (uninstall) {
     for (const path of [
       manifest,
       launcher,
       script,
       server,
+      ...(windows
+        ? [join(support, "launch.mjs"), join(support, "node.exe")]
+        : []),
       join(support, "runtime/node"),
       join(support, "runtime/LICENSE"),
     ])
@@ -59,26 +140,53 @@ export function install({ support, hosts, claude, codex, uninstall = false }) {
       "Install Claude Code or Codex and make its CLI available on PATH first.",
     );
   for (const binary of [claude, codex])
-    if (binary) accessSync(binary, constants.X_OK);
+    if (binary) accessSync(binary, windows ? constants.R_OK : constants.X_OK);
   mkdirSync(hosts, { recursive: true });
   const workspace = join(support, "workspace");
   mkdirSync(workspace, { recursive: true, mode: 0o700 });
   copyFileSync(new URL("../build/host/main.mjs", import.meta.url), script);
   copyFileSync(new URL("../build/host/mcp.mjs", import.meta.url), server);
-  const command = [process.execPath, script, claude ?? "", codex ?? "", origin]
-    .map(quote)
-    .join(" ");
-  writeFileSync(
-    launcher,
-    "#!/bin/sh\nexport PATH=" +
-      quote(dirname(process.execPath)) +
-      ':"$PATH"\ncd ' +
-      quote(workspace) +
-      " || exit 1\nexec " +
-      command +
-      ' "$@"\n',
-    { mode: 0o700 },
-  );
+  if (windows) {
+    // Chrome passes the extension origin first and a window handle second.
+    // Keep the batch file ASCII even for profiles with non-ASCII names.
+    const runtime = join(support, "node.exe");
+    if (process.execPath !== runtime) copyFileSync(process.execPath, runtime);
+    writeFileSync(
+      join(support, "launch.mjs"),
+      `
+import { dirname, delimiter } from "node:path";
+process.env.PATH = dirname(process.execPath) + delimiter + process.env.PATH;
+process.chdir(${JSON.stringify(workspace)});
+process.argv.splice(2, 0, ...${JSON.stringify([claude ?? "", codex ?? "", origin])});
+await import("./host.mjs");
+`,
+    );
+    writeFileSync(
+      launcher,
+      '@echo off\r\nsetlocal DisableDelayedExpansion\r\n"%~dp0node.exe" "%~dp0launch.mjs" "%~1"\r\n',
+    );
+  } else {
+    const command = [
+      process.execPath,
+      script,
+      claude ?? "",
+      codex ?? "",
+      origin,
+    ]
+      .map(quote)
+      .join(" ");
+    writeFileSync(
+      launcher,
+      "#!/bin/sh\nexport PATH=" +
+        quote(dirname(process.execPath)) +
+        ':"$PATH"\ncd ' +
+        quote(workspace) +
+        " || exit 1\nexec " +
+        command +
+        ' "$@"\n',
+      { mode: 0o700 },
+    );
+  }
   writeFileSync(
     manifest,
     JSON.stringify(
@@ -94,30 +202,35 @@ export function install({ support, hosts, claude, codex, uninstall = false }) {
     ) + "\n",
     { mode: 0o600 },
   );
+  if (windows) windowsRegistry("install", manifest);
 }
 
-if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (process.platform !== "darwin")
-    throw new Error("The installer currently supports macOS only.");
-  const base = join(homedir(), "Library/Application Support");
+export function setup() {
+  const windows = process.platform === "win32";
+  if (!windows && process.platform !== "darwin")
+    throw new Error("The installer supports macOS and Windows.");
+  const support = windows
+    ? join(process.env.LOCALAPPDATA, "Tansy")
+    : join(homedir(), "Library/Application Support/Tansy");
   const uninstall = process.argv.includes("--uninstall");
-  const findCLI = (name) =>
-    process.env.PATH.split(":")
-      .filter(Boolean)
-      .map((dir) => resolve(dir, name))
-      .find((file) => {
-        try {
-          accessSync(file, constants.X_OK);
-          return true;
-        } catch {
-          return false;
-        }
-      });
+  const dirs = (process.env.PATH ?? "")
+    .split(delimiter)
+    .map((dir) => dir.replace(/^"|"$/g, ""));
+  if (windows) {
+    dirs.push(join(homedir(), ".local/bin"));
+    if (process.env.APPDATA) dirs.push(join(process.env.APPDATA, "npm"));
+  }
   install({
-    support: join(base, "Tansy"),
-    hosts: join(base, "Google/Chrome/NativeMessagingHosts"),
-    claude: findCLI("claude"),
-    codex: findCLI("codex"),
+    windows,
+    support,
+    hosts: windows
+      ? support
+      : join(
+          homedir(),
+          "Library/Application Support/Google/Chrome/NativeMessagingHosts",
+        ),
+    claude: !uninstall && findCLI("claude", dirs),
+    codex: !uninstall && findCLI("codex", dirs),
     uninstall,
   });
   // Claude Code refuses MCP servers that an allowlist leaves out.
@@ -147,3 +260,9 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
             : ""),
   );
 }
+
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+)
+  setup();

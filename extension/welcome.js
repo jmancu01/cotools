@@ -65,6 +65,8 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
   agent = selected;
   account = selectedAccount;
   const app = APP[agent];
+  const windows = navigator.platform.startsWith('Win');
+  const terminal = windows ? 'PowerShell' : 'Terminal';
   const pills = `<div data-ui="segmented" data-wide data-value="${agent}" aria-label="Your agent">
     <button value="claude" data-agent="claude">${claudeMark(15)}${APP.claude}</button>
     <button value="codex" data-agent="codex">${gptMark(15)}${APP.codex}</button>
@@ -99,12 +101,12 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
     card(`<p role="status">${error ? esc(error.message) : `Sign in to ${app} to use your account in Tansy.`}</p>
       ${button(`Sign in to ${app}`, 'login')}
       <div data-ui="row" data-align="between">
-        <span class="muted">Or run <code>${command}</code> in Terminal.</span>
+        <span class="muted">Or run <code>${command}</code> in ${terminal}.</span>
         <button data-ui="button" data-size="small" data-retry>Check again</button>
       </div>`);
   } else {
-    if (!navigator.platform.startsWith('Mac')) return card('<p role="status">The Tansy connector runs on macOS only for now.</p>');
-    try { installer = await buildInstaller(); } catch (e) {
+    if (!windows && !navigator.platform.startsWith('Mac')) return card('<p role="status">The Tansy connector supports macOS and Windows.</p>');
+    try { installer = await buildInstaller(windows); } catch (e) {
       if (!signal.aborted) card(`<p role="status">${esc(e.message)}</p>${button('Check again', 'retry')}`);
       return;
     }
@@ -113,17 +115,20 @@ async function checkAgent(selected, { existing = false, login = false, selectedA
     const noAgent = !!error && !error.offline;
     const tool = `<a href="${INSTALL[agent]}" target="_blank" rel="noreferrer">${app} command line tool</a>`;
     const title = noAgent ? `Couldn’t find ${app}` : outdated ? 'Update the Tansy connector' : `Let ${app} set itself up`;
-    card(`<div><h2>${title}</h2><p>${noAgent ? `Install the ${tool}, then copy` : 'Copy'} the setup, paste it in Terminal and press Return. ${app} does the rest.</p></div>
+    const prerequisite = windows
+      ? `Install <a href="https://nodejs.org/en/download" target="_blank" rel="noreferrer">Node.js 22 or later</a> and the ${tool} if needed. Then open a new PowerShell window.`
+      : noAgent ? `Install the ${tool} first.` : '';
+    card(`<div><h2>${title}</h2>${prerequisite ? `<p>${prerequisite}</p>` : ''}<p>Copy the setup, paste it in ${terminal} and press ${windows ? 'Enter' : 'Return'}. ${app} does the rest.</p></div>
       <button type="button" data-ui="button" data-variant="primary" data-icon="copy" data-wide data-setup data-copy="${esc(setupCommand(agent, installer))}">Copy agent setup</button>
       <p class="muted">The first click also downloads <code>${installer.name}</code>, the small installer ${app} will run.</p>
       ${waiting(`Waiting for ${app}…`)}
       <details data-ui="accordion"><summary>Set up without an agent</summary><div class="manual">
-        <p>Copy this and run it in Terminal. It uses the same installer, downloaded on the first click.</p>
+        <p>Copy this and run it in ${terminal}. It uses the same installer, downloaded on the first click.</p>
         <div data-ui="row">
-          <pre data-ui="code" id="prompt" class="prompt" data-grow>sh ~/Downloads/${installer.name}</pre>
+          <pre data-ui="code" id="prompt" class="prompt" data-grow>${esc(installer.command)}</pre>
           <button type="button" data-ui="button" data-icon="copy" data-square aria-label="Copy install command" data-setup data-copy="#prompt"></button>
         </div>
-        ${noAgent ? '' : `<p>You need the ${tool} first.</p>`}
+        ${noAgent || windows ? '' : `<p>You need the ${tool} first.</p>`}
       </div></details>`);
     waitForConnector(signal);
   }

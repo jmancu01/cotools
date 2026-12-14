@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { join } from "node:path";
 
 export function launch(
   binary: string,
@@ -11,15 +12,35 @@ export function launch(
   // A package-manager launcher can start another process for the CLI. On
   // macOS, stop its isolated process group when the tab or panel disconnects.
   const group = process.platform !== "win32";
-  const child = spawn(binary, args, {
-    detached: group,
-    env,
-    cwd,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+  const script = /\.[cm]?js$/i.test(binary);
+  const child = spawn(
+    script ? process.execPath : binary,
+    script ? [binary, ...args] : args,
+    {
+      windowsHide: true,
+      detached: group,
+      env,
+      cwd,
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  );
   let timer: NodeJS.Timeout | undefined;
   let closed = false;
   function terminate(name: NodeJS.Signals) {
+    if (
+      !group &&
+      child.pid &&
+      child.exitCode === null &&
+      process.env.SystemRoot
+    ) {
+      // The npm entry point may itself launch an agent and MCP processes.
+      const result = spawnSync(
+        join(process.env.SystemRoot, "System32/taskkill.exe"),
+        ["/PID", String(child.pid), "/T", "/F"],
+        { windowsHide: true, stdio: "ignore", timeout: 3000 },
+      );
+      if (result.status === 0) return;
+    }
     if (group && child.pid) {
       try {
         process.kill(-child.pid, name);
