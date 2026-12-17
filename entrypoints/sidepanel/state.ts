@@ -9,8 +9,12 @@ export type Selection = {
   provider: Provider;
   account?: string;
   model?: string;
-  api?: "anthropic" | "openai";
+  api?: "anthropic" | "openai" | "cloud";
 };
+// A direct API key only has access to the HTML builder. Cloud has its own
+// browser agent and never uses a native session or the user's API key.
+export const builderOnly = (s: Selection) => !!s.api && s.api !== "cloud";
+
 export type Part =
   | { kind: "text"; text: string }
   | { kind: "tool"; name: string; detail?: string };
@@ -174,7 +178,7 @@ export function normalize(chats: unknown): Chat[] {
       {
         id: chat.id,
         access:
-          chat.api ||
+          builderOnly(chat) ||
           chat.access === "restricted" ||
           chat.mode === "tool" ||
           (!chat.access && !chat.mode && chat.toolId)
@@ -199,7 +203,7 @@ export function normalize(chats: unknown): Chat[] {
               api: chat.api,
               provider: chat.provider === "codex" ? "codex" : "claude",
             }),
-        sessionId: chat.sessionId,
+        sessionId: chat.api === "cloud" ? undefined : chat.sessionId,
         title:
           chat.title ??
           (messages[0]?.role === "user" ? messages[0].text : "Chat"),
@@ -311,10 +315,12 @@ export function reducer(
     case "open": {
       const chat = state.chats.find((c) => c.id === action.id);
       const access =
-        chat?.access ?? action.access ?? (state.api ? "restricted" : "full");
+        chat?.access ??
+        (state.api === "cloud" ? "full" : action.access) ??
+        (builderOnly(state) ? "restricted" : "full");
       const next: Selection =
         chat ??
-        (access === "full" && state.api
+        (access === "full" && builderOnly(state)
           ? (action.native ?? { provider: state.provider })
           : state);
       const changed = !sameAccount(next, state);
@@ -348,9 +354,13 @@ export function reducer(
       return {
         ...state,
         ...selection(action),
-        access: action.api ? "restricted" : state.api ? "full" : state.access,
+        access: builderOnly(action)
+          ? "restricted"
+          : action.api || state.api
+            ? "full"
+            : state.access,
         active: keep ? state.active : undefined,
-        draftApp: action.api && key && isSiteKey(key) ? undefined : key,
+        draftApp: builderOnly(action) && key && isSiteKey(key) ? undefined : key,
         status: action.api ? "ready" : keep ? state.status : "connecting",
         error: keep ? state.error : undefined,
       };
@@ -470,7 +480,7 @@ export function reducer(
         queue: action.queued ? chat.queue?.slice(1) : chat.queue,
         updatedAt: Date.now(),
         messages: [
-          ...(action.retry && chat.access === "restricted"
+          ...(action.retry && (chat.access === "restricted" || chat.api === "cloud")
             ? chat.messages.slice(0, -2)
             : chat.messages),
           {

@@ -11,7 +11,22 @@ export function generate(
   messages: unknown[],
   live: { signal: AbortSignal; onEvent: (event: AssistantEvent) => void },
 ) {
-  return new Promise<string>((resolve, reject) => {
+  const { provider, apiKey, apiModel, baseUrl, model } = settings;
+  return modelRequest<string, AssistantEvent>(
+    {
+      settings: { provider, apiKey, apiModel, baseUrl, model },
+      system,
+      messages,
+    },
+    live,
+  );
+}
+
+export function modelRequest<Result, Event>(
+  payload: object,
+  live: { signal: AbortSignal; onEvent: (event: Event) => void },
+) {
+  return new Promise<Result>((resolve, reject) => {
     const { signal } = live;
     signal.throwIfAborted();
     const name = crypto.randomUUID();
@@ -21,7 +36,7 @@ export function generate(
       () => finish(new Error("The model page did not connect.")),
       10000,
     );
-    function finish(error?: unknown, text?: string) {
+    function finish(error?: unknown, value?: Result) {
       if (closed) return;
       closed = true;
       clearTimeout(timer);
@@ -29,7 +44,8 @@ export function generate(
       signal.removeEventListener("abort", cancel);
       connected?.disconnect();
       if (error) reject(error);
-      else resolve(text ?? "");
+      else if (value !== undefined) resolve(value);
+      else reject(new Error("The model returned no response."));
     }
     const cancel = () => finish(signal.reason);
     function accept(port: ReturnType<typeof browser.runtime.connect>) {
@@ -48,17 +64,12 @@ export function generate(
       });
       port.onMessage.addListener((message) => {
         if (closed) return;
-        if (message.type === "done") finish(undefined, message.text);
+        if (message.type === "done") finish(undefined, message.value);
         else if (message.type === "error") finish(new Error(message.message));
         else if (message.type === "event") live.onEvent(message.event);
       });
-      const { provider, apiKey, apiModel, baseUrl, model } = settings;
       try {
-        port.postMessage({
-          settings: { provider, apiKey, apiModel, baseUrl, model },
-          system,
-          messages,
-        });
+        port.postMessage(payload);
       } catch (error) {
         finish(error);
       }

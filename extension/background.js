@@ -467,6 +467,7 @@ async function authenticatedCall(token, method, params = {}) {
       const { provider } = await local.get('provider');
       const settings = await getSettings();
       if (!settings.provider && provider) settings.provider = provider === 'claude' ? 'claude-code' : provider;
+      if (settings.provider === 'cloud') throw new Error('Tansy Cloud only supports chat. Choose your own provider to use AI inside apps.');
       const messages = [{ role: 'user', content: String(params.prompt) }];
       const system = params.system || 'Answer concisely.';
       return complete(settings, system, messages);

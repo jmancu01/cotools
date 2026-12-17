@@ -14,6 +14,7 @@ import { claudeMark, gptMark, vercelMark, I } from "../../extension/kit.js";
 import { ModelSelect } from "./ModelSelect";
 import { BackButton, Head, Icon, providerName } from "./Chat";
 import type { Selection } from "./state";
+import { cloudEndpoint } from "../../shared/cloud";
 import {
   Logo,
   remember,
@@ -31,6 +32,7 @@ export type Settings = {
   native?: boolean;
   account?: string;
   model?: string;
+  cloud?: { url: string; token: string };
   apiKey?: string;
   apiModel?: string;
   apiProvider?: string;
@@ -50,6 +52,9 @@ export type Account = {
   models: { id: string; name: string; main?: boolean }[];
 };
 export function fromSettings(s: Settings): Selection {
+  // Keep the native provider slot for compatibility, as for other API connections.
+  if (s.provider === "cloud")
+    return { provider: "codex", api: "cloud", account: s.cloud?.url };
   if (s.provider === "anthropic" || s.provider === "openai")
     return {
       provider: s.provider === "anthropic" ? "claude" : "codex",
@@ -60,6 +65,7 @@ export function fromSettings(s: Settings): Selection {
 }
 export { applied } from "../../shared/chat/settings";
 export const apiNames = {
+  cloud: "Tansy Cloud",
   anthropic: "Anthropic API",
   openai: "OpenAI API",
 };
@@ -79,6 +85,7 @@ export function apiName(api: NonNullable<Selection["api"]>, s?: Settings) {
 }
 // The Gateway's key is OpenAI-compatible, but it is Vercel's to the person who added it.
 export function apiMark(api: NonNullable<Selection["api"]>, size: number, s?: Settings) {
+  if (api === "cloud") return I.spark;
   if (api === "anthropic") return claudeMark(size);
   return isGateway(s?.baseUrl) ? vercelMark(size) : gptMark(size);
 }
@@ -156,10 +163,13 @@ export function ModelMenu({
     document.getElementById("models")?.hidePopover();
     choose(s);
   };
-  // Only what can answer: signed-in accounts, and a saved API key.
+  // Offer saved connections alongside signed-in local accounts.
   const signedIn = sources.accounts.filter((a) => a.signedIn);
-  const apis = (["anthropic", "openai"] as const).filter(
-    (p) => !!settings.apiKey && settings.apiProvider === p,
+  const apis = (["cloud", "anthropic", "openai"] as const).filter(
+    (p) =>
+      p === "cloud"
+        ? !!settings.cloud
+        : !!settings.apiKey && settings.apiProvider === p,
   );
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
@@ -181,7 +191,9 @@ export function ModelMenu({
       };
     })
     .filter((g) => g.models.length);
-  const keys = apis.filter((api) => matches(apiName(api, settings), settings.apiModel));
+  const keys = apis.filter((api) =>
+    matches(apiName(api, settings), api === "cloud" ? undefined : settings.apiModel),
+  );
   // Arrows walk the models from the search box; Enter takes the first match.
   const walk = (e: React.KeyboardEvent<HTMLElement>) => {
     const rows = [...e.currentTarget.querySelectorAll<HTMLElement>("li > button")];
@@ -290,10 +302,7 @@ export function ModelMenu({
                 type="button"
                 aria-pressed={value.api === api}
                 onClick={() =>
-                  selected({
-                    provider: api === "anthropic" ? "claude" : "codex",
-                    api,
-                  })
+                  selected(fromSettings({ ...settings, provider: api }))
                 }
               >
                 <i
@@ -304,7 +313,7 @@ export function ModelMenu({
                   }}
                 />
                 <span>
-                  {settings.apiModel || apiName(api, settings)}
+                  {api === "cloud" ? apiNames.cloud : settings.apiModel || apiName(api, settings)}
                 </span>
                 {value.api === api && <Icon html={I.check} />}
               </button>
@@ -436,8 +445,9 @@ export function SettingsView({
 }) {
   const { report } = useLibrary();
   // The form being filled in: a provider, or the Gateway's shortcut for an OpenAI-compatible key.
-  const [form, setForm] = useState<"anthropic" | "openai" | "gateway">();
-  const api = form === "gateway" ? "openai" : form;
+  const [form, setForm] = useState<Selection["api"] | "gateway">();
+  const api =
+    form === "gateway" ? "openai" : form === "cloud" ? undefined : form;
   const [adding, setAdding] = useState(false);
   const [pair, setPair] = useState(false);
   const [working, setWorking] = useState<AbortController>();
@@ -494,8 +504,46 @@ export function SettingsView({
     (form === "gateway") === isGateway(settings.baseUrl);
   useEffect(() => {
     if (form)
-      document.getElementById("api")?.scrollIntoView({ block: "nearest" });
+      document.getElementById(form === "cloud" ? "cloud" : "api")?.scrollIntoView({ block: "nearest" });
   }, [form]);
+  const cloudForm = (
+    <form
+      id="cloud"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        const token = String(data.get("token") ?? "").trim();
+        if (token.length < 32) return report("Enter the access code from your Tansy Cloud server.");
+        let url: string;
+        try {
+          url = cloudEndpoint(String(data.get("url") ?? "").trim());
+        } catch (error) {
+          return report((error as Error).message);
+        }
+        const next = { ...settings, provider: "cloud" as const, cloud: { url, token } };
+        choose(fromSettings(next), next);
+        setForm(undefined);
+        setAdding(false);
+      }}
+    >
+      <small className="note">
+        Only connect to a server you trust. It and its AI provider receive
+        messages, attachments and details from the page you share.
+        Review changes before allowing them.
+      </small>
+      <div className="fields">
+        <label className="item">
+          <span>Server</span>
+          <input name="url" type="url" placeholder="https://…" defaultValue={settings.cloud?.url} autoFocus required />
+        </label>
+        <label className="item">
+          <span>Code</span>
+          <input name="token" type="password" placeholder="Tansy code, not an API key" required autoComplete="off" />
+        </label>
+      </div>
+      <button className="btn wide press">Save and use</button>
+    </form>
+  );
   const keyForm = api && (
     <form
       id="api"
@@ -625,6 +673,27 @@ export function SettingsView({
                   )}
                 </button>
               ))}
+            {settings.cloud && (
+              <div className="keyed">
+                <button
+                  type="button" className="item" aria-pressed={selected.api === "cloud"}
+                  onClick={() => choose(fromSettings({ ...settings, provider: "cloud" }))}
+                >
+                  {mark("cloud")}
+                  <span className="t">
+                    <b>Tansy Cloud</b>
+                    <small>{URL.parse(settings.cloud.url)?.host}</small>
+                  </span>
+                  {selected.api === "cloud" && <Icon html={I.check} />}
+                </button>
+                {selected.api === "cloud" && (
+                  <button type="button" className="remove" aria-label="Remove Tansy Cloud"
+                    onClick={() => choose(settings.lastNative ?? { provider: "claude" }, { ...settings, cloud: undefined })}>
+                    Remove
+                  </button>
+                )}
+              </div>
+            )}
             {keyed && (
               <div className="keyed">
                 <button
@@ -720,7 +789,7 @@ export function SettingsView({
                     </button>
                   );
                 })}
-                {(["gateway", "anthropic", "openai"] as const).map((p) => (
+                {(["gateway", "anthropic", "openai", "cloud"] as const).map((p) => (
                   <div className="option" key={p} data-open={form === p || undefined}>
                     <button
                       type="button"
@@ -733,7 +802,7 @@ export function SettingsView({
                         {p === "gateway" ? "Vercel AI Gateway" : apiNames[p]}
                       </span>
                     </button>
-                    {form === p && keyForm}
+                    {form === p && (p === "cloud" ? cloudForm : keyForm)}
                   </div>
                 ))}
               </div>

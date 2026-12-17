@@ -1,6 +1,7 @@
 // Hidden page for background tools, syntax checks and optional folder sync.
 import { openFrame, closeFrame, hasFrame } from './frames.js';
 import { complete } from './ai.js';
+import { requestCloudStep } from './cloud.js';
 
 let checker, ready, seq = 0, poll;
 const pending = new Map();
@@ -51,15 +52,16 @@ function chat(name) {
     }
   };
   port.onDisconnect.addListener(() => { void chrome.runtime.lastError; controller.abort(); });
-  const run = async ({ settings, system, messages }) => {
+  const run = async ({ settings, system, messages, cloud }) => {
     port.onMessage.removeListener(run);
     // Long prompts can be silent while the model loads or reasons.
     const timer = setInterval(() => send({ type: 'running' }), 15000);
     try {
-      const text = await complete(settings, system, messages, {
-        signal, onEvent: event => send({ type: 'event', event })
-      });
-      send({ type: 'done', text });
+      const onEvent = event => send({ type: 'event', event });
+      const value = cloud
+        ? await requestCloudStep(cloud, signal, onEvent)
+        : await complete(settings, system, messages, { signal, onEvent });
+      send({ type: 'done', value });
     } catch (error) {
       send({ type: 'error', message: error.message });
     } finally {

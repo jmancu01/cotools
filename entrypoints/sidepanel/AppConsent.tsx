@@ -12,6 +12,7 @@ export function ConsentDialog({
   useEffect(() => {
     ref.current?.showModal();
   }, []);
+  const cloud = "cloud" in request;
   const deleting = "name" in request;
   // Close before unmounting, so focus returns to what opened the dialog.
   function done(allow: boolean) {
@@ -26,9 +27,22 @@ export function ConsentDialog({
       onCancel={() => done(false)}
     >
       <h2 id="app-consent-title">
-        {deleting ? "Delete app?" : "Allow site access?"}
+        {cloud
+          ? request.cloud
+          : deleting
+            ? "Delete app?"
+            : "Allow site access?"}
       </h2>
-      {deleting ? (
+      {cloud ? (
+        <>
+          <p>
+            Tansy Cloud is requesting this action
+            {request.host ? " on " + request.host : ""}. The result is shared
+            with the model.
+          </p>
+          <pre>{request.details}</pre>
+        </>
+      ) : deleting ? (
         <p>Delete {request.name}? Its chats will stay in your history.</p>
       ) : (
         <>
@@ -53,7 +67,7 @@ export function ConsentDialog({
           className={deleting ? "btn danger" : "btn"}
           onClick={() => done(true)}
         >
-          {deleting ? "Delete app" : "Allow and save"}
+          {cloud ? "Allow once" : deleting ? "Delete app" : "Allow and save"}
         </button>
       </div>
     </dialog>

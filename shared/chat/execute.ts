@@ -13,6 +13,7 @@ import { appKey, readCatalog, siteKey } from "../catalog";
 import { pageAddress, fingerprint, type Consent } from "./protocol";
 import { applied } from "./settings";
 import { generate } from "./generation";
+import { cloudTurn } from "./cloud-turn";
 
 type Turn = {
   chat: Chat;
@@ -58,6 +59,8 @@ export async function execute({
     );
   signal.throwIfAborted();
   const key = chat.appKeys[0];
+  if (chat.api === "cloud" && chat.access !== "full")
+    throw new Error("Start a new Tansy Cloud chat.");
   if (chat.access === "restricted") {
     const prefs = (await getSettings()) as Settings;
     if (chat.api && chat.api !== prefs.apiProvider)
@@ -95,37 +98,62 @@ export async function execute({
     if (key && !scope) throw new Error("This app is no longer available.");
     const app = scope?.kind === "site" ? scope : undefined;
     const link = (key: string) => emit({ type: "link", id, key });
-    await nativeTurn(
-      {
-        type: "send",
-        provider: chat.provider,
-        account: chat.account,
-        model: chat.model,
-        prompt: contextBlock(tab, scope, picks, item.references) + (text || imagesOnly),
-        ...(images.length ? { images } : {}),
-        system: systemPrompt,
-        sessionId: chat.sessionId,
-      },
-      {
-        tabId: target?.tabId,
-        removal,
-        signal,
-        draft: {
-          id: scope?.kind === "html" ? scope.id : undefined,
-          saved: link,
-        },
-        readVersions: new Map(app ? [[app.id, app.updatedAt]] : []),
-        confirmScope: (sites, main) => ask({ sites, main }),
-        confirmDelete: (name) => ask({ name }),
-        onDeleted: (kind, id) =>
-          emit({ type: "unlink", key: appKey({ kind, id }) }),
-        onEvidence: (detail) =>
-          emit({ type: "activity", name: "app_evidence", detail }),
-        onSaved: (app) => link(siteKey(app.id)),
-      },
+    const cloud = chat.api === "cloud";
+    const context: ToolContext = {
+      tabId: target?.tabId,
+      removal,
       signal,
-      emit,
-    );
+      draft: {
+        id: scope?.kind === "html" ? scope.id : undefined,
+        saved: link,
+      },
+      readVersions: new Map(app ? [[app.id, app.updatedAt]] : []),
+      confirmScope: (sites, main) => ask({ sites, main }),
+      confirmDelete: (name) => ask({ name }),
+      onDeleted: (kind, id) =>
+        emit({ type: "unlink", key: appKey({ kind, id }) }),
+      onEvidence: (detail) =>
+        emit({ type: "activity", name: "app_evidence", detail }),
+      onSaved: (app) => link(siteKey(app.id)),
+    };
+    if (cloud) {
+      const page = target?.url
+        ? { url: target.url, title: tab?.title }
+        : undefined;
+      if (!page) context.tabId = undefined;
+      const safePicks = picks.map((p) => ({ ...p, url: pageAddress(p.url) }));
+      const prompt =
+        contextBlock(page, scope, safePicks, item.references) +
+        (text || imagesOnly);
+      await cloudTurn({
+        chat,
+        history,
+        item,
+        prompt,
+        context,
+        signal,
+        ask,
+        emit,
+      });
+    } else {
+      await nativeTurn(
+        {
+          type: "send",
+          provider: chat.provider,
+          account: chat.account,
+          model: chat.model,
+          prompt:
+            contextBlock(tab, scope, picks, item.references) +
+            (text || imagesOnly),
+          ...(images.length ? { images } : {}),
+          system: systemPrompt,
+          sessionId: chat.sessionId,
+        },
+        context,
+        signal,
+        emit,
+      );
+    }
   }
   signal.throwIfAborted();
 }

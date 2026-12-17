@@ -21,6 +21,7 @@ const runtimeFiles = [
   "kit.js",
   "kit.css",
   "ai.js",
+  "cloud.js",
   "parse.js",
   "capabilities.js",
   "native.js",

@@ -9,7 +9,10 @@ import type { Approval } from "../../entrypoints/sidepanel/builder";
 import type { ToolContext } from "../../entrypoints/sidepanel/tools";
 
 export const channel = "tansy-chat";
-export type Consent = { name: string } | { sites: string[]; main: boolean };
+export type Consent =
+  | { name: string }
+  | { sites: string[]; main: boolean }
+  | { cloud: string; host?: string; details: string };
 export type Live = {
   turn: string;
   target?: Pending["target"];

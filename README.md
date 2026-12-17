@@ -67,7 +67,7 @@ Load the prebuilt `build/chrome` folder in Chrome 138 or later using **Developer
 
 To use a ZIP, extract it to a permanent folder and load the folder containing `manifest.json`. For an update, replace the files in that folder and click **Reload** on the existing extension card.
 
-For the full browser agent, install Claude Code or Codex and choose **Connect Claude Code or Codex**.
+For a local browser agent, install Claude Code or Codex and choose **Connect Claude Code or Codex**. If you have a Tansy Cloud server and access code, [connect to Cloud](#tansy-cloud-private-preview) without installing a local agent.
 
 - **Windows** — Install [Node.js 22 or later](https://nodejs.org/en/download) and the Windows CLI on your PATH. A CLI installed only in WSL is unavailable to Windows Chrome. Open a new PowerShell window as your normal user.
 - **macOS** — Open Terminal. The installer reuses Node.js 22+ or downloads a private, checksum-verified copy from nodejs.org for Apple Silicon or Intel.
@@ -98,13 +98,33 @@ The new native host is `com.tansy.bridge` and the MCP server is `tansy`. If you 
 
 The extension keeps the original browser agent's ID. An older unpacked extension loaded from `extension/` has separate Chrome storage. Save copies of any HTML you need from its Code view before removing it. Files in a synced folder can be paired again. The unified build does not import another extension's chats, keys or approvals.
 
-For HTML apps only, `pnpm build` works without installing the host. Configure a Vercel AI Gateway, Anthropic or OpenAI-compatible API key. Keys are stored in the local Chrome profile. API calls may incur charges.
+`pnpm build` works without installing the host for Tansy Cloud and for HTML app generation with your own Vercel AI Gateway, Anthropic or OpenAI-compatible API key. Keys are stored in the local Chrome profile. API calls may incur charges.
+
+## Tansy Cloud (private preview)
+
+Load the extension and enable **Allow User Scripts**. Choose **Menu → Settings → Add account → Tansy Cloud**. Enter the trusted server URL and its Tansy access code, then choose **Save and use**. The code is saved in the local Chrome profile. Only the server needs a Vercel AI Gateway key.
+
+Try “Hide the promotional banner on this page and check that it stays hidden after reload.” Chrome can inspect the attached tab and execute tools. Review the requested operation before allowing code execution, navigation, screenshots or saved changes. Declining a Cloud action stops that request. Switch providers from the model picker. Each Cloud chat stays with its original server URL.
+
+The server and model provider receive recent chat text, current attachments, selected references and tool results. With the page chip on, that can include sensitive page content. Turn the chip off to omit the target tab for a new request. Earlier chat text and the linked app's metadata can still contain site details. The server keeps no chat database. Provider retention policies still apply.
+
+Cloud only runs from chat. It has no local shell, file access or native connectors. Automatic repairs require a local agent. Apps that call `tk.ai` require your own provider. Other saved changes keep working offline.
+
+### Run the preview server
+
+1. Run `pnpm install` and `pnpm build`. Generate an independent random access code with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
+2. In the repository root, create the ignored file `.env.cloud` with `AI_GATEWAY_API_KEY` and `TANSY_CLOUD_TOKEN` on separate `NAME=value` lines. Use the generated code for the latter. Optionally set `TANSY_CLOUD_MODEL` to another Gateway model with tool support. The default is `openai/gpt-5-mini`.
+3. Run `pnpm cloud` and connect the extension to `http://127.0.0.1:8787/api/agent`. For a remote server, [the Vercel function](api/agent.ts) uses the same environment variables. Remote URLs require HTTPS.
+
+Keep this endpoint private. Everyone with the shared access code can spend Gateway credits. Use a dedicated key with a provider budget and rotate the code if exposed. There are no per-user accounts, quotas or payments in this preview. Each request supports up to 4 MiB of context. A turn stops after at most 16 model steps.
+
+Run `pnpm test:cloud` with Playwright Chromium installed to check the server and a clean browser profile with simulated model responses. It needs no credentials and spends no credits.
 
 ## Access and execution
 
 **Claude Code and Codex have full local access by default.** Their automation flags bypass CLI permission prompts and allow local tools, files and configured MCP servers. Use it only on trusted tasks and pages. A turn targets the tab selected at send time. See [Browser agent](docs/tansy-agent.md) for details.
 
-Chats on a Claude Code or Codex account run the full agent. API keys and Chrome's model always use restricted generation: they build HTML apps without local commands or direct browser control. Reopening a chat restores its account and access level. Restricted chats never reuse a full CLI session.
+Chats on a Claude Code or Codex account run the full local agent. Direct API keys use restricted generation for HTML apps without local commands or direct browser control. Reopening a chat restores its account and access level. Restricted and Cloud chats never reuse a full CLI session.
 
 Attach images by pasting, dropping them on the panel, or with **+ → Add images**.
 

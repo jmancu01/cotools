@@ -1,0 +1,316 @@
+// Exercise the packaged extension and real server with a simulated model and no native host.
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { chromium } from "playwright";
+import { MockLanguageModelV4 } from "ai/test";
+import { agent } from "../cloud/agent.ts";
+
+const token = "fixture-only-cloud-access-token-123456";
+const inspect = { id: "look", name: "inspect", input: { selector: "#promo" } };
+const save = {
+  id: "hide",
+  name: "save_app",
+  input: {
+    name: "Quiet shop",
+    matches: ["http://127.0.0.1/*"],
+    css: "#promo { display: none !important }",
+    features: [
+      {
+        id: "hide-promo",
+        name: "Hide promotion",
+        check: { selector: "#promo", expect: "hidden" },
+      },
+    ],
+  },
+};
+const requests = [];
+let pendingResponse;
+const server = createServer(async (req, res) => {
+  if (req.url !== "/api/agent") {
+    res.writeHead(200, { "content-type": "text/html" });
+    return res.end(
+      '<!doctype html><title>Shop</title><h1>Products</h1><aside id="promo">Flash sale</aside>',
+    );
+  }
+  if (req.method !== "POST" || req.headers.authorization !== "Bearer " + token)
+    return res.writeHead(401).end();
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const body = JSON.parse(Buffer.concat(chunks).toString());
+  requests.push(body);
+  res.writeHead(200, { "content-type": "application/x-ndjson" });
+  const write = (event) => res.write(JSON.stringify(event) + "\n");
+  if (body.messages.at(-1).text.includes("Ask before running")) {
+    write({
+      type: "done",
+      calls: [
+        {
+          id: "js",
+          name: "run_js",
+          input: { code: "document.body.dataset.ran = 1" },
+        },
+      ],
+    });
+    return res.end();
+  }
+  if (body.messages.at(-1).text.includes("Without the page")) {
+    write({ type: "delta", text: "No page attached." });
+    write({ type: "done", calls: [] });
+    return res.end();
+  }
+  if (body.messages.at(-1).text.includes("Wait for me")) {
+    // Leave the response open. Seeing this text and then stopping exercises
+    // incremental rendering and cancellation, not just buffered playback.
+    pendingResponse = res;
+    write({ type: "delta", text: "Waiting for your signal." });
+    return;
+  }
+  // Only the provider response is simulated on the main path. Both sides
+  // must agree on how to serialize tool calls, chat history and results.
+  const next = [inspect, save][body.steps.length];
+  const frames = next
+    ? [
+        {
+          type: "tool-call",
+          toolCallId: next.id,
+          toolName: next.name,
+          input: JSON.stringify(next.input),
+        },
+      ]
+    : [
+        { type: "text-start", id: "t" },
+        { type: "text-delta", id: "t", delta: "The promotion is hidden." },
+        { type: "text-end", id: "t" },
+      ];
+  frames.push({
+    type: "finish",
+    finishReason: { unified: next ? "tool-calls" : "stop" },
+    usage: { inputTokens: { total: 8 }, outputTokens: { total: 4 } },
+  });
+  const model = new MockLanguageModelV4({
+    doStream: {
+      stream: new ReadableStream({
+        start(controller) {
+          for (const frame of frames) controller.enqueue(frame);
+          controller.close();
+        },
+      }),
+    },
+  });
+  const response = await agent(
+    new Request("http://127.0.0.1/api/agent", {
+      method: req.method,
+      headers: {
+        authorization: req.headers.authorization,
+        "content-type": req.headers["content-type"],
+      },
+      body: Buffer.concat(chunks),
+    }),
+    token,
+    model,
+  );
+  assert.equal(response.status, 200);
+  for await (const chunk of response.body) res.write(chunk);
+  res.end();
+});
+
+const dir = mkdtempSync(join(tmpdir(), "tansy-cloud-"));
+const extension = join(dir, "extension");
+const launch = () =>
+  chromium.launchPersistentContext(join(dir, "profile"), {
+    channel: "chromium",
+    headless: true,
+    args: [
+      "--disable-extensions-except=" + extension,
+      "--load-extension=" + extension,
+    ],
+  });
+let context;
+try {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = "http://127.0.0.1:" + server.address().port + "/";
+  cpSync(resolve("build/chrome"), extension, { recursive: true });
+  // A fresh extension ID cannot connect to a developer's installed connector.
+  const path = join(extension, "manifest.json");
+  const manifest = JSON.parse(readFileSync(path, "utf8"));
+  delete manifest.key;
+  writeFileSync(path, JSON.stringify(manifest));
+  context = await launch();
+  context.setDefaultTimeout(12000);
+  const worker =
+    context.serviceWorkers()[0] ??
+    (await context.waitForEvent("serviceworker"));
+  const id = new URL(worker.url()).hostname;
+  const details = await context.newPage();
+  await details.goto("chrome://extensions/?id=" + id);
+  await details.locator("#allow-user-scripts").click();
+  await details.close();
+
+  const panel = await context.newPage();
+  await panel.setViewportSize({ width: 380, height: 720 });
+  await panel.goto("chrome-extension://" + id + "/sidepanel.html");
+  const button = (name) => panel.getByRole("button", { name, exact: true });
+  await button("Menu").click();
+  await panel.locator("#recents").getByTitle("Settings").click();
+  await button("Add account").click();
+  await panel
+    .locator(".choices")
+    .getByText("Tansy Cloud", { exact: true })
+    .click();
+  const form = panel.locator("#cloud");
+  await form.locator("[name=url]").fill(url + "api/agent");
+  await form.locator("[name=token]").fill(token);
+  await form.evaluate((el) => el.requestSubmit());
+  await form.waitFor({ state: "hidden" });
+  await panel.getByTitle("Back to chat").click();
+  await panel.locator(".model").filter({ hasText: "Tansy Cloud" }).waitFor();
+
+  const shop = await context.newPage();
+  await shop.goto(url + "?token=private#fragment");
+  await shop.bringToFront();
+  const message = panel.getByRole("textbox", { name: "Message" });
+  async function send(text) {
+    await message.fill(text);
+    await message.press("Enter");
+  }
+  const pageChip = panel.locator("[data-use-page]");
+  await pageChip.waitFor();
+  await send("Hide the promotion on this site");
+  const consent = panel.locator("#app-consent[open]");
+  await consent.waitFor();
+  assert.equal(await shop.locator("#promo").isVisible(), true);
+  assert.equal(requests.length, 2);
+  assert.match(requests[0].messages.at(-1).text, /Hide the promotion/);
+  assert.ok(!JSON.stringify(requests[0]).includes("private"));
+  const inspected = requests[1].steps[0].calls[0];
+  assert.equal(inspected.id, inspect.id);
+  assert.match(inspected.reply.content[0].text, /Flash sale/);
+  await consent.locator(".btn:not(.quiet)").click();
+  await panel.getByText("The promotion is hidden.", { exact: true }).waitFor();
+  await panel.getByTitle("Send message").waitFor();
+  assert.equal(requests.length, 3);
+  const saved = requests[2].steps[1].calls[0];
+  assert.equal(saved.id, save.id);
+  assert.match(saved.reply.content[0].text, /hide-promo: Passed · 1 checked/);
+
+  const hidden = (page) =>
+    page.waitForFunction(() => {
+      const promo = document.querySelector("#promo");
+      return promo && getComputedStyle(promo).display === "none";
+    });
+  await hidden(shop);
+  await shop.reload();
+  await hidden(shop);
+  await send("Wait for me");
+  await panel.getByText("Waiting for your signal.", { exact: true }).waitFor();
+  await button("Stop response").click();
+  if (!pendingResponse.destroyed)
+    await once(pendingResponse, "close", {
+      signal: AbortSignal.timeout(10000),
+    });
+  await panel.getByTitle("Send message").waitFor();
+  assert.equal(requests.length, 4);
+  assert.ok(
+    requests[3].messages.some(
+      (m) =>
+        m.role === "assistant" && m.text.includes("The promotion is hidden."),
+    ),
+  );
+  const chats = await panel.evaluate(
+    async () => (await chrome.storage.local.get("chats")).chats,
+  );
+  assert.ok(!JSON.stringify(chats).includes(token));
+  assert.ok(
+    chats.some((chat) => chat.appKeys.some((key) => key.startsWith("site::"))),
+  );
+
+  await send("Ask before running");
+  await consent.waitFor();
+  await consent.locator(".quiet").click();
+  await panel.getByText(/Action declined/).waitFor();
+  assert.equal(await shop.evaluate(() => document.body.dataset.ran), undefined);
+  // Even an approval must not apply a pending operation to a different
+  // document that happens to have the same origin and path.
+  await send("Ask before running after navigation");
+  await consent.waitFor();
+  await shop.goto(url + "?changed=1");
+  await consent.locator(".btn:not(.quiet)").click();
+  await panel.getByText(/The target page changed/).waitFor();
+  assert.equal(await shop.evaluate(() => document.body.dataset.ran), undefined);
+
+  await button("New chat").click();
+  await pageChip.click();
+  await send("Without the page");
+  await panel.getByText("No page attached.", { exact: true }).waitFor();
+  assert.ok(!requests.at(-1).messages.at(-1).text.includes("127.0.0.1"));
+  assert.equal(requests.length, 7);
+  await context.close();
+  context = await launch();
+  // Chrome reinstalls unpacked extensions on startup. Wait until Tansy has
+  // registered the saved CSS before opening the target page.
+  const restored = await context.newPage();
+  await restored.goto("chrome-extension://" + id + "/sidepanel.html");
+  await restored.locator(".model").filter({ hasText: "Tansy Cloud" }).waitFor();
+  await restored.waitForFunction(async () =>
+    (await chrome.userScripts.getScripts()).some((script) =>
+      script.id.endsWith("-css"),
+    ),
+  );
+
+  const offline = await context.newPage();
+  await offline.goto(url);
+  await hidden(offline);
+
+  // Grant a saved app its AI capability. Its normal RPC must not be able
+  // to spend the private preview's Gateway credits in the background.
+  const ai = await restored.evaluate(async () => {
+    const id = "cloud-app";
+    async function command(type, options = {}) {
+      const response = await chrome.runtime.sendMessage({
+        type,
+        id,
+        ...options,
+      });
+      if (!response.ok) throw new Error(response.error);
+      return response.result;
+    }
+    await command("save", {
+      html: '<!-- tansy {"name":"AI test","surface":"background","capabilities":["ai"]} -->\n<script>tk.log("Ready");</script>',
+    });
+    const first = await command("run");
+    await command("approve", {
+      capabilities: first.needsApproval,
+      updatedAt: first.updatedAt,
+    });
+    await command("run");
+    const { tokens } = await chrome.storage.local.get("tokens");
+    return chrome.runtime.sendMessage({
+      type: "rpc",
+      token: tokens[id],
+      method: "ai",
+      params: { prompt: "This must stay local." },
+    });
+  });
+  assert.equal(ai.ok, false);
+  assert.match(ai.error, /Cloud only supports chat/);
+  assert.equal(requests.length, 7);
+  console.log(
+    "Cloud setup, tools, consent, streaming, stop and offline restart passed.",
+  );
+} finally {
+  await context?.close();
+  server.close();
+  server.closeAllConnections();
+  rmSync(dir, { recursive: true, force: true });
+}

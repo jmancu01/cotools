@@ -25,6 +25,7 @@ import {
   type Access,
   type Action,
   type Pending,
+  builderOnly,
   selection,
   sameAccount,
 } from "./state";
@@ -443,7 +444,8 @@ function Root({
     sending.current.add(lock);
     try {
       const restricted = s.access === "restricted" && !removal;
-      const share = !restricted || (attachment && !!page && scripts);
+      const optionalPage = restricted || (s.api === "cloud" && !removal);
+      const share = !optionalPage || (attachment && !!page && scripts);
       const [tab] = share
         ? await browser.tabs.query({ active: true, windowId })
         : [];
@@ -467,7 +469,7 @@ function Root({
         (!target ||
           target.tabId !== location.tabId ||
           locationFor(tab).host !== location.host ||
-          ((restricted || picks.length) &&
+          ((optionalPage || picks.length) &&
             (target.tabId !== page?.tabId || target.url !== page?.url)))
       )
         throw new Error(
@@ -534,7 +536,7 @@ function Root({
   function openChat(
     id?: string,
     key?: string,
-    access: Access = current.current.api && !(key && isSiteKey(key))
+    access: Access = builderOnly(current.current) && !(key && isSiteKey(key))
       ? "restricted"
       : "full",
   ) {
@@ -567,7 +569,7 @@ function Root({
     const s = current.current;
     const id = s.chats.find((c) => c.id === choice?.id)?.id;
     const key = choice?.key && apps[choice.key] ? choice.key : undefined;
-    const access = choice?.access ?? (s.api ? "restricted" : s.access);
+    const access = choice?.access ?? (builderOnly(s) ? "restricted" : s.access);
     showChat(next, id, key, access);
   });
   useEffect(() => {
@@ -703,7 +705,7 @@ function Root({
           (c) => state.running.has(c.id) && c.appKeys.includes(key),
         )}
         canEdit={
-          !state.api && state.status === "ready" && chatConnection === "ready"
+          !builderOnly(state) && state.status === "ready" && chatConnection === "ready"
         }
         removeFeature={async (featureId) => {
           if (app.kind !== "site") return;
@@ -857,8 +859,8 @@ async function mount() {
         status: chosen.api ? "ready" : "connecting",
         access:
           active?.access ??
-          choice?.access ??
-          (chosen.api ? "restricted" : "full"),
+          (chosen.api === "cloud" ? "full" : choice?.access) ??
+          (builderOnly(chosen) ? "restricted" : "full"),
         chats: saved,
         active: active?.id,
         draftApp: apps.some((a: CatalogApp) => appKey(a) === choice?.key)

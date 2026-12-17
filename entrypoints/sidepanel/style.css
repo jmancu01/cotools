@@ -354,6 +354,8 @@ summary {
   margin: 20px 8px 6px;
 }
 #tools {
+  /* Templates arrive after the empty state. Keep its center fixed. */
+  scrollbar-gutter: stable;
   min-height: 0;
 }
 .sig.work {
@@ -405,6 +407,11 @@ summary {
 #app-consent :is(p, ul) {
   margin-block: 12px;
 }
+#app-consent pre {
+  white-space: pre-wrap;
+  margin-block: 12px;
+}
+#app-consent pre,
 #app-consent ul {
   max-height: 28vh;
   overflow: auto;

@@ -55,7 +55,7 @@ function start() {
     '<p class="label">Other ways to start</p>' +
     `<div data-ui="list" data-variant="flat" class="ways">
       ${way('apps', svg(GRID, 18, 1.7), 'Browse apps and templates', 'Ready to use, no setup needed')}
-      ${way('models', svg(KEY, 18, 1.7), 'Use an API key', 'Vercel AI Gateway, Anthropic or OpenAI')}
+      ${way('models', svg(KEY, 18, 1.7), 'Use Tansy Cloud or an API key', 'Open Settings and choose Add account')}
     </div>`);
 }
 
@@ -149,7 +149,8 @@ async function checkScripts(signal, refresh = false) {
   try { await chrome.userScripts.getScripts(); allowed = true; } catch { /* The switch is off. */ }
   if (signal.aborted) return;
   const step = allowed ? 'done' : 'allow';
-  const source = settings.provider === 'openai' && settings.baseUrl?.includes('//ai-gateway.vercel.sh/') ? 'Vercel AI Gateway'
+  const source = settings.provider === 'cloud' ? 'Tansy Cloud'
+    : settings.provider === 'openai' && settings.baseUrl?.includes('//ai-gateway.vercel.sh/') ? 'Vercel AI Gateway'
     : modelNames[settings.provider] || APP[agent];
   if (refresh || document.body.dataset.step !== step) {
     if (!allowed) {
@@ -174,6 +175,7 @@ async function load(force = false, wanted) {
   if (signal.aborted) return;
   settings = saved;
   const selected = wanted || AGENTS[saved.provider] || 'claude';
+  if (!force && saved.provider === 'cloud' && saved.cloud) return checkScripts(signal, true);
   if (!force && modelNames[saved.provider]) {
     const valid = saved.apiKey && (saved.provider === 'anthropic' || saved.apiModel || saved.model);
     if (valid) return checkScripts(signal, true);

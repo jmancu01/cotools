@@ -23,7 +23,9 @@
     "board": "vercel --scope gettansy board",
     "test:ui": "pnpm build && node tests/ui.mjs && node tests/shifts.mjs",
     "test:tools": "pnpm build && node tests/e2e.mjs",
-    "test:all": "pnpm typecheck && pnpm test && pnpm test:browser && node tests/sidepanel.mjs && node tests/welcome.mjs && node tests/e2e.mjs && node tests/ui.mjs && node tests/shifts.mjs"
+    "test:all": "pnpm typecheck && pnpm test && pnpm test:browser && node tests/sidepanel.mjs && node --import tsx tests/cloud.mjs && node tests/welcome.mjs && node tests/e2e.mjs && node tests/ui.mjs && node tests/shifts.mjs",
+    "test:cloud": "pnpm build && node --import tsx --test tests/cloud.test.ts && node --import tsx tests/cloud.mjs",
+    "cloud": "node --env-file-if-exists=.env.cloud --import tsx cloud/serve.ts"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",

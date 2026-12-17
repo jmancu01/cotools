@@ -493,6 +493,7 @@ export function ChatView({
   const host = targetHost(target?.url);
   const queueing = busy || queue.items.length > 0;
   const restricted = state.access === "restricted";
+  const optionalPage = restricted || state.api === "cloud";
   const saved = options.drafts.get(options.composerKey);
   const [draft, setDraft] = useState(saved?.text ?? options.prefill);
   const [choosing, setChoosing] = useState(false);
@@ -844,7 +845,7 @@ export function ChatView({
               <em>{options.connectors.length}</em>
             )}
           </button>
-          {restricted && scripts && page && (
+          {optionalPage && scripts && page && (
             <button
               type="button"
               className="ctx"
@@ -1377,7 +1378,7 @@ export function ChatView({
               disabled={!scripts}
               onClick={() => {
                 close("more");
-                if (restricted) options.setAttachment(true);
+                if (optionalPage) options.setAttachment(true);
                 void togglePick();
               }}
             >
